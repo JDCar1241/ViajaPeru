@@ -88,8 +88,8 @@ export async function generarPdf(c) {
     // ================= 3. DETALLE =================
     const cols = [
       { t: 'CANT.', w: 38, a: 'center' },
-      { t: 'U.M.', w: 36, a: 'center' },
-      { t: 'DESCRIPCIÓN', w: 231, a: 'left' },
+      { t: 'UNIDAD', w: 58, a: 'center' },
+      { t: 'DESCRIPCIÓN', w: 209, a: 'left' },
       { t: 'V. UNITARIO', w: 70, a: 'right' },
       { t: 'P. UNITARIO', w: 64, a: 'right' },
       { t: (esFactura ? 'VALOR DE VENTA' : 'IMPORTE'), w: 76, a: 'right' },
@@ -102,7 +102,7 @@ export async function generarPdf(c) {
     y += 20;
     for (const it of r.items) {
       const valores = [
-        String(it.cantidad), it.unidad, it.descripcion,
+        String(it.cantidad), it.unidad_texto || it.unidad, it.descripcion,
         num(it.valor_unitario), num(it.precio_unitario), num(esFactura ? it.valor_venta : it.importe),
       ];
       doc.font('Helvetica').fontSize(8.5).fillColor(NAVY);
@@ -114,7 +114,7 @@ export async function generarPdf(c) {
     caja(X, yTablaIni, ANCHO, y - yTablaIni);
     xs.slice(1).forEach((x) => linea(x, yTablaIni, x, y));
     doc.font('Helvetica').fontSize(7).fillColor(GRIS).text(
-      `U.M.: ZZ = servicio. V. unitario: sin IGV. P. unitario: con IGV. ${esFactura ? 'Valor de venta: sin IGV.' : 'Importe: con IGV.'}`,
+      `V. unitario: sin IGV. P. unitario: con IGV. ${esFactura ? 'Valor de venta: sin IGV.' : 'Importe: con IGV.'}`,
       X, y + 4, { width: ANCHO });
     y = doc.y + 10;
 

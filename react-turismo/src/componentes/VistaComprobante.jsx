@@ -62,7 +62,7 @@ export default function VistaComprobante({ r, totalSoles }) {
         <table className="vc-tabla">
           <thead>
             <tr>
-              <th className="centro">Cant.</th><th className="centro">U.M.</th><th>Descripción</th>
+              <th className="centro">Cant.</th><th className="centro">Unidad</th><th>Descripción</th>
               <th className="num">V. unitario</th><th className="num">P. unitario</th>
               <th className="num">{esFactura ? 'Valor de venta' : 'Importe'}</th>
             </tr>
@@ -71,7 +71,7 @@ export default function VistaComprobante({ r, totalSoles }) {
             {r.items.map((it, i) => (
               <tr key={i}>
                 <td className="centro">{it.cantidad}</td>
-                <td className="centro" title={it.unidad_texto}>{it.unidad}</td>
+                <td className="centro">{it.unidad_texto || it.unidad}</td>
                 <td>{it.descripcion}</td>
                 <td className="num">{num(it.valor_unitario)}</td>
                 <td className="num">{num(it.precio_unitario)}</td>
@@ -82,7 +82,7 @@ export default function VistaComprobante({ r, totalSoles }) {
         </table>
       </div>
       <p className="vc-nota">
-        U.M.: ZZ = servicio · V. unitario: sin IGV · P. unitario: con IGV · {esFactura ? 'Valor de venta: sin IGV.' : 'Importe: con IGV.'}
+        V. unitario: sin IGV · P. unitario: con IGV · {esFactura ? 'Valor de venta: sin IGV.' : 'Importe: con IGV.'}
       </p>
 
       <div className="vc-resumen">

@@ -224,8 +224,8 @@ export function representacion(c) {
     items: [
       {
         cantidad,
-        unidad: 'ZZ',
-        unidad_texto: 'Servicio',
+        unidad: 'ZZ',              // código del catálogo N.° 03 de SUNAT (unidad: servicios)
+        unidad_texto: 'SERVICIO',  // lo que se imprime
         descripcion,
         valor_unitario: redondear(valorVenta / cantidad),
         precio_unitario: redondear(total / cantidad),
