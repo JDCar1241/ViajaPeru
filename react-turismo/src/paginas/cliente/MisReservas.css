@@ -599,3 +599,50 @@
     padding: 32px 16px 64px;
   }
 }
+
+/* TUR-51: filtros por estado */
+.mc-filtros {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 18px;
+}
+
+.mc-filtro {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border: 1px solid var(--line-d);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--navy);
+  font: 600 14px "Figtree", sans-serif;
+  cursor: pointer;
+}
+
+.mc-filtro span {
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.mc-filtro-activo {
+  border-color: var(--blue);
+  background: var(--sky);
+  color: var(--blue);
+}
+
+.mc-filtro-activo span {
+  background: var(--blue);
+  color: #fff;
+}
+
+.mc-filtro-vacio {
+  margin: 0 0 16px;
+  color: var(--muted);
+}

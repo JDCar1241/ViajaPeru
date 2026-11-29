@@ -757,23 +757,31 @@ router.get('/reservas/:id', async (req, res, next) => {
       return fallo(res, 404, propiedad.error);
     }
 
-    // Obtener las fechas directamente de la tabla reservas.
-    const { data: datosReserva, error: errDatos } = await supabase
-      .from('reservas')
-      .select('id, estado, total, num_personas, creado_en, pagada_en, saldo_utilizado, saldo_acreditado')
-      .eq('id', id)
-      .maybeSingle();
+    // TUR-51: el detalle incluye el itinerario del paquete y el método de pago utilizado.
+    // Las tres consultas van en paralelo.
+    const [filaReserva, filaPago, detalleReserva] = await Promise.all([
+      supabase
+        .from('reservas')
+        .select('id, estado, total, num_personas, creado_en, pagada_en, saldo_utilizado, saldo_acreditado, salidas(paquetes(itinerario))')
+        .eq('id', id)
+        .maybeSingle(),
+      supabase
+        .from('pagos')
+        .select('creado_en, pago_detalles(metodo, medio, monto, moneda, monto_moneda)')
+        .eq('reserva_id', id)
+        .maybeSingle(),
+      supabase.rpc('obtener_reserva', { p_id: id }),
+    ]);
 
-    if (errDatos) throw errDatos;
+    if (filaReserva.error) throw filaReserva.error;
+    if (filaPago.error) throw filaPago.error;
+    const datosReserva = filaReserva.data;
 
     if (!datosReserva) {
       return fallo(res, 404, 'No se encontró la reserva.');
     }
 
-    // Obtener el resto de la información de la reserva.
-    const { data, error } = await supabase.rpc('obtener_reserva', {
-      p_id: id,
-    });
+    const { data, error } = detalleReserva;
 
     if (error) throw error;
 
@@ -792,11 +800,25 @@ router.get('/reservas/:id', async (req, res, next) => {
       pagada_en: datosReserva.pagada_en,
       saldo_utilizado: Number(datosReserva.saldo_utilizado || 0),
       saldo_acreditado: Number(datosReserva.saldo_acreditado || 0),
+      itinerario: datosReserva.salidas?.paquetes?.itinerario || [],
+      metodos_pago: metodosDePago(filaPago.data),
     });
   } catch (e) {
     next(e);
   }
 });
+
+// Medios con los que se pagó una reserva: [{ metodo, texto, monto, moneda, monto_moneda }]
+const TEXTO_METODO = { Tarjeta: 'Tarjeta', Efectivo: 'Efectivo', Saldo: 'Saldo a favor' };
+function metodosDePago(pago) {
+  return (pago?.pago_detalles || []).map((d) => ({
+    metodo: d.metodo,
+    texto: d.metodo === 'QR' ? `QR (${d.medio || 'billetera'})` : TEXTO_METODO[d.metodo] || d.metodo,
+    monto: Number(d.monto),
+    moneda: d.moneda || 'PEN',
+    monto_moneda: d.monto_moneda != null ? Number(d.monto_moneda) : null,
+  }));
+}
 
 // =========================================================
 // COMPRA ONLINE EN DOS PASOS (supabase/16-apartar-cupos.sql)
@@ -1104,11 +1126,11 @@ router.post('/reservas/:id/cancelar', async (req, res, next) => {
         details: error.details,
       });
 
-      if (mensaje.includes('LIMITE_CANCELACION_48_HORAS')) {
+      if (mensaje.includes('LIMITE_CANCELACION_24_HORAS') || mensaje.includes('LIMITE_CANCELACION_48_HORAS')) {
         return fallo(
           res,
           409,
-          'No es posible cancelar esta reserva porque se encuentra dentro de las 48 horas previas al inicio del viaje. Para más información, comunícate con ViajaPerú.'
+          'No es posible cancelar esta reserva porque faltan 24 horas o menos para el inicio del viaje. Para más información, comunícate con ViajaPerú.'
         );
       }
 

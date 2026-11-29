@@ -842,3 +842,35 @@
 .mr-ruc-aviso {
   color: var(--warn);
 }
+
+/* TUR-51: itinerario en el detalle de la reserva */
+.mr-itinerario {
+  display: grid;
+  gap: 14px;
+}
+
+.mr-dia strong {
+  color: var(--navy);
+}
+
+.mr-dia ul {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mr-dia li {
+  display: flex;
+  gap: 10px;
+  color: var(--texto);
+  font-size: 14px;
+}
+
+.mr-hora {
+  flex: none;
+  min-width: 48px;
+  font-weight: 700;
+  color: var(--blue);
+}

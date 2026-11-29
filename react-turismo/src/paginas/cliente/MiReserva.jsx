@@ -65,6 +65,38 @@ function Info({ icono, titulo, valor }) {
   );
 }
 
+// Fecha y hora de salida en hora de Lima
+function fechaHoraSalida(valor) {
+  if (!valor) return 'No disponible';
+  return new Date(valor).toLocaleString('es-PE', {
+    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima',
+  });
+}
+
+// "Tarjeta" / "Saldo a favor + Tarjeta"
+function textoMetodos(metodos) {
+  if (!Array.isArray(metodos) || metodos.length === 0) return 'Aún no pagada';
+  return [...new Set(metodos.map((m) => m.texto))].join(' + ');
+}
+
+// Itinerario agrupado por día: [[1, [actividades]], [2, …]] (datos antiguos sin día -> Día 1)
+function itinerarioPorDia(itinerario) {
+  const grupos = new Map();
+  for (const a of itinerario) {
+    const dia = Number(a?.dia) >= 1 ? Number(a.dia) : 1;
+    if (!grupos.has(dia)) grupos.set(dia, []);
+    grupos.get(dia).push(a);
+  }
+  return [...grupos.entries()].sort((x, y) => x[0] - y[0]);
+}
+
+// El titular primero y luego los acompañantes
+function pasajeros(reserva) {
+  const titular = reserva.cliente ? [{ ...reserva.cliente, titular: true }] : [];
+  return [...titular, ...(Array.isArray(reserva.acompanantes) ? reserva.acompanantes : [])];
+}
+
 export default function MiReserva() {
   const sesion = useSesion();
 
@@ -216,9 +248,9 @@ export default function MiReserva() {
     ? dolares(restoDolares)
     : moneda(restoSoles / 100);
 
-  // Cancelación: solo reservas pagadas y hasta 48 horas antes del viaje.
+  // Cancelación (TUR-51): solo reservas pagadas y si faltan más de 24 horas para el viaje.
   const inicioViaje = new Date(reserva?.fecha_inicio_viaje || reserva?.fecha_salida || 0).getTime();
-  const faltanMenosDe48h = inicioViaje - Date.now() <= 48 * 60 * 60 * 1000;
+  const faltanMenosDe24h = inicioViaje - Date.now() <= 24 * 60 * 60 * 1000;
   const pagadaConSaldo = Number(reserva?.saldo_utilizado || 0) > 0;
 
   const estadoActual = String(reserva?.estado || '').toLowerCase();
@@ -573,10 +605,8 @@ export default function MiReserva() {
                   <div className="mr-info-grid">
                     <Info
                       icono={<Icono nombre="calendario" />}
-                      titulo="Fecha del viaje"
-                      valor={fecha(
-                        reserva.fecha_inicio_viaje || reserva.fecha_salida
-                      )}
+                      titulo="Fecha y hora de salida"
+                      valor={fechaHoraSalida(reserva.fecha_inicio_viaje || reserva.fecha_salida)}
                     />
 
                     <Info
@@ -600,19 +630,57 @@ export default function MiReserva() {
                           : 'Pendiente'
                       }
                     />
+
+                    <Info
+                      icono={<Icono nombre="tarjeta" />}
+                      titulo="Método de pago"
+                      valor={textoMetodos(reserva.metodos_pago)}
+                    />
+
+                    <Info
+                      icono={<Icono nombre="recibo" />}
+                      titulo="Monto pagado"
+                      valor={reserva.pagada_en ? totalReserva(reserva) : 'Aún no pagada'}
+                    />
                   </div>
                 </section>
 
-                {Array.isArray(reserva.acompanantes) &&
-                  reserva.acompanantes.length > 0 && (
+                {Array.isArray(reserva.itinerario) && reserva.itinerario.length > 0 && (
+                  <section className="mr-seccion">
+                    <div className="mr-titulo-seccion">
+                      <h2>Itinerario</h2>
+                      <p>Actividades del paquete, día por día</p>
+                    </div>
+                    <div className="mr-itinerario">
+                      {itinerarioPorDia(reserva.itinerario).map(([dia, actividades]) => (
+                        <div key={dia} className="mr-dia">
+                          <strong>Día {dia}</strong>
+                          <ul>
+                            {actividades.map((a, k) => (
+                              <li key={k}>
+                                {a.hora && <span className="mr-hora">{a.hora}</span>}
+                                {a.descripcion}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {(
                     <section className="mr-seccion">
                       <div className="mr-titulo-seccion">
-                        <h2>Viajeros y acompañantes</h2>
-                        <p>Personas incluidas en esta reserva</p>
+                        <h2>Pasajeros</h2>
+                        <p>
+                          {pasajeros(reserva).length}{' '}
+                          {pasajeros(reserva).length === 1 ? 'pasajero registrado' : 'pasajeros registrados'}: el titular y sus acompañantes
+                        </p>
                       </div>
 
                       <div className="mr-acompanantes">
-                        {reserva.acompanantes.map((persona, i) => (
+                        {pasajeros(reserva).map((persona, i) => (
                           <div className="mr-persona" key={persona.id || i}>
                             <span className="mr-avatar">
                               {(persona.nombres || persona.nombre || 'A')
@@ -625,7 +693,7 @@ export default function MiReserva() {
                                 {persona.nombres || persona.nombre || 'Acompañante'}{' '}
                                 {persona.apellidos || ''}
                               </strong>
-                              <span>Viajero {i + 1}</span>
+                              <span>{persona.titular ? 'Titular' : `Acompañante ${i}`}</span>
                             </div>
                           </div>
                         ))}
@@ -995,9 +1063,9 @@ export default function MiReserva() {
                       <small className="mr-nota-cancelar">
                         Esta reserva se pagó con saldo a favor: para cancelarla comunícate con ViajaPerú.
                       </small>
-                    ) : faltanMenosDe48h ? (
+                    ) : faltanMenosDe24h ? (
                       <small className="mr-nota-cancelar">
-                        Ya no es posible cancelarla: faltan menos de 48 horas para el viaje.
+                        Ya no es posible cancelarla: faltan 24 horas o menos para el viaje.
                       </small>
                     ) : (
                       <>
@@ -1010,7 +1078,7 @@ export default function MiReserva() {
                           {cancelando ? 'Cancelando...' : 'Cancelar reserva'}
                         </button>
                         <small className="mr-nota-cancelar">
-                          Puedes cancelar hasta 48 horas antes del viaje. El importe vuelve como saldo a favor.
+                          Puedes cancelar hasta 24 horas antes del viaje. Todo lo que pagaste vuelve como saldo a favor.
                         </small>
                       </>
                     )}

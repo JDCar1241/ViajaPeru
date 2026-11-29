@@ -59,8 +59,27 @@ const nombrePaquete = (r) => {
   return 'Paquete turístico';
 };
 
+// TUR-51: clasificación de las reservas
+//   Activas / Próximas: pendientes o pagadas cuyo viaje todavía no empieza
+//   Finalizadas:        el viaje ya empezó o terminó
+//   Canceladas:         canceladas por el cliente o vencidas sin pagar
+const FILTROS = [
+  ['todas', 'Todas'],
+  ['activas', 'Activas / Próximas'],
+  ['finalizadas', 'Finalizadas'],
+  ['canceladas', 'Canceladas'],
+];
+
+function categoriaReserva(r, ahora = Date.now()) {
+  const e = String(r.estado || '').toLowerCase();
+  if (e === 'cancelada' || e === 'vencida') return 'canceladas';
+  const inicio = new Date(r.fecha_inicio_viaje || r.fecha_salida || 0).getTime();
+  return inicio && inicio <= ahora ? 'finalizadas' : 'activas';
+}
+
 export default function MisReservas() {
   const [reservas, setReservas] = useState([]);
+  const [filtro, setFiltro] = useState('todas');
   const [estado, setEstado] = useState('cargando');
   const [error, setError] = useState('');
 
@@ -114,6 +133,10 @@ export default function MisReservas() {
     cargarReservas();
     cargarSaldo();
   }, [cargarReservas, cargarSaldo]);
+
+  const visibles = filtro === 'todas'
+    ? reservas
+    : reservas.filter((r) => categoriaReserva(r) === filtro);
 
   return (
     <main className="mc-pagina">
@@ -206,14 +229,11 @@ export default function MisReservas() {
         {estado === 'ok' && reservas.length === 0 && (
           <div className="mc-mensaje mc-vacio">
             <div className="mc-vacio-icono"><Icono nombre="maleta" tamano={32} /></div>
-            <h2>Aún no tienes reservas</h2>
-            <p>
-              Cuando reserves un paquete, aparecerá aquí toda la información
-              de tu viaje.
-            </p>
+            <h2>Aún no tienes reservas registradas.</h2>
+            <p>¡Explora nuestros paquetes turísticos!</p>
 
             <a className="mc-boton-principal" href="#/paquetes">
-              Descubrir destinos
+              Ver el catálogo de paquetes
             </a>
           </div>
         )}
@@ -232,8 +252,32 @@ export default function MisReservas() {
               </div>
             </div>
 
+            <div className="mc-filtros" role="tablist" aria-label="Filtrar reservas por estado">
+              {FILTROS.map(([valor, texto]) => {
+                const cantidad = valor === 'todas'
+                  ? reservas.length
+                  : reservas.filter((r) => categoriaReserva(r) === valor).length;
+                return (
+                  <button
+                    key={valor}
+                    type="button"
+                    role="tab"
+                    aria-selected={filtro === valor}
+                    className={'mc-filtro' + (filtro === valor ? ' mc-filtro-activo' : '')}
+                    onClick={() => setFiltro(valor)}
+                  >
+                    {texto} <span>{cantidad}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {visibles.length === 0 && (
+              <p className="mc-filtro-vacio">No tienes reservas en esta categoría.</p>
+            )}
+
             <div className="mc-lista">
-              {reservas.map((r) => {
+              {visibles.map((r) => {
                 const pendiente =
                   String(r.estado || '').toLowerCase() === 'pendiente';
 
