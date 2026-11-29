@@ -15,6 +15,12 @@
 
 export const CULQI_KEY = import.meta.env.VITE_CULQI_PUBLIC_KEY;
 
+// Medios que Culqi tiene habilitados en el comercio. Hoy: solo tarjeta y solo soles.
+// Para activarlos (cuando Culqi los habilite), en Render: VITE_PAGO_YAPE=true / VITE_PAGO_USD=true
+// (y en el Backend CULQI_YAPE=true / CULQI_USD=true). La web hay que volver a desplegarla.
+export const PAGO_YAPE = import.meta.env.VITE_PAGO_YAPE === 'true';
+export const PAGO_USD = import.meta.env.VITE_PAGO_USD === 'true';
+
 export const YAPE_MAX_CENTIMOS = 200_000; // S/ 2,000 (límite de Culqi)
 
 function pedirToken({ centimos, moneda, email, titulo, metodos, mensajeError }) {

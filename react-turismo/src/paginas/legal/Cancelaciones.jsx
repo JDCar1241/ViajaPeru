@@ -93,11 +93,11 @@ export default function Cancelaciones() {
         <h2>4. Cómo funciona el saldo a favor</h2>
         <ul>
           <li>Se acredita al instante y lo ves en tu cuenta, en <a href="#/mis-reservas">Mis reservas</a>.</li>
-          <li>Al pagar una reserva eliges usarlo: cubre todo el importe o una parte, y el resto lo pagas con tarjeta o Yape.</li>
+          <li>Al pagar una reserva eliges usarlo: cubre todo el importe o una parte, y el resto lo pagas con tarjeta.</li>
           <li>No vence, no es canjeable por dinero en efectivo y no es transferible a otra persona.</li>
           <li>
             Si por un error de la pasarela se te cobró dos veces o un importe distinto al de tu reserva, ese cobro indebido
-            sí se anula y se devuelve a tu tarjeta o Yape.
+            sí se anula y se devuelve a tu tarjeta.
           </li>
         </ul>
       </section>

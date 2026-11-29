@@ -5,7 +5,7 @@ import { pedir } from '../../servicios/api.js';
 import { useSesion } from '../../servicios/auth.js';
 import { soles, cent, esUsd, totalReservaDetalle } from '../../utils/moneda.js';
 import { esCorreo } from '../../utils/validaciones.js';
-import { pedirTokenTarjeta } from '../../servicios/culqi-front.js';
+import { pedirTokenTarjeta, PAGO_USD } from '../../servicios/culqi-front.js';
 
 const ROLES = ['Recepcionista', 'Administrador'];
 const METODOS = [['Efectivo', 'Efectivo'], ['Tarjeta', 'Tarjeta'], ['QR', 'QR (Yape o Plin)']];
@@ -213,12 +213,14 @@ export default function Cobrar({ id }) {
                   )}
                   {l.metodo === 'Tarjeta' && (
                     <>
+                      {PAGO_USD && (
                       <label className="fld">Moneda de la tarjeta
                         <select value={l.moneda} onChange={setL(i, 'moneda')}>
                           <option value="PEN">Soles (S/)</option>
                           <option value="USD" disabled={!tcReserva}>Dólares (US$)</option>
                         </select>
                       </label>
+                      )}
                       <p className="muted">
                         {l.moneda === 'USD' && tcReserva
                           ? `Se cobrarán ${dolares(usdCent(cent(l.monto)))} (tipo de cambio: S/ ${tcReserva.toFixed(2)} por US$ 1). Se pedirá la tarjeta al registrar el pago.`

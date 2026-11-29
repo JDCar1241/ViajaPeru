@@ -433,6 +433,14 @@ router.post('/reservas/:id/pagar', limitarPago, async (req, res, next) => {
       return fallo(res, 400, 'Selecciona soles o dólares.');
     }
 
+    // Medios habilitados por Culqi en el comercio (hoy: solo tarjeta en soles). Ver .env.example
+    if (moneda === 'USD' && process.env.CULQI_USD !== 'true') {
+      return fallo(res, 400, 'Por ahora los pagos en línea se cobran solo en soles.');
+    }
+    if (esYape && process.env.CULQI_YAPE !== 'true') {
+      return fallo(res, 400, 'Por ahora el pago con Yape no está disponible. Paga con tarjeta.');
+    }
+
     // Comprobante elegido: se valida ANTES de cobrar (una factura mal llenada no debe dejar un cargo hecho)
     const pedidoComp = req.body?.comprobante ?? { tipo: 'Boleta' };
     if (!['Boleta', 'Factura'].includes(pedidoComp?.tipo)) {

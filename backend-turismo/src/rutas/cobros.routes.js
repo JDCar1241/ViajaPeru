@@ -107,6 +107,9 @@ router.post('/:id/pagos', requiereSesion(ROLES), async (req, res, next) => {
         if (!/^tkn_[A-Za-z0-9_]{4,60}$/.test(token)) return fallo(res, 400, 'Falta el token de la tarjeta.');
         const moneda = l.moneda === undefined ? 'PEN' : l.moneda;
         if (!MONEDAS.includes(moneda)) return fallo(res, 400, 'La moneda no es válida.');
+        if (moneda === 'USD' && process.env.CULQI_USD !== 'true') {
+          return fallo(res, 400, 'Por ahora la tarjeta se cobra solo en soles.');
+        }
         tarjeta = { pago: p, token, moneda };
       } else if (l.referencia !== undefined) {
         p.referencia = String(l.referencia).trim().slice(0, 60);

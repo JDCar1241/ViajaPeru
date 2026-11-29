@@ -1,7 +1,7 @@
 import './legal.css';
 import { useEmpresa } from '../../servicios/empresa.js';
 
-export const ACTUALIZADO = '27 de noviembre de 2026';
+export const ACTUALIZADO = '29 de noviembre de 2026';
 
 // Quién vende: se muestra en Términos, Cancelaciones y Libro de Reclamaciones.
 export function DatosVendedor() {
@@ -91,14 +91,14 @@ export default function Terminos() {
       <section id="pago" className="tarjeta">
         <h2>4. Precios y medios de pago</h2>
         <ul>
-          <li>Los precios se muestran en soles (S/) por persona. El total de la reserva es el precio por la cantidad de viajeros.</li>
           <li>
-            Pagos en línea con <strong>tarjeta de crédito o débito</strong> (Visa, Mastercard, American Express y Diners)
-            y con <strong>Yape</strong>, procesados por Culqi. Yape acepta pagos de hasta S/ 2,000 por operación.
+            Los precios se muestran por persona en soles (S/) o, en algunos paquetes, en dólares (US$). El total de la
+            reserva es el precio por la cantidad de viajeros.
           </li>
           <li>
-            Con tarjeta también puedes pagar en dólares: antes de confirmar te mostramos el tipo de cambio y el importe
-            exacto que se cobrará.
+            Pagos en línea con <strong>tarjeta de crédito o débito</strong> (Visa, Mastercard, American Express y Diners),
+            procesados por Culqi. Los pagos en línea se cobran <strong>en soles</strong>: si el paquete tiene precio en
+            dólares, se cobra su equivalente al tipo de cambio fijado al reservar, que te mostramos antes de pagar.
           </li>
           <li>Puedes usar tu <strong>saldo a favor</strong> (generado por cancelaciones) para pagar total o parcialmente.</li>
           <li>

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { pedir } from '../../servicios/api.js';
 import { useSesion } from '../../servicios/auth.js';
-import { pedirTokenTarjeta, pedirTokenYape, YAPE_MAX_CENTIMOS, CULQI_KEY } from '../../servicios/culqi-front.js';
+import { pedirTokenTarjeta, pedirTokenYape, YAPE_MAX_CENTIMOS, CULQI_KEY, PAGO_YAPE, PAGO_USD } from '../../servicios/culqi-front.js';
 import { esCorreo } from '../../utils/validaciones.js';
 import './MiReserva.css';
 import Confirmar from '../../componentes/Confirmar.jsx';
@@ -122,7 +122,7 @@ export default function MiReserva() {
 
       setReserva(datos);
       // Paquete en dólares: se propone pagar en dólares (se puede cambiar a soles)
-      if (esUsd(datos)) setMonedaPago('USD');
+      if (PAGO_USD && esUsd(datos)) setMonedaPago('USD');
 
       setCorreo(
         datos.cliente?.correo ||
@@ -779,6 +779,8 @@ export default function MiReserva() {
                     {!soloSaldo && (
                     <>
 
+                    {PAGO_YAPE && (
+                    <>
                     <label>Medio de pago</label>
 
                     <div className="mr-opciones">
@@ -806,9 +808,13 @@ export default function MiReserva() {
                         <small>Con código de aprobación</small>
                       </button>
                     </div>
+                    </>
+                    )}
 
                     {metodoPago === 'Tarjeta' && (
                       <>
+                        {PAGO_USD && (
+                        <>
                         <label>Moneda de pago</label>
 
                         <div className="mr-opciones mr-monedas">
@@ -845,6 +851,16 @@ export default function MiReserva() {
                             {tipoCambio
                               ? `Tipo de cambio: S/ ${tipoCambio.toFixed(2)} por US$ 1`
                               : 'No hay tipo de cambio disponible.'}
+                          </div>
+                        )}
+                        </>
+                        )}
+
+                        {/* Paquete con precio en dólares: el cobro con tarjeta es en soles */}
+                        {!PAGO_USD && reservaUsd && (
+                          <div className="mr-cambio">
+                            Este paquete tiene precio en dólares ({totalReserva(reserva)}). El pago se cobra en soles al tipo
+                            de cambio fijado al reservar: S/ {Number(reserva.tipo_cambio).toFixed(2)} por US$ 1.
                           </div>
                         )}
 

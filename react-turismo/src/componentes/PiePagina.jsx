@@ -13,7 +13,7 @@ export default function PiePagina() {
       <div className="vp-pie__columnas">
         <section className="vp-pie__marca">
           <a className="logo" href="#/">Viaja<span>Peru</span></a>
-          <p>Paquetes y tours de viaje por el Perú: reserva en línea y paga con tarjeta o Yape.</p>
+          <p>Paquetes y tours de viaje por el Perú: reserva en línea y paga con tarjeta.</p>
           <a className="vp-pie__libro" href="#/libro-reclamaciones">
             <Icono nombre="libro" tamano={26} />
             <span>Libro de<br />Reclamaciones</span>
