@@ -12,13 +12,19 @@ export const MINUTOS_PAGO = 30;
 const CADA_MS = 30_000;
 let ultima = 0;
 
-export async function liberarVencidas() {
+// No hace esperar a quien la llama: la liberación corre en segundo plano (la respuesta no se demora).
+// Apartar cupos libera por su cuenta los vencidos de esa salida, así que nunca se sobrevende.
+export function liberarVencidas() {
   const ahora = Date.now();
   if (ahora - ultima < CADA_MS) return;
   ultima = ahora;
-  const { error } = await supabase.rpc('liberar_reservas_vencidas', { p_salida_id: null });
-  // No debe romper la consulta: si falta ejecutar el SQL 16 solo se deja constancia.
-  if (error) console.error('No se pudieron liberar las reservas vencidas:', error.message);
+  supabase
+    .rpc('liberar_reservas_vencidas', { p_salida_id: null })
+    .then(({ error }) => {
+      // Si falla (p. ej. falta el SQL 16) solo se deja constancia
+      if (error) console.error('No se pudieron liberar las reservas vencidas:', error.message);
+    })
+    .catch((e) => console.error('No se pudieron liberar las reservas vencidas:', e.message || e));
 }
 
 // ¿Ya venció el plazo de la reserva? (expira_en NULL = no vence, p. ej. reserva presencial)

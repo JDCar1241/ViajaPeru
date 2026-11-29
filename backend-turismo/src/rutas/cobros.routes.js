@@ -43,7 +43,7 @@ router.get('/', requiereSesion(ROLES), async (req, res, next) => {
   try {
     const estado = req.query.estado === undefined ? 'Pendiente' : String(req.query.estado);
     if (!ESTADOS.includes(estado)) return fallo(res, 400, 'El estado no es válido.');
-    await liberarVencidas();
+    liberarVencidas();
     const q = String(req.query.q || '').trim().slice(0, 20);
     const { data, error } = await supabase.rpc('listar_reservas', { p_estado: estado, p_q: q, p_limit: 50 });
     if (error) throw error;

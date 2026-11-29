@@ -65,7 +65,7 @@ router.get('/', async (req, res, next) => {
       return fallo(res, 400, invalido);
     }
 
-    await liberarVencidas(); // cupos de compras online abandonadas
+    liberarVencidas(); // cupos de compras online abandonadas (en segundo plano)
 
     const { data, error } = await supabase.rpc(
       'listar_paquetes',
@@ -109,7 +109,7 @@ router.get('/:id', async (req, res, next) => {
       );
     }
 
-    await liberarVencidas();
+    liberarVencidas();
 
     const { data, error } = await supabase.rpc(
       'obtener_paquete',

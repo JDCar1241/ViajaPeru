@@ -79,7 +79,13 @@ async function tipoCambioUsd() {
 }
 
 // Obtiene el perfil autenticado y busca su registro en clientes.
-async function obtenerClienteUsuario(req) {
+// Se guarda en la petición: varias funciones lo piden y así se consulta una sola vez.
+function obtenerClienteUsuario(req) {
+  if (!req._clienteUsuario) req._clienteUsuario = cargarClienteUsuario(req);
+  return req._clienteUsuario;
+}
+
+async function cargarClienteUsuario(req) {
   const { data: perfil, error } = await supabase
     .from('perfiles')
     .select(`
@@ -238,7 +244,7 @@ router.get('/reservas', async (req, res, next) => {
       return fallo(res, 404, 'No se encontraron los datos de tu perfil.');
     }
 
-    await liberarVencidas();
+    liberarVencidas();
 
     // Los borradores (cupos apartados mientras se llenan los datos) no se listan
     let consulta = supabase
