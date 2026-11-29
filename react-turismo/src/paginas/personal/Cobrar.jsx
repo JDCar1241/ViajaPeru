@@ -8,9 +8,10 @@ import { esCorreo } from '../../utils/validaciones.js';
 import { pedirTokenTarjeta, PAGO_USD } from '../../servicios/culqi-front.js';
 
 const ROLES = ['Recepcionista', 'Administrador'];
-const METODOS = [['Efectivo', 'Efectivo'], ['Tarjeta', 'Tarjeta'], ['QR', 'QR (Yape o Plin)']];
+// Medios de cobro en caja: efectivo y tarjeta (por Culqi). Yape/Plin a un número personal se retiraron.
+const METODOS = [['Efectivo', 'Efectivo'], ['Tarjeta', 'Tarjeta']];
 
-const nueva = (monto = '') => ({ metodo: 'Efectivo', medio: 'Yape', monto, recibido: '', referencia: '', moneda: 'PEN' });
+const nueva = (monto = '') => ({ metodo: 'Efectivo', monto, recibido: '', moneda: 'PEN' });
 const fecha = (v) => new Date(v).toLocaleDateString('es-PE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Lima' });
 // Dólares a partir de céntimos de dólar
 const dolares = (c) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(c / 100);
@@ -160,10 +161,8 @@ export default function Cobrar({ id }) {
             : { tipo: 'Boleta' },
           pagos: lineas.map((l) => ({
             metodo: l.metodo,
-            medio: l.metodo === 'QR' ? l.medio : undefined,
             monto: cent(l.monto) / 100, // siempre en soles: es lo que se aplica a la reserva
             recibido: l.metodo === 'Efectivo' && l.recibido !== '' ? cent(l.recibido) / 100 : undefined,
-            referencia: l.metodo !== 'Tarjeta' && l.referencia.trim() ? l.referencia.trim() : undefined,
             token: l === lineaTarjeta ? token : undefined,
             moneda: l.metodo === 'Tarjeta' ? l.moneda : undefined,
           })),
@@ -197,18 +196,12 @@ export default function Cobrar({ id }) {
                   <label className="fld">Método
                     <select value={l.metodo} onChange={setL(i, 'metodo')}>{METODOS.map(([val, t]) => <option key={val} value={val}>{t}</option>)}</select>
                   </label>
-                  {l.metodo === 'QR' && <label className="fld">App<select value={l.medio} onChange={setL(i, 'medio')}><option>Yape</option><option>Plin</option></select></label>}
                   <label className="fld">Monto a cobrar (S/)
                     <input type="number" min="0" step="0.01" inputMode="decimal" value={l.monto} onChange={setL(i, 'monto')} />
                   </label>
                   {l.metodo === 'Efectivo' && (
                     <label className="fld">Efectivo recibido (S/)
                       <input type="number" min="0" step="0.01" inputMode="decimal" value={l.recibido} onChange={setL(i, 'recibido')} placeholder="Igual al monto" />
-                    </label>
-                  )}
-                  {l.metodo === 'QR' && (
-                    <label className="fld">Referencia (opcional)
-                      <input value={l.referencia} onChange={setL(i, 'referencia')} placeholder="N.º de operación" />
                     </label>
                   )}
                   {l.metodo === 'Tarjeta' && (

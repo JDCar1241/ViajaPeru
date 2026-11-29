@@ -10,7 +10,9 @@ import { emitirYEnviarComprobante } from '../servicios/comprobante-digital.js';
 
 const router = Router();
 const ESTADOS = ['Pendiente', 'Pagada', 'Cancelada', 'Vencida'];
-const METODOS = ['Efectivo', 'Tarjeta', 'QR'];
+// En caja solo efectivo y tarjeta. 'QR' (Yape/Plin a un número personal) ya no se acepta en pagos nuevos;
+// los pagos antiguos con QR siguen guardados y se muestran igual.
+const METODOS = ['Efectivo', 'Tarjeta'];
 const MEDIOS_QR = ['Yape', 'Plin'];
 const MONEDAS = ['PEN', 'USD'];
 

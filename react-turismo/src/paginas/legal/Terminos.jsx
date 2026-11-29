@@ -104,7 +104,7 @@ export default function Terminos() {
           <li>
             {e.nombre} no guarda los datos de tu tarjeta: los recibe y protege directamente la pasarela de pagos Culqi.
           </li>
-          <li>En nuestra oficina también aceptamos efectivo, tarjeta, Yape y Plin.</li>
+          <li>En nuestra oficina también aceptamos efectivo y tarjeta.</li>
         </ul>
       </section>
 
