@@ -77,6 +77,7 @@ router.get('/', async (req, res, next) => {
     // Sin resultados: arreglo vacío con 200 OK.
     const paquetes = (data ?? []).map((p) => ({
       id: p.id,
+      codigo: p.codigo,
       nombre: p.nombre,
       foto_url: p.foto_url,
       costo: Number(p.costo),

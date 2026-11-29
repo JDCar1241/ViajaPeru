@@ -42,6 +42,9 @@ router.post('/', requiereSesion(ROLES_CAJA), async (req, res, next) => {
       const m = error.message || '';
       if (m.includes('CUPOS_INSUFICIENTES')) return fallo(res, 409, 'La cantidad de pasajeros excede la capacidad disponible del paquete.');
       if (m.includes('SALIDA_NO_DISPONIBLE')) return fallo(res, 409, 'La salida no está disponible.');
+      if (m.includes('INSCRIPCION_CERRADA')) return fallo(res, 409, 'La inscripción para esta salida ya cerró. Elige otra fecha.');
+      if (m.includes('INSCRIPCION_NO_ABIERTA')) return fallo(res, 409, 'La inscripción para esta salida todavía no abre.');
+      if (m.includes('PAQUETE_INACTIVO')) return fallo(res, 409, 'Este paquete ya no está a la venta.');
       if (m.includes('TIPO_CAMBIO_NO_CONFIGURADO')) return fallo(res, 503, 'Configura el tipo de cambio para reservar paquetes en dólares.');
       if (m.includes('CLIENTE_MENOR')) return fallo(res, 400, 'El cliente que reserva debe ser mayor de edad.');
       if (m.includes('DATOS_INVALIDOS') || error.code === '23514') return fallo(res, 400, 'Los datos de la reserva no son válidos.');

@@ -952,6 +952,9 @@ router.post('/reservas/apartar', async (req, res, next) => {
         return fallo(res, 409, 'La cantidad de pasajeros excede la capacidad disponible del paquete.');
       }
       if (m.includes('SALIDA_NO_DISPONIBLE')) return fallo(res, 409, 'La salida no está disponible.');
+      if (m.includes('INSCRIPCION_CERRADA')) return fallo(res, 409, 'La inscripción para esta salida ya cerró. Elige otra fecha.');
+      if (m.includes('INSCRIPCION_NO_ABIERTA')) return fallo(res, 409, 'La inscripción para esta salida todavía no abre.');
+      if (m.includes('PAQUETE_INACTIVO')) return fallo(res, 409, 'Este paquete ya no está a la venta.');
       if (m.includes('TIPO_CAMBIO_NO_CONFIGURADO')) {
         console.error('Falta configuracion.tipo_cambio_usd para reservar un paquete en dólares.');
         return fallo(res, 503, 'No podemos reservar este paquete en dólares en este momento. Inténtalo más tarde.');

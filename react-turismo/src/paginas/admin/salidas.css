@@ -1,0 +1,24 @@
+/* TUR-54 · Salidas programadas (paleta única de styles.css) */
+.sl-estado-paquete{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;margin-bottom:16px}
+.sl-estado-paquete>div{display:grid;gap:6px}
+.sl-estado-paquete .ad-estado{justify-self:start}
+.sl-codigo{font-size:13px;font-weight:800;letter-spacing:.06em;color:var(--blue)}
+.sl-form{display:grid;gap:14px;margin:12px 0 18px;background:var(--bg)}
+.sl-tipos{display:flex;flex-wrap:wrap;gap:8px}
+.sl-tipo{padding:8px 16px;border:1px solid var(--line-d);border-radius:999px;background:#fff;color:var(--navy);font:600 14px "Figtree",sans-serif;cursor:pointer}
+.sl-tipo--activo{border-color:var(--blue);background:var(--sky);color:var(--blue)}
+.sl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px 16px;align-items:start}
+.sl-fila{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.sl-fila input[type="number"]{width:72px}
+.sl-dias,.sl-desfase{border:0;margin:0;padding:0;min-width:0}
+.sl-dias legend,.sl-desfase legend{padding:0;margin-bottom:6px}
+.sl-dias>div{display:flex;flex-wrap:wrap;gap:6px}
+.sl-dia{display:inline-flex;align-items:center;gap:4px;padding:6px 10px;border:1px solid var(--line-d);border-radius:999px;background:#fff;font-size:13px;cursor:pointer}
+.sl-dia input{margin:0}
+.sl-dia--activo{border-color:var(--blue);background:var(--sky);color:var(--blue)}
+.sl-vista{padding:12px 14px;border:1px solid var(--line);border-radius:var(--radio-s);background:#fff;max-height:260px;overflow:auto}
+.sl-vista ol{margin:8px 0 0;padding-left:20px;display:grid;gap:4px;font-size:14px}
+.sl-recurrente{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;background:var(--sky);color:var(--blue);font-size:11px;font-weight:700}
+.ad-estado--inactiva,.ad-estado--realizada{background:var(--bg);color:var(--muted)}
+.ad-estado--inscripcioncerrada{background:var(--warn-bg);color:var(--warn)}
+.ad-estado--proximamente{background:var(--sky);color:var(--blue)}

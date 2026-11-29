@@ -4,6 +4,10 @@ import { obtenerPaquete, obtenerTipoCambio } from '../../servicios/api';
 import { moneda, fecha } from '../../utils/utils';
 import './Detalle.css';
 
+// Fecha y hora en hora de Lima (TUR-54: cada salida define su hora)
+const fechaHora = (v) =>
+  v ? new Date(v).toLocaleString('es-PE', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima' }) : '';
+
 export default function Detalle({ id }) {
   const [p, setP] = useState(null);
   const [estado, setEstado] = useState('cargando');
@@ -235,11 +239,18 @@ export default function Detalle({ id }) {
                     key={s.id ?? k}
                   >
                     <div className="detalle-salida-info">
-                      <small>Fecha de inicio</small>
+                      <small>Fecha y hora de inicio</small>
 
                       <strong>
-                        {fecha(s.fecha_inicio_viaje)}
+                        {fechaHora(s.fecha_inicio_viaje)}
                       </strong>
+
+                      {s.fecha_fin && (
+                        <small>Termina el {fechaHora(s.fecha_fin)}</small>
+                      )}
+                      {s.fecha_cierre_inscripcion && (
+                        <small>Inscripción hasta el {fechaHora(s.fecha_cierre_inscripcion)}</small>
+                      )}
 
                       <span
                         className={

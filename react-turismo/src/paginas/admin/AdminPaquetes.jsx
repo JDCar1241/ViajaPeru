@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import './admin.css';
+import './salidas.css';
 import { pedir } from '../../servicios/api.js';
 import { useSesion } from '../../servicios/auth.js';
 import { fechaHoraLima, soles } from './fechas.js';
@@ -81,6 +82,12 @@ export default function AdminPaquetes() {
                 ? <img src={p.foto_url} alt="" loading="lazy" />
                 : <span className="ad-sinfoto" aria-hidden="true" />}
               <div className="ad-fila__datos">
+                <span className="ad-meta">
+                  {p.codigo}{' · '}
+                  <span className={'ad-estado ' + (p.activo ? 'ad-estado--alaventa' : 'ad-estado--inactiva')}>
+                    {p.activo ? 'Activo' : 'Inactivo'}
+                  </span>
+                </span>
                 <strong>{p.nombre}</strong>
                 <span className="muted">{p.destino}</span>
                 <span className="ad-meta">
