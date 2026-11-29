@@ -120,7 +120,7 @@ export default function Terminos() {
       <section id="cancelacion" className="tarjeta">
         <h2>6. Cancelaciones, cambios y devoluciones</h2>
         <p>
-          Puedes cancelar una reserva pagada hasta <strong>48 horas antes</strong> de la salida y recibir el 100% como
+          Puedes cancelar una reserva pagada hasta <strong>24 horas antes</strong> de la salida y recibir el 100% como
           saldo a favor. Si {e.nombre} cancela una salida, también recibes el 100% como saldo a favor.{' '}
           {e.nombre} no devuelve dinero: el saldo a favor es un crédito en soles que se usa para pagar reservas en esta web.
           Todos los detalles están en la{' '}

@@ -3,7 +3,7 @@ import { useEmpresa } from '../../servicios/empresa.js';
 import { ACTUALIZADO, DatosVendedor } from './Terminos.jsx';
 
 // Debe coincidir con lo que hace el sistema (portal-cliente.routes.js · cancelar):
-// solo reservas pagadas, hasta 48 h antes, 100% como saldo a favor. Nunca se devuelve dinero.
+// solo reservas pagadas, hasta 24 h antes, 100% como saldo a favor. Nunca se devuelve dinero.
 export default function Cancelaciones() {
   const e = useEmpresa();
 
@@ -19,11 +19,11 @@ export default function Cancelaciones() {
 
       <div className="legal__resumen">
         <div>
-          <strong>Hasta 48 horas antes</strong>
+          <strong>Más de 24 horas antes</strong>
           <span>Cancelas desde Mis reservas y recibes el 100% como saldo a favor, sin penalidad.</span>
         </div>
         <div>
-          <strong>Menos de 48 horas</strong>
+          <strong>24 horas o menos</strong>
           <span>Ya no se puede cancelar ni se devuelve el importe.</span>
         </div>
         <div>
@@ -42,7 +42,7 @@ export default function Cancelaciones() {
         <h2>1. Si cancelas tu reserva</h2>
         <ul>
           <li>
-            Puedes cancelar una reserva <strong>pagada</strong> hasta <strong>48 horas antes</strong> de la fecha y hora de
+            Puedes cancelar una reserva <strong>pagada</strong> hasta <strong>24 horas antes</strong> de la fecha y hora de
             salida, desde <a href="#/mis-reservas">Mis reservas</a> con el botón "Cancelar reserva".
           </li>
           <li>
@@ -54,13 +54,14 @@ export default function Cancelaciones() {
             {e.nombre}. No es canjeable por dinero en efectivo ni transferible a otra persona.
           </li>
           <li>
-            Dentro de las 48 horas previas a la salida, o si no te presentas el día del viaje, la reserva ya no puede
+            Cuando faltan 24 horas o menos para la salida, o si no te presentas el día del viaje, la reserva ya no puede
             cancelarse y no se devuelve el importe, porque los servicios (transporte, hospedaje, entradas) ya están
             contratados para ti.
           </li>
           <li>
-            Si la reserva se pagó con saldo a favor, o está a nombre de otro titular, la cancelación se atiende
-            comunicándote con nosotros por los canales de <a href="#/contacto">Contacto</a>.
+            Si la reserva se pagó total o parcialmente con saldo a favor, también vuelve como saldo todo lo que gastaste en
+            ella. Si está a nombre de otro titular, la cancelación se atiende comunicándote con nosotros por los canales de{' '}
+            <a href="#/contacto">Contacto</a>.
           </li>
           <li>
             Una reserva <strong>pendiente de pago</strong> no genera ningún cobro: si no la pagas, no queda confirmada.
@@ -71,7 +72,7 @@ export default function Cancelaciones() {
       <section className="tarjeta">
         <h2>2. Cambios de fecha (reprogramación)</h2>
         <p>
-          Para viajar en otra fecha, cancela tu reserva con al menos 48 horas de anticipación y usa el saldo a favor para
+          Para viajar en otra fecha, cancela tu reserva con más de 24 horas de anticipación y usa el saldo a favor para
           reservar la nueva salida que elijas, sujeta a los cupos disponibles. Si el nuevo paquete cuesta más, pagas solo la
           diferencia; si cuesta menos, el resto queda como saldo a favor.
         </p>
