@@ -151,7 +151,7 @@ export default function AdminReclamos() {
 
   if (!sesion) return null;
   if (!esAdmin) {
-    return <main><div className="error"><strong>Esta sección es solo para administradores.</strong></div></main>;
+    return <main><div className="error"><strong>Esta sección es solo para el gerente.</strong></div></main>;
   }
 
   const actualizar = (r) => setHojas((hs) => hs.map((h) => (h.id === r.id ? r : h)));

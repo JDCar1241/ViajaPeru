@@ -477,7 +477,8 @@ router.delete('/salidas/:id', async (req, res, next) => {
 
 router.get('/guias', async (_req, res, next) => {
   try {
-    const { data, error } = await supabase.from('perfiles').select('id, nombre').eq('rol', 'Guia').order('nombre');
+    // Solo guías con la cuenta activa (TUR-57)
+    const { data, error } = await supabase.from('perfiles').select('id, nombre').eq('rol', 'Guia').eq('activo', true).order('nombre');
     if (error) throw error;
     res.json(data || []);
   } catch (e) { next(e); }

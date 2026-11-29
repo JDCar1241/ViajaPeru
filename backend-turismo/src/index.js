@@ -13,6 +13,7 @@ import registro from './rutas/registro.routes.js';
 import portalCliente from './rutas/portal-cliente.routes.js';
 import guia from './rutas/guia.routes.js';
 import adminCatalogo from './rutas/admin-catalogo.routes.js';
+import empleados from './rutas/empleados.routes.js';
 import reclamos from './rutas/reclamos.routes.js';
 import { EMPRESA } from './config/empresa.js';
 
@@ -69,6 +70,9 @@ app.use('/api/guia', guia);
 
 // Administrador: paquetes, salidas y guía de cada salida (HU-009).
 app.use('/api/admin', adminCatalogo);
+
+// TUR-57: gestionar empleados (roles y permisos)
+app.use('/api/empleados', empleados);
 
 // Libro de Reclamaciones: registro público y respuestas del Administrador.
 app.use('/api/reclamos', reclamos);

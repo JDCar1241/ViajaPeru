@@ -1,7 +1,7 @@
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import { supabase, clienteAnon } from '../config/supabase.js';
-import { requiereSesion, obtenerPerfil, fallo } from '../middlewares/auth.middleware.js';
+import { requiereSesion, fallo, obtenerPerfil, MSG_DESACTIVADA } from '../middlewares/auth.middleware.js';
 import { esCorreo, claveSegura, MSG_CLAVE } from '../utils/comunes.js';
 import { crearLimitador } from '../middlewares/limitar.js';
 import { enviarCorreo } from '../servicios/correo.js';
@@ -103,6 +103,7 @@ router.post('/login', limitarLogin, async (req, res, next) => {
 
     const perfil = await obtenerPerfil(data.user.id);
     if (!perfil) return fallo(res, 403, 'Tu usuario no tiene un rol asignado.');
+    if (perfil.activo === false) return fallo(res, 403, MSG_DESACTIVADA);
 
     res.json({
       token: data.session.access_token,
@@ -112,6 +113,8 @@ router.post('/login', limitarLogin, async (req, res, next) => {
         nombres: perfil.nombres || undefined,
         apellidos: perfil.apellido_paterno || undefined,
       },
+      // TUR-57: entró con la contraseña temporal del correo de bienvenida -> debe cambiarla
+      debe_cambiar_clave: perfil.debe_cambiar_clave === true,
     });
   } catch (e) { next(e); }
 });
@@ -229,6 +232,10 @@ router.post('/cambiar-clave', requiereSesion(), limitarCambio, async (req, res, 
     const { error } = await supabase.auth.admin.updateUserById(req.usuario.id, { password: nueva });
     if (error) return fallo(res, 400, 'No se pudo cambiar la contraseña. Prueba con otra.');
     codigosClave.delete(req.usuario.id);
+
+    // Ya no usa la contraseña temporal
+    const { error: eFlag } = await supabase.from('perfiles').update({ debe_cambiar_clave: false }).eq('id', req.usuario.id);
+    if (eFlag) console.error('No se pudo quitar debe_cambiar_clave:', eFlag.message);
 
     // Aviso de seguridad (en segundo plano)
     enviarCorreo({

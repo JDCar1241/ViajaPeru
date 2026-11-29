@@ -35,7 +35,7 @@ export default function AdminPaquetes() {
 
   if (!sesion) return null;
   if (!esAdmin) {
-    return <main><div className="error"><strong>Esta sección es solo para administradores.</strong></div></main>;
+    return <main><div className="error"><strong>Esta sección es solo para el gerente.</strong></div></main>;
   }
 
   const filtro = q.trim().toLowerCase();

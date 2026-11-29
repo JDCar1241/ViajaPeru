@@ -35,6 +35,11 @@ export default function Login() {
     try {
       const datos = await iniciarSesion(correo.trim(), clave);
       setSesion(datos); // { token, usuario: { nombre, rol, nombres?, apellidos? } }
+      // TUR-57: con la contraseña temporal del correo de bienvenida, primero debe crear la suya
+      if (datos?.debe_cambiar_clave) {
+        window.location.hash = '#/cambiar-clave?primera=1';
+        return;
+      }
       // El Guía entra directo a sus salidas del día (HU-011)
       const inicio = datos?.usuario?.rol === 'Guia' ? '#/guia' : '#/paquetes';
       window.location.hash = volver || inicio;

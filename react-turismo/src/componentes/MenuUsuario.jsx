@@ -1,5 +1,6 @@
 
 import { useEffect, useRef, useState } from 'react';
+import { nombreRol } from '../utils/roles.js';
 import './menu-usuario.css';
 import { useSesion, cerrarSesion } from '../servicios/auth.js';
 import { nombreCorto } from '../utils/utils.js';
@@ -79,7 +80,7 @@ export default function MenuUsuario() {
 
         <span className="vp-cuenta__quien">
           <strong title={nombre}>{corto}</strong>
-          <small>{rol}</small>
+          <small>{nombreRol(rol)}</small>
         </span>
 
         <svg
@@ -174,6 +175,17 @@ export default function MenuUsuario() {
               onClick={cerrar}
             >
               Libro de reclamaciones
+            </a>
+          )}
+
+          {rol === 'Administrador' && (
+            <a
+              role="menuitem"
+              className="vp-item"
+              href="#/admin/empleados"
+              onClick={cerrar}
+            >
+              Empleados y roles
             </a>
           )}
 

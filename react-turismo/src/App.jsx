@@ -24,6 +24,7 @@ import Asistencia from './paginas/guia/Asistencia.jsx';
 import AdminPaquetes from './paginas/admin/AdminPaquetes.jsx';
 import AdminPaquete from './paginas/admin/AdminPaquete.jsx';
 import AdminReclamos from './paginas/admin/AdminReclamos.jsx';
+import AdminEmpleados from './paginas/admin/AdminEmpleados.jsx';
 import Terminos from './paginas/legal/Terminos.jsx';
 import Cancelaciones from './paginas/legal/Cancelaciones.jsx';
 import Contacto from './paginas/legal/Contacto.jsx';
@@ -70,6 +71,8 @@ export default function App() {
     vista = <AdminPaquete key={hash} id={adminPaquete[1]} />;
   } else if (hash.startsWith('#/admin/reclamos')) {
     vista = <AdminReclamos />;
+  } else if (hash.startsWith('#/admin/empleados')) {
+    vista = <AdminEmpleados />;
   } else if (hash.startsWith('#/admin/paquetes')) {
     vista = <AdminPaquetes />;
   } else if (guiaSalida) {

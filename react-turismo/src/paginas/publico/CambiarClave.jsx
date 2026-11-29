@@ -92,6 +92,9 @@ export default function CambiarClave() {
     }
   }
 
+  // TUR-57: viene del primer inicio de sesión con contraseña temporal
+  const primeraVez = /[?&]primera=1/.test(window.location.hash);
+
   return (
     <main>
       <div className="cabecera">
@@ -101,6 +104,12 @@ export default function CambiarClave() {
           <p>Por seguridad, te enviaremos un código a tu correo para confirmar el cambio.</p>
         </div>
       </div>
+      {primeraVez && (
+        <p className="aviso" role="status">
+          Ingresaste con la contraseña temporal que te enviamos por correo. Crea ahora tu propia contraseña: escribe la
+          temporal como "contraseña actual".
+        </p>
+      )}
 
       <div className="cc-clave">
         <ol className="cc-pasos" aria-label="Pasos">

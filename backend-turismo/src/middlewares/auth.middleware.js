@@ -7,7 +7,7 @@ export const fallo = (res, estado, texto) => res.status(estado).json({ error: te
 export async function obtenerPerfil(id) {
   const { data, error } = await supabase
     .from('perfiles')
-    .select('nombre, rol, nombres, apellido_paterno')
+    .select('nombre, rol, nombres, apellido_paterno, activo, debe_cambiar_clave')
     .eq('id', id)
     .maybeSingle();
   if (error) throw error;
@@ -30,8 +30,10 @@ function recordarSesion(token, usuario) {
   sesiones.set(token, { usuario, expira: ahora + SESION_MS });
 }
 
-// Para quien cambie el rol o los datos del usuario (y quiera que se note de inmediato)
+// Para quien cambie el rol, desactive una cuenta o cambie sus datos (y quiera que se note de inmediato)
 export const olvidarSesiones = () => sesiones.clear();
+
+export const MSG_DESACTIVADA = 'Tu cuenta está desactivada. Comunícate con el gerente de ViajaPerú.';
 
 // Uso: router.post('/', requiereSesion(['Recepcionista', 'Gerente']), ...)
 export const requiereSesion = (rolesPermitidos = null) => async (req, res, next) => {
@@ -49,6 +51,8 @@ export const requiereSesion = (rolesPermitidos = null) => async (req, res, next)
 
       const perfil = await obtenerPerfil(data.user.id);
       if (!perfil) return fallo(res, 403, 'Tu usuario no tiene un rol asignado.');
+      // TUR-57: una cuenta desactivada pierde el acceso de inmediato (al desactivarla se borran las sesiones recordadas)
+      if (perfil.activo === false) return fallo(res, 403, MSG_DESACTIVADA);
 
       usuario = { id: data.user.id, correo: data.user.email, nombre: perfil.nombre, rol: perfil.rol };
       recordarSesion(token, usuario);

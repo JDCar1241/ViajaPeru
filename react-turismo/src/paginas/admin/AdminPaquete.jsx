@@ -81,7 +81,7 @@ export default function AdminPaquete({ id }) {
 
   if (!sesion) return null;
   if (!esAdmin) {
-    return <main><div className="error"><strong>Esta sección es solo para administradores.</strong></div></main>;
+    return <main><div className="error"><strong>Esta sección es solo para el gerente.</strong></div></main>;
   }
   if (estado === 'cargando') return <main className="ad-pagina"><div className="skeleton" /></main>;
   if (estado === 'error') {
