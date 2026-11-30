@@ -1,0 +1,329 @@
+// HU-010 · Gestionar roles y permisos (TUR-57)
+// Cada rol entra solo a lo suyo (Cliente, Recepcionista, Guía, Gerente). El Gerente crea, edita, activa y
+// desactiva cuentas del personal; solo el gerente principal (la cuenta más antigua) gestiona a otros
+// gerentes. Los empleados son peruanos con DNI verificado en RENIEC. Desactivar revoca el acceso al instante.
+
+import { describe, test, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { bd, ok, err, correo, factiliza, reiniciar, usuario, crearApp, ErrorServicio } from './apoyo/entorno.js';
+
+const { requiereSesion, olvidarSesiones, MSG_DESACTIVADA } = await import('../src/middlewares/auth.middleware.js');
+const { claveSegura } = await import('../src/utils/comunes.js');
+const { default: empleados } = await import('../src/rutas/empleados.routes.js');
+const { default: guia } = await import('../src/rutas/guia.routes.js');
+const { default: cobros } = await import('../src/rutas/cobros.routes.js');
+const { default: catalogo } = await import('../src/rutas/admin-catalogo.routes.js');
+const { default: portal } = await import('../src/rutas/portal-cliente.routes.js');
+
+const { Router } = await import('express');
+const protegida = Router();
+protegida.get('/caja', requiereSesion(['Recepcionista', 'Administrador']), (req, res) => res.json({ rol: req.usuario.rol }));
+
+const RENIEC = { '40000001': { nombres: 'ROSA', apellidos: 'QUISPE MAMANI' } };
+
+let app;
+let principal; // gerente principal (la cuenta Administrador más antigua)
+let gerente2;  // otro gerente
+let guiaU;     // guía con cuenta
+let personal;  // tabla perfiles del personal (en memoria)
+let salidasDelGuia;
+
+before(async () => {
+  app = await crearApp([
+    ['/api/empleados', empleados],
+    ['/api/guia', guia],
+    ['/api/reservas', cobros],
+    ['/api/admin', catalogo],
+    ['/api/portal-cliente', portal],
+    ['/prueba', protegida],
+  ]);
+});
+after(() => app.cerrar());
+
+const ficha = (u, extra) => ({
+  id: u.id, rol: u.rol, nombres: 'Nombre', apellido_paterno: 'Apellido', apellido_materno: 'Materno',
+  tipo_documento: 'DNI', numero_documento: String(10000000 + personal.length), nacionalidad: 'PER',
+  correo: `${u.rol.toLowerCase()}${personal.length}@viajaperu.pe`, telefono: '+51911111111', activo: true,
+  creado_en: `2026-0${personal.length + 1}-01`, ...extra,
+});
+
+beforeEach(() => {
+  reiniciar();
+  olvidarSesiones();
+  personal = [];
+  salidasDelGuia = 0;
+  principal = usuario('Administrador');
+  gerente2 = usuario('Administrador');
+  guiaU = usuario('Guia');
+  personal.push(ficha(principal), ficha(gerente2), ficha(guiaU));
+
+  factiliza.consultarPersona.responder(async (_t, n) => RENIEC[n] || null);
+
+  bd.tabla('perfiles', (q) => {
+    const id = q.valorEq('id');
+    if (q.accion === 'insert') { personal.push({ ...q.valores, creado_en: '2026-11-30' }); return ok(null); }
+    if (q.accion === 'update') {
+      const p = personal.find((x) => x.id === id);
+      Object.assign(p, q.valores);
+      if ('activo' in q.valores) bd.cambiarPerfil(id, { activo: q.valores.activo });
+      return ok(p);
+    }
+    // Gerente principal: la cuenta Administrador más antigua
+    if (q.columnas === 'id' && q.valorEq('rol') === 'Administrador') return ok({ id: principal.id });
+    // Duplicados (documento o correo de otra cuenta)
+    if (q.columnas === 'id') {
+      const excluir = q.filtros.find(([op, c]) => op === 'neq' && c === 'id')?.[2];
+      const iguales = personal.filter((p) => p.id !== excluir &&
+        (q.valorEq('correo') ? p.correo === q.valorEq('correo') : p.numero_documento === q.valorEq('numero_documento')));
+      return ok(iguales.map((p) => ({ id: p.id })));
+    }
+    if (id) return ok(personal.find((p) => p.id === id) || null);
+    return ok(personal);
+  });
+  bd.tabla('salidas', () => ok(null, { count: salidasDelGuia }));
+  bd.rpc('salidas_de_guia', ok([]));
+  bd.rpc('listar_reservas', ok([]));
+  bd.rpc('admin_listar_paquetes', ok([]));
+});
+
+const NUEVO = {
+  nombres: 'Rosa', apellido_paterno: 'Quispe', apellido_materno: 'Mamani', numero_documento: '40000001',
+  correo: 'rosa@viajaperu.pe', telefono: '+51911222333', rol: 'Recepcionista',
+};
+
+describe('HU-010 · Sesión y permisos (requiereSesion)', () => {
+  test('sin token: 401 "Debes iniciar sesión."', async () => {
+    const r = await app.pedir('GET', '/prueba/caja');
+    assert.equal(r.status, 401);
+    assert.equal(r.cuerpo.mensaje, 'Debes iniciar sesión.');
+  });
+
+  test('token vencido o falso: 401', async () => {
+    const r = await app.pedir('GET', '/prueba/caja', { token: 'token-falso' });
+    assert.equal(r.status, 401);
+    assert.equal(r.cuerpo.mensaje, 'Tu sesión venció. Inicia sesión de nuevo.');
+  });
+
+  test('usuario sin perfil (sin rol): 403', async () => {
+    const r = await app.pedir('GET', '/prueba/caja', { token: usuario('Recepcionista', { sinPerfil: true }).token });
+    assert.equal(r.status, 403);
+    assert.equal(r.cuerpo.mensaje, 'Tu usuario no tiene un rol asignado.');
+  });
+
+  test('cuenta desactivada: 403 con el aviso de comunicarse con el gerente', async () => {
+    const r = await app.pedir('GET', '/prueba/caja', { token: usuario('Recepcionista', { activo: false }).token });
+    assert.equal(r.status, 403);
+    assert.equal(r.cuerpo.mensaje, MSG_DESACTIVADA);
+  });
+
+  test('rol sin permiso: 403', async () => {
+    const r = await app.pedir('GET', '/prueba/caja', { token: usuario('Guia').token });
+    assert.equal(r.status, 403);
+    assert.equal(r.cuerpo.mensaje, 'Tu rol no tiene permiso para esta acción.');
+  });
+
+  test('la sesión se recuerda 60 s; olvidarSesiones aplica un cambio de inmediato', async () => {
+    const u = usuario('Recepcionista');
+    assert.equal((await app.pedir('GET', '/prueba/caja', { token: u.token })).status, 200);
+    bd.cambiarPerfil(u.id, { activo: false });
+    assert.equal((await app.pedir('GET', '/prueba/caja', { token: u.token })).status, 200); // aún recordada
+    olvidarSesiones();
+    assert.equal((await app.pedir('GET', '/prueba/caja', { token: u.token })).status, 403);
+  });
+});
+
+describe('HU-010 · Matriz de acceso por rol', () => {
+  const MODULOS = {
+    'Caja (cobros)': '/api/reservas',
+    'Catálogo': '/api/admin/paquetes',
+    'Empleados': '/api/empleados',
+    'Asistencia (guía)': '/api/guia/salidas',
+    'Portal del cliente': '/api/portal-cliente/perfil',
+  };
+  const PERMITIDO = {
+    Administrador: ['Caja (cobros)', 'Catálogo', 'Empleados', 'Asistencia (guía)'],
+    Recepcionista: ['Caja (cobros)'],
+    Guia: ['Asistencia (guía)'],
+    Cliente: ['Portal del cliente'],
+  };
+
+  for (const [rol, permitidos] of Object.entries(PERMITIDO)) {
+    test(`${rol}: entra a ${permitidos.join(', ')} y a nada más`, async () => {
+      const u = rol === 'Administrador' ? principal : usuario(rol);
+      for (const [modulo, ruta] of Object.entries(MODULOS)) {
+        const r = await app.pedir('GET', ruta, { token: u.token });
+        if (permitidos.includes(modulo)) assert.notEqual(r.status, 403, `${rol} debería entrar a ${modulo}`);
+        else assert.equal(r.status, 403, `${rol} NO debería entrar a ${modulo}`);
+      }
+    });
+  }
+});
+
+describe('HU-010 · Listar empleados', () => {
+  test('el principal puede gestionar a todos; otro gerente ve a los gerentes pero no los gestiona', async () => {
+    const r1 = await app.pedir('GET', '/api/empleados', { token: principal.token });
+    assert.equal(r1.cuerpo.es_principal, true);
+    assert.deepEqual(r1.cuerpo.roles_asignables, ['Recepcionista', 'Guia', 'Administrador']);
+    assert.ok(r1.cuerpo.empleados.every((e) => e.puede_gestionar));
+    assert.equal(r1.cuerpo.empleados.find((e) => e.id === principal.id).principal, true);
+
+    const r2 = await app.pedir('GET', '/api/empleados', { token: gerente2.token });
+    assert.equal(r2.cuerpo.es_principal, false);
+    assert.deepEqual(r2.cuerpo.roles_asignables, ['Recepcionista', 'Guia']);
+    assert.equal(r2.cuerpo.empleados.find((e) => e.id === principal.id).puede_gestionar, false);
+    assert.equal(r2.cuerpo.empleados.find((e) => e.id === guiaU.id).puede_gestionar, true);
+  });
+});
+
+describe('HU-010 · Crear empleados', () => {
+  const crear = (body, token = principal.token) => app.pedir('POST', '/api/empleados', { token, body });
+
+  test('crea la cuenta con contraseña temporal y la envía por correo', async () => {
+    const r = await crear(NUEVO);
+    assert.equal(r.status, 201);
+    assert.equal(r.cuerpo.correo_enviado, true);
+
+    const nuevo = personal.at(-1);
+    assert.equal(nuevo.rol, 'Recepcionista');
+    assert.equal(nuevo.nacionalidad, 'PER');
+    assert.equal(nuevo.activo, true);
+    assert.equal(nuevo.debe_cambiar_clave, true);
+    assert.equal(nuevo.nombre, 'Rosa Quispe Mamani');
+
+    const [[envio]] = correo.enviarCorreo.llamadas;
+    assert.equal(envio.destinatario, 'rosa@viajaperu.pe');
+    assert.match(envio.asunto, /Tu cuenta de Recepcionista/);
+    const clave = envio.html.match(/font-family:monospace[^>]*><strong>([^<]+)</)[1];
+    assert.equal(clave.length, 10);
+    assert.ok(claveSegura(clave) && /[a-z]/.test(clave), 'la contraseña temporal cumple la regla');
+  });
+
+  test('solo con DNI: apellido materno obligatorio, 8 dígitos y nada de CE o pasaporte', async () => {
+    let r = await crear({ ...NUEVO, apellido_materno: '' });
+    assert.equal(r.cuerpo.errores.apellido_materno, 'Escribe el apellido materno.');
+    r = await crear({ ...NUEVO, numero_documento: '4000000' });
+    assert.equal(r.cuerpo.errores.numero_documento, 'El DNI debe tener 8 dígitos.');
+    r = await crear({ ...NUEVO, tipo_documento: 'CE', numero_documento: 'ABC123456' });
+    assert.equal(r.cuerpo.errores.numero_documento, 'Los empleados se registran con DNI.');
+  });
+
+  test('correo, teléfono con código de país y rol permitido', async () => {
+    const r = await crear({ ...NUEVO, correo: 'rosa', telefono: '911222333', rol: 'Cliente' });
+    assert.equal(r.status, 400);
+    assert.deepEqual(Object.keys(r.cuerpo.errores).sort(), ['correo', 'rol', 'telefono']);
+  });
+
+  test('un gerente que no es el principal no puede crear gerentes', async () => {
+    const r = await crear({ ...NUEVO, rol: 'Administrador' }, gerente2.token);
+    assert.equal(r.status, 400);
+    assert.equal(r.cuerpo.errores.rol, 'Elige un rol permitido.');
+  });
+
+  test('no se repite el documento ni el correo', async () => {
+    let r = await crear({ ...NUEVO, numero_documento: personal[2].numero_documento });
+    assert.equal(r.cuerpo.errores.numero_documento, 'Ya existe una cuenta de personal con este documento.');
+    r = await crear({ ...NUEVO, correo: personal[2].correo });
+    assert.equal(r.cuerpo.errores.correo, 'Ya existe una cuenta con este correo.');
+  });
+
+  test('el DNI se verifica en RENIEC: los nombres deben coincidir', async () => {
+    const r = await crear({ ...NUEVO, nombres: 'Rosaura' });
+    assert.equal(r.status, 400);
+    assert.match(r.cuerpo.errores.nombres, /Los nombres no coinciden/);
+    assert.equal(personal.length, 3);
+  });
+
+  test('apellidos que no coinciden se marcan en el apellido', async () => {
+    const r = await crear({ ...NUEVO, apellido_materno: 'Flores' });
+    assert.match(r.cuerpo.errores.apellido_paterno, /Los apellidos no coinciden/);
+  });
+
+  test('DNI que no figura en RENIEC', async () => {
+    const r = await crear({ ...NUEVO, numero_documento: '49999999' });
+    assert.equal(r.cuerpo.errores.numero_documento, 'El DNI no figura en RENIEC. Verifica el número ingresado.');
+  });
+
+  test('RENIEC no responde: 503 y no se crea la cuenta', async () => {
+    factiliza.consultarPersona.responder(async () => { throw new ErrorServicio('caído'); });
+    const r = await crear(NUEVO);
+    assert.equal(r.status, 503);
+    assert.equal(personal.length, 3);
+  });
+
+  test('si no se puede guardar el perfil, se borra la cuenta de acceso creada', async () => {
+    const borradas = [];
+    bd.estado.auth.deleteUser = async (id) => { borradas.push(id); return ok(null); };
+    const anterior = bd.estado.tablas.get('perfiles');
+    bd.tabla('perfiles', (q) => (q.accion === 'insert' ? err('duplicate key', '23505') : anterior(q)));
+    const r = await crear(NUEVO);
+    assert.equal(r.status, 400);
+    assert.equal(borradas.length, 1);
+  });
+});
+
+describe('HU-010 · Editar, activar y desactivar', () => {
+  const editar = (id, body, token = principal.token) => app.pedir('PUT', `/api/empleados/${id}`, { token, body });
+  const desactivar = (id, token = principal.token) => app.pedir('POST', `/api/empleados/${id}/desactivar`, { token });
+
+  test('nadie puede cambiarse su propio rol', async () => {
+    const r = await editar(principal.id, { ...NUEVO, correo: personal[0].correo, rol: 'Recepcionista' });
+    assert.equal(r.status, 400);
+    assert.equal(r.cuerpo.errores.rol, 'No puedes cambiar tu propio rol.');
+  });
+
+  test('solo el principal edita a otros gerentes', async () => {
+    const r = await editar(principal.id, NUEVO, gerente2.token);
+    assert.equal(r.status, 403);
+    assert.equal(r.cuerpo.mensaje, 'Solo el gerente principal puede editar, activar o desactivar a otros gerentes.');
+  });
+
+  test('a un guía con salidas futuras no se le cambia el rol', async () => {
+    salidasDelGuia = 2;
+    const r = await editar(guiaU.id, { ...NUEVO, rol: 'Recepcionista' });
+    assert.match(r.cuerpo.errores.rol, /tiene 2 salida\(s\) futura\(s\)/);
+  });
+
+  test('editar cambia el rol y verifica el DNI en RENIEC', async () => {
+    const r = await editar(guiaU.id, NUEVO);
+    assert.equal(r.status, 200);
+    assert.equal(r.cuerpo.empleado.rol, 'Recepcionista');
+    assert.equal(factiliza.consultarPersona.llamadas.length, 1);
+  });
+
+  test('nadie puede desactivarse a sí mismo ni desactivar al principal', async () => {
+    assert.equal((await desactivar(principal.id)).cuerpo.mensaje, 'No puedes desactivar tu propia cuenta.');
+    const r = await desactivar(gerente2.id, gerente2.token);
+    assert.equal(r.status, 403); // no puede gestionar gerentes
+  });
+
+  test('no se desactiva a un guía con salidas futuras asignadas', async () => {
+    salidasDelGuia = 1;
+    const r = await desactivar(guiaU.id);
+    assert.equal(r.status, 409);
+  });
+
+  test('desactivar bloquea el acceso de inmediato (también en Supabase Auth) y se puede reactivar', async () => {
+    const baneos = [];
+    bd.estado.auth.updateUserById = async (id, datos) => { baneos.push(datos.ban_duration); return ok({ user: { id } }); };
+
+    // El guía ya tenía la sesión abierta (recordada por 60 s)
+    assert.equal((await app.pedir('GET', '/api/guia/salidas', { token: guiaU.token })).status, 200);
+
+    const r = await desactivar(guiaU.id);
+    assert.equal(r.status, 200);
+    assert.equal(r.cuerpo.empleado.activo, false);
+
+    const despues = await app.pedir('GET', '/api/guia/salidas', { token: guiaU.token });
+    assert.equal(despues.status, 403);
+    assert.equal(despues.cuerpo.mensaje, MSG_DESACTIVADA);
+
+    const r2 = await app.pedir('POST', `/api/empleados/${guiaU.id}/activar`, { token: principal.token });
+    assert.equal(r2.cuerpo.empleado.activo, true);
+    assert.deepEqual(baneos, ['876000h', 'none']);
+    assert.equal((await app.pedir('GET', '/api/guia/salidas', { token: guiaU.token })).status, 200);
+  });
+
+  test('id de empleado inválido: 400', async () => {
+    assert.equal((await desactivar('123')).status, 400);
+  });
+});
