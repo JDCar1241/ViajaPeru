@@ -285,14 +285,17 @@ router.put('/paquetes/:id', async (req, res, next) => {
     const { errores, valores } = validarPaquete(req.body);
     if (errores) return res.status(400).json({ error: 'Revisa los datos del paquete.', mensaje: 'Revisa los datos del paquete.', errores });
 
-    const { data: anterior, error: e1 } = await supabase.from('paquetes').select('foto_url').eq('id', id).maybeSingle();
+    const { data: anterior, error: e1 } = await supabase.from('paquetes').select('foto_url, itinerario').eq('id', id).maybeSingle();
     if (e1) throw e1;
     if (!anterior) return fallo(res, 404, 'Paquete no encontrado.');
 
-    // La hora de cada salida debe ser la de la primera actividad (Día 1). Si cambia, las salidas futuras
-    // sin reservas pasan a la nueva hora; si alguna con reservas sale a otra hora, no se permite el cambio.
+    // La hora de cada salida debe ser la de la primera actividad (Día 1). Solo si esa hora CAMBIA, las
+    // salidas futuras sin reservas pasan a la nueva hora; si alguna con reservas sale a otra hora, no se
+    // permite el cambio. Si la hora no cambia no se revisa nada (una salida antigua con otra hora no
+    // bloquea editar el resto del paquete).
     const horaNueva = horaInicio(valores.itinerario);
-    const { data: futuras, error: e2 } = await supabase
+    const cambiaHora = horaNueva !== horaInicio(anterior.itinerario);
+    const { data: futuras, error: e2 } = !cambiaHora ? { data: [], error: null } : await supabase
       .from('salidas')
       .select('id, fecha_inicio_viaje, fecha_apertura_inscripcion, fecha_cierre_inscripcion, fecha_fin, reservas(estado)')
       .eq('paquete_id', id)
