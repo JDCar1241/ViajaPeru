@@ -62,7 +62,7 @@ const paraRpc = (p) => ({ ...p, dni: p.nro_documento });
 // POST /api/reservas
 // { salida_id, cliente:{tipo_documento,nro_documento,apellidos,nombres,fecha_nacimiento,correo,telefono},
 //   acompanantes:[{tipo_documento,nro_documento,apellidos,nombres,fecha_nacimiento}] }
-router.post('/', requiereSesion(['Recepcionista', 'Gerente']), async (req, res, next) => {
+router.post('/', requiereSesion(['Cliente', 'Recepcionista', 'Gerente']), async (req, res, next) => {
   try {
     const { salida_id, cliente: c, acompanantes } = req.body || {};
     const salidaId = Number(salida_id);

@@ -8,7 +8,7 @@ import { TIPOS, validarDocumento, limpiarDocumento, edadAl, validarNacimiento } 
 
 // Ajusta estos nombres si tus columnas se llaman distinto
 const C = { id: 'id', fecha: 'fecha_inicio_viaje', cupos: 'cupos_disponibles', estado: 'estado' };
-const ROLES = ['Recepcionista', 'Gerente']; // roles que pueden registrar reservas (confirmar)
+const ROLES = ['Cliente', 'Recepcionista', 'Gerente']; // roles que pueden registrar reservas (confirmar)
 const fecha = (v) => new Date(v).toLocaleDateString('es-PE', { day: 'numeric', month: 'long', year: 'numeric' });
 const persona = () => ({ tipo_documento: 'DNI', nro_documento: '', apellidos: '', nombres: '', fecha_nacimiento: '' });
 // Confirmacion.jsx puede seguir leyendo "dni"
@@ -89,6 +89,7 @@ export default function Reserva({ paqueteId, salidaId }) {
   const [err, setErr] = useState({});
   const [fallo, setFallo] = useState('');
   const [enviando, setEnviando] = useState(false);
+  const [perfilEstado, setPerfilEstado] = useState({ cargando: false, msg: '' });
 
   const cargar = () => {
     setCarga('cargando');
@@ -120,6 +121,31 @@ export default function Reserva({ paqueteId, salidaId }) {
   const cambiarC = (cambios) => setCliente((c) => ({ ...c, ...cambios }));
   const cambiarA = (i) => (cambios) => setAcomp((l) => l.map((a, j) => (j === i ? { ...a, ...cambios } : a)));
   const setCampoC = (k) => (e) => cambiarC({ [k]: e.target.value });
+
+  async function usarDatosCuenta() {
+    setPerfilEstado({ cargando: true, msg: '' });
+    try {
+      const perfil = await pedir('/clientes/perfil');
+      const tipoDoc = TIPOS.includes(perfil?.tipo_documento) ? perfil.tipo_documento : 'DNI';
+      const rawDoc = perfil?.nro_documento ?? perfil?.numero_documento ?? perfil?.dni ?? '';
+      const fechaNac = perfil?.fecha_nacimiento ? String(perfil.fecha_nacimiento).slice(0, 10) : '';
+
+      setCliente((c) => ({
+        ...c,
+        tipo_documento: tipoDoc,
+        nro_documento: limpiarDocumento(tipoDoc, String(rawDoc)),
+        apellidos: perfil?.apellidos ?? c.apellidos,
+        nombres: perfil?.nombres ?? c.nombres,
+        fecha_nacimiento: fechaNac || c.fecha_nacimiento,
+        correo: perfil?.correo ?? sesion?.usuario?.correo ?? c.correo,
+        telefono: perfil?.telefono ? String(perfil.telefono).replace(/\D/g, '').slice(0, 9) : c.telefono,
+      }));
+      setErr({});
+      setPerfilEstado({ cargando: false, msg: 'Datos cargados desde tu cuenta. Puedes editarlos si lo necesitas.' });
+    } catch (ex) {
+      setPerfilEstado({ cargando: false, msg: ex.message || 'No pudimos cargar los datos de tu cuenta.' });
+    }
+  }
 
   function validar() {
     const n = {};
@@ -170,6 +196,19 @@ export default function Reserva({ paqueteId, salidaId }) {
       <form onSubmit={enviar} noValidate>
         <section className="vp-panel">
           <h2>Cliente</h2>
+          {sesion.usuario.rol === 'Cliente' && (
+            <p>
+              <button
+                type="button"
+                className="vp-btn vp-btn--borde"
+                onClick={usarDatosCuenta}
+                disabled={perfilEstado.cargando}
+              >
+                {perfilEstado.cargando ? 'Cargando datos…' : 'Usar datos de mi cuenta'}
+              </button>
+            </p>
+          )}
+          {perfilEstado.msg && <p className="vp-sub" role="status">{perfilEstado.msg}</p>}
           <Fila pre="c." p={cliente} onCambio={cambiarC} err={err} fechaSalida={fechaSalida} />
           <div className="vp-fila vp-fila--2">
             <Campo etiqueta="Correo" type="email" value={cliente.correo} onChange={setCampoC('correo')} error={err['c.correo']} />
