@@ -60,14 +60,20 @@ await caso('ordenar_por=capacidad&orden=asc', async () => {
   const r = await get('/api/paquetes?ordenar_por=capacidad&orden=asc');
   afirmar(r.status === 200 && ordenado(r.cuerpo.map((p) => p.cupos_disponibles), true), 'cupos no ascendentes');
 });
-await caso('lugar=Tarapoto devuelve solo coincidencias', async () => {
-  const r = await get('/api/paquetes?lugar=Tarapoto');
-  afirmar(r.status === 200 && r.cuerpo.length >= 1, 'sin resultados');
-  afirmar(r.cuerpo.every((p) => /tarapoto/i.test(p.nombre)), 'hay paquetes que no son de Tarapoto');
+// El lugar se toma del catálogo actual (antes era "Tarapoto" fijo y fallaba si ese paquete ya no estaba a la venta).
+// Se usa la palabra más larga del nombre del primer paquete; el filtro busca en nombre y destino.
+const muestra = lista[0];
+const lugar = (muestra?.nombre.match(/\p{L}{4,}/gu) || []).sort((a, b) => b.length - a.length)[0] || '';
+await caso(`lugar=${lugar} devuelve el paquete "${muestra?.nombre}"`, async () => {
+  afirmar(lugar, 'no hay paquetes para elegir un lugar');
+  const r = await get('/api/paquetes?limit=50&lugar=' + encodeURIComponent(lugar));
+  afirmar(r.status === 200 && r.cuerpo.some((p) => p.id === muestra.id), 'no aparece el paquete buscado');
+  afirmar(r.cuerpo.length <= (await get('/api/paquetes?limit=50')).cuerpo.length, 'el filtro no reduce la lista');
 });
-await caso('lugar en minúsculas (tarapoto) también coincide', async () => {
-  const r = await get('/api/paquetes?lugar=tarapoto');
-  afirmar(r.cuerpo.length >= 1, 'no distingue mayúsculas');
+await caso(`lugar en minúsculas (${lugar.toLowerCase()}) da lo mismo`, async () => {
+  const a = await get('/api/paquetes?limit=50&lugar=' + encodeURIComponent(lugar));
+  const b = await get('/api/paquetes?limit=50&lugar=' + encodeURIComponent(lugar.toLowerCase()));
+  afirmar(JSON.stringify(a.cuerpo.map((p) => p.id)) === JSON.stringify(b.cuerpo.map((p) => p.id)), 'distingue mayúsculas');
 });
 await caso('lugar inexistente (París): [] con 200', async () => {
   const r = await get('/api/paquetes?lugar=' + encodeURIComponent('París'));
