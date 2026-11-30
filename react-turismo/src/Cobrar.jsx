@@ -92,6 +92,7 @@ export default function Cobrar({ id }) {
       )}
       {recibo.vuelto > 0 && <div className="cb-vuelto-grande"><small>Entrega de vuelto</small>{soles(recibo.vuelto / 100)}</div>}
       <p className="cb-botones"><a className="btn" href={'#/comprobante/' + id}>Emitir comprobante</a><a className="btn sec" href="#/cobros">Cobrar otra reserva</a></p>
+      <p className="muted"><a href="#/libro-reclamaciones">Libro de Reclamaciones</a></p>
     </main>
   );
 
@@ -241,6 +242,7 @@ export default function Cobrar({ id }) {
             <div><dt>Salida</dt><dd>{fecha(r.fecha_inicio_viaje)}</dd></div>
             <div><dt>Personas</dt><dd>{r.num_personas}</dd></div>
           </dl>
+          <p className="muted"><a href="#/libro-reclamaciones">Libro de Reclamaciones</a></p>
         </aside>
       </div>
 

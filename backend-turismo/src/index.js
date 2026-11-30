@@ -9,6 +9,8 @@ import consultas from './consultas.routes.js';
 import comprobantes from './comprobantes.routes.js';   // junto a los otros imports
 import consultasCe from './consultas-ce.routes.js';
 import clientesRoutes from './clientes.routes.js';
+import guiaRoutes from './guia.routes.js';
+import reclamacionesRoutes from './reclamaciones.routes.js';
 
 
 const app = express();
@@ -24,7 +26,9 @@ app.use('/api/reservas', cobros);
 app.use('/api/consultas', consultasCe);
 app.use('/api/consultas', consultas);
 app.use('/api', comprobantes);   
-app.use('/api/clientes', clientesRoutes);                       // junto a los otros app.use, antes del "Ruta no encontrada"
+app.use('/api/clientes', clientesRoutes);
+app.use('/api/guia', guiaRoutes);
+app.use('/api/reclamaciones', reclamacionesRoutes);                       // junto a los otros app.use, antes del "Ruta no encontrada"
 
 app.use((_req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
 app.use((err, _req, res, _next) => {
