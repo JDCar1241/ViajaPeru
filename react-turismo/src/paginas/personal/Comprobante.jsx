@@ -7,7 +7,7 @@ import { soles, importe, esUsd, totalReserva, totalReservaDetalle } from '../../
 import VistaComprobante from '../../componentes/VistaComprobante.jsx';
 import { validarDocumento } from '../../utils/documentos.js';
 
-const ROLES = ['Cliente', 'Recepcionista', 'Gerente'];
+const ROLES = ['Recepcionista', 'Administrador'];
 const LIMITE = 700; // desde este total la boleta debe identificar al comprador
 const DOCS = [['DNI', 'DNI'], ['CE', 'Carné de extranjería'], ['Pasaporte', 'Pasaporte']];
 const TIPOS = [
@@ -58,11 +58,9 @@ export default function Comprobante({ id }) {
   useEffect(() => { if (!sesion) { window.location.hash = '#/login'; return; } cargar(); }, [id, sesion]);
 
   if (!sesion) return null;
-  if (!ROLES.includes(sesion.usuario.rol)) return <main><div className="error"><strong>Tu rol no puede ver comprobantes.</strong></div></main>;
+  if (!ROLES.includes(sesion.usuario.rol)) return <main><div className="error"><strong>Tu rol no puede emitir comprobantes.</strong></div></main>;
   if (carga === 'cargando') return <main><div className="skeleton" /></main>;
   if (carga === 'error') return <main><div className="error"><strong>No pudimos cargar la reserva.</strong><p><button className="btn sec" onClick={cargar}>Reintentar</button></p></div></main>;
-
-  const esCliente = sesion.usuario.rol === 'Cliente';
 
   if (r.estado !== 'Pagada') return (
     <main className="cb-fin"><h1>Primero hay que cobrar la reserva</h1>
@@ -105,24 +103,9 @@ export default function Comprobante({ id }) {
         <button className="btn sec" onClick={() => abrirPdf('imprimir')}>Imprimir</button>
       </p>
 
-      {esCliente
-        ? <p><a href="#/paquetes">Volver al catálogo</a> · <a href="#/libro-reclamaciones">Libro de Reclamaciones</a></p>
-        : <p><a href="#/cobros">Volver a reservas</a> · <a href="#/paquetes">Registrar otra reserva</a></p>}
+      <p><a href="#/cobros">Volver a reservas</a> · <a href="#/paquetes">Registrar otra reserva</a></p>
     </main>
   );
-
-  if (esCliente) {
-    return (
-      <main className="cb-fin">
-        <h1>Comprobante en proceso</h1>
-        <p className="muted">Tu reserva {r.codigo} está pagada. El comprobante electrónico aún no ha sido emitido.</p>
-        <p className="cb-botones">
-          <button className="btn" onClick={cargar}>Actualizar estado</button>
-          <a className="btn sec" href="#/paquetes">Volver al catálogo</a>
-        </p>
-      </main>
-    );
-  }
 
   function validar() {
     const n = {};
