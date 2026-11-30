@@ -102,7 +102,7 @@ describe('HU-009 · Crear y editar paquetes', () => {
     assert.equal(r.cuerpo.errores.foto_url, 'La foto debe ser un enlace http(s) válido.');
   });
 
-  test('editar el paquete sin cambiar la hora de inicio', async () => {
+  test('editar el costo del paquete (sin cambiar la hora de inicio)', async () => {
     const r = await pedir('PUT', '/paquetes/9', { ...PAQUETE, costo: 400 });
     assert.equal(r.status, 200);
     assert.equal(r.cuerpo.mensaje, 'Paquete actualizado.');
@@ -144,8 +144,16 @@ describe('HU-009 · Activar y desactivar', () => {
     bd.rpc('habilitar_paquete', err('SIN_SALIDAS'));
     const r = await pedir('POST', '/paquetes/9/activar');
     assert.equal(r.status, 409);
+    assert.equal(r.cuerpo.mensaje, 'Para activar el paquete programa al menos una salida activa con la inscripción vigente.');
+  });
+
+  test('activar un paquete con salidas vigentes: queda a la venta', async () => {
     bd.rpc('habilitar_paquete', ok(null));
-    assert.deepEqual((await pedir('POST', '/paquetes/9/activar')).cuerpo.activo, true);
+    const r = await pedir('POST', '/paquetes/9/activar');
+    assert.equal(r.status, 200);
+    assert.equal(r.cuerpo.activo, true);
+    assert.equal(r.cuerpo.mensaje, 'Paquete activado: ya está a la venta.');
+    assert.deepEqual(bd.llamadas('habilitar_paquete')[0], { p_paquete_id: 9 });
   });
 
   test('desactivar cancela las reservas futuras y avisa a cada titular por correo', async () => {
@@ -159,12 +167,14 @@ describe('HU-009 · Activar y desactivar', () => {
     }));
     const r = await pedir('POST', '/paquetes/9/desactivar', { motivo: 'Cierre de la vía' });
     assert.equal(r.status, 200);
+    assert.equal(r.cuerpo.activo, false); // deja de estar a la venta
     assert.equal(r.cuerpo.reservas_canceladas, 3);
     assert.equal(r.cuerpo.correos_enviados, 2);
     assert.deepEqual(bd.llamadas('deshabilitar_paquete')[0], { p_paquete_id: 9, p_usuario: gerente.id, p_motivo: 'Cierre de la vía' });
 
     const porCorreo = Object.fromEntries(correo.enviarCorreo.llamadas.map(([c]) => [c.destinatario, c.html]));
     assert.match(porCorreo['a@correo.pe'], /saldo a favor/);
+    assert.match(porCorreo['a@correo.pe'], /S\/\s*350\.00/); // el 100 % de lo pagado
     assert.match(porCorreo['a@correo.pe'], /Cierre de la vía/);
     assert.match(porCorreo['b@correo.pe'], /pendiente de pago/);
   });
@@ -245,6 +255,23 @@ describe('HU-009 · Salidas', () => {
     assert.equal(bd.consultas('salidas').filter((q) => q.accion === 'insert').length, 0);
   });
 
+  test('salidas recurrentes: al confirmar se programan todas con el mismo grupo de recurrencia', async () => {
+    const r = await pedir('POST', '/paquetes/9/salidas', {
+      tipo: 'Recurrente', patron: { frecuencia: 'semanal', dias: [6] }, hora: '06:30',
+      desde: `${Y}-03-01`, hasta: `${Y}-03-31`,
+      apertura_antes: { dias: 30 }, cierre_antes: { dias: 1 }, duracion: { dias: 2 },
+      cupos_totales: 30, guia_id: GUIA,
+    });
+    assert.equal(r.status, 201);
+    const filas = bd.consultas('salidas').find((q) => q.accion === 'insert').valores;
+    assert.equal(r.cuerpo.creadas, filas.length);
+    assert.equal(r.cuerpo.mensaje, `${filas.length} salidas programadas.`);
+    assert.ok(filas.length >= 4);
+    assert.ok(filas.every((f) => f.tipo === 'Recurrente' && f.cupos_totales === 30 && f.guia_id === GUIA && f.estado === 'Activa'));
+    assert.equal(new Set(filas.map((f) => f.grupo_recurrencia)).size, 1);
+    assert.ok(filas.every((f) => new Date(f.fecha_inicio_viaje).getUTCDay() === 6)); // 06:30 Lima = 11:30 UTC, mismo día
+  });
+
   test('recurrente: la inscripción debe abrir antes de cerrar', async () => {
     const r = await pedir('POST', '/paquetes/9/salidas', {
       tipo: 'Recurrente', patron: { frecuencia: 'semanal', dias: [6] }, hora: '06:30',
@@ -252,6 +279,50 @@ describe('HU-009 · Salidas', () => {
       cupos_totales: 30, guia_id: GUIA,
     });
     assert.equal(r.cuerpo.mensaje, 'La inscripción debe abrir antes de que cierre.');
+  });
+
+  test('editar una salida con datos válidos (cupos y guía)', async () => {
+    bd.tabla('salidas', ok({ id: 50, paquete_id: 9, cupos_totales: 20 }));
+    bd.rpc('admin_editar_salida', ok({ id: 50, cupos_totales: 25 }));
+    const r = await pedir('PUT', '/salidas/50', { cupos_totales: 25, guia_id: GUIA });
+    assert.equal(r.status, 200);
+    assert.equal(r.cuerpo.mensaje, 'Salida actualizada.');
+    const [args] = bd.llamadas('admin_editar_salida');
+    assert.equal(args.p_id, 50);
+    assert.equal(args.p_cupos_totales, 25);
+    assert.equal(args.p_guia_id, GUIA);
+    assert.equal(args.p_estado, null);
+  });
+
+  test('desactivar una salida', async () => {
+    bd.tabla('salidas', ok({ id: 50, paquete_id: 9, cupos_totales: 20 }));
+    bd.rpc('admin_editar_salida', ok({ id: 50, estado: 'Inactiva' }));
+    const r = await pedir('PUT', '/salidas/50', { estado: 'Inactiva' });
+    assert.equal(r.status, 200);
+    assert.equal(bd.llamadas('admin_editar_salida')[0].p_estado, 'Inactiva');
+  });
+
+  test('reactivar una salida antes del cierre de inscripción: se activa', async () => {
+    bd.tabla('salidas', ok({ id: 50, paquete_id: 9, cupos_totales: 20 }));
+    bd.rpc('admin_editar_salida', ok({ id: 50, estado: 'Activa' }));
+    const r = await pedir('PUT', '/salidas/50', { estado: 'Activa' });
+    assert.equal(r.status, 200);
+    assert.equal(bd.llamadas('admin_editar_salida')[0].p_estado, 'Activa');
+  });
+
+  test('reactivar una salida después del cierre de inscripción: 409', async () => {
+    bd.tabla('salidas', ok({ id: 50, paquete_id: 9, cupos_totales: 20 }));
+    bd.rpc('admin_editar_salida', err('INSCRIPCION_CERRADA'));
+    const r = await pedir('PUT', '/salidas/50', { estado: 'Activa' });
+    assert.equal(r.status, 409);
+    assert.equal(r.cuerpo.mensaje, 'Ya pasó el cierre de inscripción de esta salida: no se pueden cambiar sus cupos ni volver a activarla.');
+  });
+
+  test('editar una salida: estado distinto de Activa/Inactiva: 400', async () => {
+    bd.tabla('salidas', ok({ id: 50, paquete_id: 9, cupos_totales: 20 }));
+    const r = await pedir('PUT', '/salidas/50', { estado: 'Cancelada' });
+    assert.equal(r.status, 400);
+    assert.equal(bd.llamadas('admin_editar_salida').length, 0);
   });
 
   test('editar una salida: no se bajan los cupos por debajo de lo reservado', async () => {

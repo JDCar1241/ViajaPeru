@@ -14,6 +14,7 @@ const { default: guia } = await import('../src/rutas/guia.routes.js');
 const { default: cobros } = await import('../src/rutas/cobros.routes.js');
 const { default: catalogo } = await import('../src/rutas/admin-catalogo.routes.js');
 const { default: portal } = await import('../src/rutas/portal-cliente.routes.js');
+const { default: auth } = await import('../src/rutas/auth.routes.js');
 
 const { Router } = await import('express');
 const protegida = Router();
@@ -35,6 +36,7 @@ before(async () => {
     ['/api/reservas', cobros],
     ['/api/admin', catalogo],
     ['/api/portal-cliente', portal],
+    ['/api/auth', auth],
     ['/prueba', protegida],
   ]);
 });
@@ -321,6 +323,23 @@ describe('HU-010 · Editar, activar y desactivar', () => {
     assert.equal(r2.cuerpo.empleado.activo, true);
     assert.deepEqual(baneos, ['876000h', 'none']);
     assert.equal((await app.pedir('GET', '/api/guia/salidas', { token: guiaU.token })).status, 200);
+  });
+
+  test('un empleado desactivado no puede iniciar sesión (aunque su contraseña sea correcta)', async () => {
+    const recepcionista = usuario('Recepcionista', { activo: false });
+    bd.estado.auth.signInWithPassword = async () => ({
+      data: { user: { id: recepcionista.id }, session: { access_token: 'tok_nuevo' } }, error: null,
+    });
+    const r = await app.pedir('POST', '/api/auth/login', { body: { correo: 'rosa@viajaperu.pe', clave: 'Clave1234' } });
+    assert.equal(r.status, 403);
+    assert.equal(r.cuerpo.mensaje, MSG_DESACTIVADA);
+    assert.equal(r.cuerpo.token, undefined);
+
+    // Reactivado, entra con normalidad
+    bd.cambiarPerfil(recepcionista.id, { activo: true });
+    const r2 = await app.pedir('POST', '/api/auth/login', { body: { correo: 'rosa@viajaperu.pe', clave: 'Clave1234' } });
+    assert.equal(r2.status, 200);
+    assert.equal(r2.cuerpo.usuario.rol, 'Recepcionista');
   });
 
   test('id de empleado inválido: 400', async () => {

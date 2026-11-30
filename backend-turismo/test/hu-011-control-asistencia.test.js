@@ -68,6 +68,13 @@ describe('HU-011 · Salidas del guía', () => {
     assert.deepEqual(bd.llamadas('salidas_de_guia')[0], { p_guia: guiaU.id, p_desde: desde, p_hasta: hasta });
   });
 
+  test('rango de fechas sin salidas asignadas: 200 con lista vacía', async () => {
+    bd.rpc('salidas_de_guia', ok([]));
+    const r = await pedir('GET', `/salidas?desde=${fechaEnDias(10)}&hasta=${fechaEnDias(20)}`);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.cuerpo, []);
+  });
+
   test('fechas inválidas, invertidas o un rango de más de 93 días: 400', async () => {
     assert.equal((await pedir('GET', '/salidas?desde=30-12-2026')).cuerpo.mensaje, 'Las fechas deben tener formato YYYY-MM-DD.');
     assert.equal((await pedir('GET', '/salidas?desde=2026-12-31&hasta=2026-12-01')).cuerpo.mensaje, 'La fecha inicial no puede ser mayor que la final.');
