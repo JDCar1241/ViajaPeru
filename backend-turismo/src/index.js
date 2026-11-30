@@ -2,6 +2,16 @@
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
+import paquetes from './paquetes.routes.js';
+import auth from './auth.routes.js';
+import reservas from './reservas.routes.js';
+import cobros from './cobros.routes.js';
+import consultas from './consultas.routes.js';
+import comprobantes from './comprobantes.routes.js';   // junto a los otros imports
+import consultasCe from './consultas-ce.routes.js';
+import clientesRoutes from './clientes.routes.js';
+import guiaRoutes from './guia.routes.js';
+import reclamacionesRoutes from './reclamaciones.routes.js';
 
 import paquetes from './rutas/paquetes.routes.js';
 import auth from './rutas/auth.routes.js';
@@ -51,6 +61,12 @@ app.use('/api/auth', auth);
 // Reservas y operaciones del personal.
 app.use('/api/reservas', reservas);
 app.use('/api/reservas', cobros);
+app.use('/api/consultas', consultasCe);
+app.use('/api/consultas', consultas);
+app.use('/api', comprobantes);   
+app.use('/api/clientes', clientesRoutes);
+app.use('/api/guia', guiaRoutes);
+app.use('/api/reclamaciones', reclamacionesRoutes);                       // junto a los otros app.use, antes del "Ruta no encontrada"
 
 // Consultas de documentos para el personal.
 app.use('/api/consultas', consultas);

@@ -1,5 +1,20 @@
 
 import { useEffect, useState } from 'react';
+import Inicio from './Inicio';
+import Catalogo from './Catalogo';
+import Detalle from './Detalle';
+import Login from './Login';
+import CambiarClave from './CambiarClave.jsx';
+import Reserva from './Reserva.jsx';
+import Confirmacion from './Confirmacion.jsx';
+import MenuUsuario from './MenuUsuario.jsx';
+import Cobros from './Cobros.jsx';
+import Cobrar from './Cobrar.jsx';
+import Comprobante from './Comprobante.jsx';
+import Registro from './Registro.jsx';
+import VerificaCorreo from './VerificaCorreo.jsx';
+import AsistenciaGuia from './AsistenciaGuia.jsx';
+import LibroReclamaciones from './LibroReclamaciones.jsx';
 import Inicio from './paginas/publico/Inicio';
 import Catalogo from './paginas/publico/Catalogo';
 import Detalle from './paginas/publico/Detalle';
@@ -49,8 +64,7 @@ export default function App() {
     window.addEventListener('hashchange', f);
     return () => window.removeEventListener('hashchange', f);
   }, []);
-
-  const cmp = hash.match(/^#\/comprobante\/(\w+)/);
+const cmp = hash.match(/^#\/comprobante\/(\w+)/);
   const det = hash.match(/^#\/paquete\/(\w+)/);
   const res = hash.match(/^#\/reservar\/(\w+)\/(\w+)/);
   const cob = hash.match(/^#\/cobrar\/(\w+)/);
@@ -62,7 +76,7 @@ export default function App() {
 
   const esCliente = sesion?.usuario?.rol === 'Cliente';
 
-    let vista;
+  let vista;
 
   if (esRetornoDeConfirmacion(hash)) {
     // Vuelta desde el enlace de confirmación del correo (Supabase)
@@ -75,6 +89,8 @@ export default function App() {
     vista = <AdminEmpleados />;
   } else if (hash.startsWith('#/admin/paquetes')) {
     vista = <AdminPaquetes />;
+  } else if (hash.startsWith('#/asistencia')) {
+    vista = <AsistenciaGuia />;
   } else if (guiaSalida) {
     vista = <Asistencia key={hash} id={guiaSalida[1]} />;
   } else if (hash.startsWith('#/guia')) {
@@ -138,6 +154,11 @@ export default function App() {
           <MenuUsuario />
         </nav>
       </header>
+      {vista}
+      <footer>
+        © {new Date().getFullYear()} ViajaPeru · Paquetes turísticos ·{' '}
+        <a href="#/libro-reclamaciones">Libro de Reclamaciones</a>
+      </footer>
 
       {/* Si la pantalla falla (p. ej. por una extensión del navegador), se muestra un aviso y no una página en blanco */}
       <AtrapaErrores key={hash}>{vista}</AtrapaErrores>

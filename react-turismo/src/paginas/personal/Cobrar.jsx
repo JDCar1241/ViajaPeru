@@ -279,6 +279,7 @@ export default function Cobrar({ id }) {
             <div><dt>Salida</dt><dd>{fecha(r.fecha_inicio_viaje)}</dd></div>
             <div><dt>Personas</dt><dd>{r.num_personas}</dd></div>
           </dl>
+          <p className="muted"><a href="#/libro-reclamaciones">Libro de Reclamaciones</a></p>
         </aside>
       </div>
 
