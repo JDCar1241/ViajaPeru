@@ -7,17 +7,15 @@ import Campo from '../../componentes/Campo.jsx';
 import Telefono from '../../componentes/Telefono.jsx';
 import Confirmar from '../../componentes/Confirmar.jsx';
 import { nombreRol } from '../../utils/roles.js';
-import { NACIONALIDADES, nombreNacionalidad } from '../../utils/nacionalidades.js';
-import { TIPOS, validarDocumento, limpiarDocumento } from '../../utils/documentos.js';
+import { validarDocumento, limpiarDocumento } from '../../utils/documentos.js';
 
 // TUR-57 · Gestionar roles y permisos de los empleados (solo el Gerente).
 // Todos los gerentes ven a los demás gerentes; solo el principal (la cuenta de gerente más antigua) los edita.
-// Empleados de cualquier país: DNI, carné de extranjería o pasaporte, con su nacionalidad.
+// Solo empleados peruanos: se registran con DNI (verificado en RENIEC).
 const VACIO = {
   nombres: '', apellido_paterno: '', apellido_materno: '', tipo_documento: 'DNI', numero_documento: '',
-  nacionalidad: '', correo: '', telefono: '', rol: 'Recepcionista',
+  correo: '', telefono: '', rol: 'Recepcionista',
 };
-const NOMBRE_DOC = { DNI: 'DNI', CE: 'Carné de extranjería', PASAPORTE: 'Pasaporte' };
 const FILTROS = [['todos', 'Todos'], ['activos', 'Activos'], ['inactivos', 'Inactivos']];
 
 export default function AdminEmpleados() {
@@ -70,8 +68,7 @@ export default function AdminEmpleados() {
   const abrirEdicion = (e) => {
     setForm({
       id: e.id, nombres: e.nombres, apellido_paterno: e.apellido_paterno, apellido_materno: e.apellido_materno,
-      tipo_documento: e.tipo_documento, numero_documento: e.numero_documento,
-      nacionalidad: e.tipo_documento === 'DNI' ? '' : e.nacionalidad,
+      tipo_documento: 'DNI', numero_documento: e.tipo_documento === 'DNI' ? e.numero_documento : '',
       correo: e.correo, telefono: e.telefono, rol: e.rol,
     });
     setErrores({});
@@ -108,10 +105,9 @@ export default function AdminEmpleados() {
     if (f.nombres.trim().length < 2) n.nombres = 'Escribe los nombres.';
     if (f.apellido_paterno.trim().length < 2) n.apellido_paterno = 'Escribe el apellido paterno.';
     // Con DNI (peruanos) el apellido materno es obligatorio
-    if (f.tipo_documento === 'DNI' && f.apellido_materno.trim().length < 2) n.apellido_materno = 'Con DNI el apellido materno es obligatorio.';
-    const doc = validarDocumento(f.tipo_documento, f.numero_documento);
+    if (f.apellido_materno.trim().length < 2) n.apellido_materno = 'Escribe el apellido materno.';
+    const doc = validarDocumento('DNI', f.numero_documento);
     if (doc) n.numero_documento = doc;
-    if (f.tipo_documento !== 'DNI' && !f.nacionalidad) n.nacionalidad = 'Elige la nacionalidad.';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(f.correo.trim())) n.correo = 'Escribe un correo válido.';
     if (!f.telefono) n.telefono = 'Escribe el teléfono.';
     if (!f.rol) n.rol = 'Elige el rol.';
@@ -193,26 +189,17 @@ export default function AdminEmpleados() {
           <div className="em-grid">
             <Campo etiqueta="Nombres" value={form.nombres} onChange={cambiar('nombres')} error={errores.nombres} maxLength={80} />
             <Campo etiqueta="Apellido paterno" value={form.apellido_paterno} onChange={cambiar('apellido_paterno')} error={errores.apellido_paterno} maxLength={60} />
-            <Campo etiqueta={form.tipo_documento === 'DNI' ? 'Apellido materno' : 'Apellido materno (si tiene)'}
+            <Campo etiqueta="Apellido materno"
               value={form.apellido_materno} onChange={cambiar('apellido_materno')} error={errores.apellido_materno} maxLength={60} />
-            <Campo etiqueta="Tipo de documento" opciones={TIPOS} value={form.tipo_documento}
-              onChange={(ev) => setForm((f) => ({ ...f, tipo_documento: ev.target.value, numero_documento: '', nacionalidad: '' }))}
-              error={errores.tipo_documento} />
-            <Campo etiqueta={`Número de ${NOMBRE_DOC[form.tipo_documento] === 'DNI' ? 'DNI' : NOMBRE_DOC[form.tipo_documento].toLowerCase()}`}
-              inputMode={form.tipo_documento === 'DNI' ? 'numeric' : 'text'} maxLength={form.tipo_documento === 'DNI' ? 8 : 12}
+            <Campo etiqueta="DNI" inputMode="numeric" maxLength={8}
               value={form.numero_documento}
               onChange={(ev) => {
-                const numero = limpiarDocumento(form.tipo_documento, ev.target.value);
+                const numero = limpiarDocumento('DNI', ev.target.value);
                 setForm((f) => ({ ...f, numero_documento: numero }));
                 setBusqDoc({ estado: 'idle', msg: '' });
-                if (numero !== form.numero_documento) buscarDocumento(form.tipo_documento, numero);
+                if (numero !== form.numero_documento) buscarDocumento('DNI', numero);
               }}
               error={errores.numero_documento} />
-            {form.tipo_documento !== 'DNI' && (
-              <Campo etiqueta="Nacionalidad" value={form.nacionalidad}
-                opciones={[{ valor: '', texto: 'Elige un país' }, ...NACIONALIDADES.map((x) => ({ valor: x.codigo, texto: x.nombre }))]}
-                onChange={cambiar('nacionalidad')} error={errores.nacionalidad} />
-            )}
             <Campo etiqueta="Correo electrónico" type="email" value={form.correo} onChange={cambiar('correo')} error={errores.correo} maxLength={150} />
             <Telefono value={form.telefono} onChange={(t) => setForm((f) => ({ ...f, telefono: t }))} error={errores.telefono} />
             <Campo etiqueta="Rol" opciones={opcionesRol} value={form.rol} onChange={cambiar('rol')} error={errores.rol}
@@ -223,12 +210,9 @@ export default function AdminEmpleados() {
               {busqDoc.msg}
             </p>
           )}
-          {form.tipo_documento !== 'PASAPORTE' && (
-            <p className="muted">
-              El {form.tipo_documento === 'DNI' ? 'DNI se verifica en RENIEC' : 'carné de extranjería se verifica en Migraciones'}:
-              los nombres y apellidos deben coincidir con el documento.
-            </p>
-          )}
+          <p className="muted">
+            El DNI se verifica en RENIEC: los nombres y apellidos deben coincidir con el documento.
+          </p>
           {errores.general && <p className="vp-alerta" role="alert">{errores.general}</p>}
           <div className="ad-acciones">
             <button className="btn" type="submit" disabled={guardando}>
@@ -272,7 +256,7 @@ export default function AdminEmpleados() {
         <div className="em-tabla-envoltura">
           <table className="em-tabla">
             <thead>
-              <tr><th>Empleado</th><th>Documento</th><th>Contacto</th><th>Rol</th><th>Estado</th><th aria-label="Acciones" /></tr>
+              <tr><th>Empleado</th><th>DNI</th><th>Contacto</th><th>Rol</th><th>Estado</th><th aria-label="Acciones" /></tr>
             </thead>
             <tbody>
               {visibles.map((e) => {
@@ -285,8 +269,7 @@ export default function AdminEmpleados() {
                       {e.principal && <span className="em-etiqueta">Gerente principal</span>}
                     </td>
                     <td>
-                      {NOMBRE_DOC[e.tipo_documento] || e.tipo_documento} {e.numero_documento || '—'}
-                      {e.tipo_documento !== 'DNI' && e.nacionalidad && <><br /><span className="muted">{nombreNacionalidad(e.nacionalidad)}</span></>}
+                      {e.numero_documento || '—'}
                     </td>
                     <td><span>{e.correo}</span><br /><span className="muted">{e.telefono}</span></td>
                     <td>{nombreRol(e.rol)}</td>

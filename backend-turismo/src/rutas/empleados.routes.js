@@ -13,11 +13,9 @@ import { verificarDocumento, ErrorServicio } from '../servicios/verificacion-doc
 //   * Cualquier gerente ve, crea, edita, activa y desactiva Recepcionistas y Guías, y VE a los demás gerentes.
 //   * Solo el gerente PRINCIPAL (la cuenta Administrador más antigua) edita, activa o desactiva a otros
 //     gerentes y puede asignar el rol Gerente.
-//   * Empleados de cualquier país: DNI (peruanos), carné de extranjería o pasaporte, con su nacionalidad.
-//     Con DNI el apellido materno es obligatorio.
-//   * DNI y carné de extranjería se verifican en RENIEC / Migraciones (igual que el registro de clientes):
-//     el documento debe existir y los nombres y apellidos deben coincidir. El pasaporte solo se valida
-//     en formato (no hay fuente oficial que consultar).
+//   * Solo empleados peruanos: se registran con DNI (nacionalidad PER) y apellido materno obligatorio.
+//   * El DNI se verifica en RENIEC (igual que el registro de clientes): debe existir y los nombres y
+//     apellidos deben coincidir.
 //   * Nadie puede desactivarse ni cambiarse el rol a sí mismo (para no quedarse sin acceso).
 //   * No se borran cuentas: desactivar revoca el acceso de inmediato y conserva el historial.
 //
@@ -34,7 +32,7 @@ router.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); 
 
 const ROLES_EMPLEADO = ['Recepcionista', 'Guia'];
 const CAMPOS = 'id, nombres, apellido_paterno, apellido_materno, tipo_documento, numero_documento, nacionalidad, correo, telefono, rol, activo, creado_en';
-const TIPOS_DOC = ['DNI', 'CE', 'PASAPORTE'];
+const TIPOS_DOC = ['DNI']; // solo empleados peruanos
 
 // Cuenta Administrador más antigua = gerente principal
 async function idGerentePrincipal() {
@@ -99,7 +97,7 @@ function validar(b, rolesAsignables) {
   const materno = txt(b.apellido_materno);
   const tipo = String(b.tipo_documento || 'DNI').toUpperCase();
   const numero = txt(b.numero_documento ?? b.dni).replace(/\s+/g, '').toUpperCase();
-  const nacionalidad = tipo === 'DNI' ? 'PER' : txt(b.nacionalidad).toUpperCase();
+  const nacionalidad = 'PER';
   const correo = txt(b.correo).toLowerCase();
   const telefono = txt(b.telefono);
   const rol = txt(b.rol);
@@ -107,11 +105,9 @@ function validar(b, rolesAsignables) {
   if (nombres.length < 2 || nombres.length > 80) errores.nombres = 'Escribe los nombres.';
   if (paterno.length < 2 || paterno.length > 60) errores.apellido_paterno = 'Escribe el apellido paterno.';
   if (materno.length > 60) errores.apellido_materno = 'El apellido materno es demasiado largo.';
-  // Con DNI (peruanos) el apellido materno es obligatorio
-  if (tipo === 'DNI' && materno.length < 2) errores.apellido_materno = 'Con DNI el apellido materno es obligatorio.';
-  if (!TIPOS_DOC.includes(tipo)) errores.tipo_documento = 'Elige DNI, carné de extranjería o pasaporte.';
+  if (materno.length < 2) errores.apellido_materno = 'Escribe el apellido materno.';
+  if (!TIPOS_DOC.includes(tipo)) errores.numero_documento = 'Los empleados se registran con DNI.';
   else if (!DOCUMENTOS[tipo].re.test(numero)) errores.numero_documento = `El ${DOCUMENTOS[tipo].nombre} ${DOCUMENTOS[tipo].msg}.`;
-  if (!/^[A-Z]{1,3}$/.test(nacionalidad)) errores.nacionalidad = 'Elige la nacionalidad.';
   if (!esCorreo(correo) || correo.length > 150) errores.correo = 'Escribe un correo válido.';
   if (!telefonoInternacionalValido(telefono)) errores.telefono = 'Escribe un teléfono válido con código de país.';
   if (!rolesAsignables.includes(rol)) errores.rol = 'Elige un rol permitido.';
@@ -144,7 +140,7 @@ async function duplicado({ tipo_documento, numero_documento, correo }, excluirId
 // Guía con salidas futuras activas asignadas (no se le puede quitar el rol ni desactivar sin reasignarlas)
 // Verifica el DNI / CE con la fuente oficial. Devuelve null si está bien o { errores } / { servicio }.
 async function verificarIdentidad(d) {
-  if (!['DNI', 'CE'].includes(d.tipo_documento)) return null;
+  if (d.tipo_documento !== 'DNI') return null;
   let v;
   try {
     v = await verificarDocumento(d);
@@ -166,7 +162,7 @@ async function verificarIdentidad(d) {
 function respuestaIdentidad(res, r) {
   if (!r) return false;
   if (r.servicio) {
-    fallo(res, 503, 'No pudimos verificar el documento en RENIEC / Migraciones en este momento. Inténtalo en unos minutos.');
+    fallo(res, 503, 'No pudimos verificar el DNI en RENIEC en este momento. Inténtalo en unos minutos.');
   } else {
     conErrores(res, r.errores);
   }
@@ -223,7 +219,7 @@ router.post('/', async (req, res, next) => {
     const dup = await duplicado(d);
     if (dup) return conErrores(res, dup);
 
-    // Documento verificado en RENIEC / Migraciones (después del duplicado: no gastar consultas)
+    // DNI verificado en RENIEC (después del duplicado: no gastar consultas)
     if (respuestaIdentidad(res, await verificarIdentidad(d))) return;
 
     // 1) Cuenta de acceso con contraseña temporal (correo ya confirmado: la crea el gerente)
@@ -308,7 +304,7 @@ router.put('/:id', async (req, res, next) => {
     const dup = await duplicado(d, actual.id);
     if (dup) return conErrores(res, dup);
 
-    // Documento verificado en RENIEC / Migraciones (también al editar, para corregir datos antiguos)
+    // DNI verificado en RENIEC (también al editar, para corregir datos antiguos)
     if (respuestaIdentidad(res, await verificarIdentidad(d))) return;
 
     // El correo también es el usuario de acceso
