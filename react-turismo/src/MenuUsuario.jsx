@@ -38,6 +38,9 @@ export default function MenuUsuario() {
 
       {abierto && (
         <div className="vp-cuenta__panel" role="menu">
+          {rol === 'Guia' && (
+            <a role="menuitem" className="vp-item" href="#/asistencia" onClick={cerrar}>Control de asistencia</a>
+          )}
           {PUEDEN_RESERVAR.includes(rol) && (
             <>
               <a role="menuitem" className="vp-item" href="#/paquetes" onClick={cerrar}>Nueva reserva</a>

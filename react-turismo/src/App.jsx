@@ -12,6 +12,8 @@ import Cobrar from './Cobrar.jsx';
 import Comprobante from './Comprobante.jsx';
 import Registro from './Registro.jsx';
 import VereificaCorreo from './VereificaCorreo.jsx';
+import AsistenciaGuia from './AsistenciaGuia.jsx';
+import LibroReclamaciones from './LibroReclamaciones.jsx';
 
 export default function App() {
   const [hash, setHash] = useState(window.location.hash);
@@ -30,12 +32,14 @@ export default function App() {
   else if (res) vista = <Reserva key={hash} paqueteId={res[1]} salidaId={res[2]} />;
   else if (cob) vista = <Cobrar key={hash} id={cob[1]} />;
   else if (cmp) vista = <Comprobante key={hash} id={cmp[1]} />;
+  else if (hash.startsWith('#/asistencia')) vista = <AsistenciaGuia />;
+  else if (hash.startsWith('#/libro-reclamaciones')) vista = <LibroReclamaciones />;
   else if (hash.startsWith('#/cobros')) vista = <Cobros />;
   else if (hash.startsWith('#/reserva-confirmada')) vista = <Confirmacion />;
   else if (hash.startsWith('#/cambiar-clave')) vista = <CambiarClave />;
   else if (hash.startsWith('#/paquetes')) vista = <main><Catalogo key={hash} /></main>;
   else if (hash.startsWith('#/login')) vista = <Login />;
- else if (hash.startsWith('#/registro')) vista = <Registro />;
+  else if (hash.startsWith('#/registro')) vista = <Registro />;
   else if (hash.startsWith('#/verifica-correo')) vista = <VereificaCorreo />;
   else vista = <Inicio />;
 
@@ -49,7 +53,10 @@ export default function App() {
         </nav>
       </header>
       {vista}
-      <footer>© {new Date().getFullYear()} ViajaPeru · Paquetes turísticos</footer>
+      <footer>
+        © {new Date().getFullYear()} ViajaPeru · Paquetes turísticos ·{' '}
+        <a href="#/libro-reclamaciones">Libro de Reclamaciones</a>
+      </footer>
     </>
   );
 }
