@@ -154,7 +154,7 @@
   gap: 20px;
 }
 
-.mr-seccion,
+/* Solo el resumen de pago queda fijo al bajar (las secciones con sticky se montaban unas sobre otras) */
 .mr-resumen-pago {
   position: sticky;
   top: 96px;
