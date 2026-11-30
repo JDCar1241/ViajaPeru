@@ -9,7 +9,7 @@ import { bd, ok, err, correo, factiliza, reiniciar, usuario, crearApp, ErrorServ
 
 const { requiereSesion, olvidarSesiones, MSG_DESACTIVADA } = await import('../src/middlewares/auth.middleware.js');
 const { claveSegura } = await import('../src/utils/comunes.js');
-const { default: empleados } = await import('../src/rutas/empleados.routes.js');
+const { default: empleados, MSG_REPITE_CORREO, MSG_CORREOS_DISTINTOS } = await import('../src/rutas/empleados.routes.js');
 const { default: guia } = await import('../src/rutas/guia.routes.js');
 const { default: cobros } = await import('../src/rutas/cobros.routes.js');
 const { default: catalogo } = await import('../src/rutas/admin-catalogo.routes.js');
@@ -90,7 +90,7 @@ beforeEach(() => {
 
 const NUEVO = {
   nombres: 'Rosa', apellido_paterno: 'Quispe', apellido_materno: 'Mamani', numero_documento: '40000001',
-  correo: 'rosa@viajaperu.pe', telefono: '+51911222333', rol: 'Recepcionista',
+  correo: 'rosa@viajaperu.pe', correo_confirmacion: 'rosa@viajaperu.pe', telefono: '+51911222333', rol: 'Recepcionista',
 };
 
 describe('HU-010 · Sesión y permisos (requiereSesion)', () => {
@@ -215,6 +215,32 @@ describe('HU-010 · Crear empleados', () => {
     assert.deepEqual(Object.keys(r.cuerpo.errores).sort(), ['correo', 'rol', 'telefono']);
   });
 
+  test('el correo se confirma escribiéndolo dos veces', async () => {
+    let r = await crear({ ...NUEVO, correo_confirmacion: '' });
+    assert.equal(r.status, 400);
+    assert.equal(r.cuerpo.errores.correo_confirmacion, MSG_REPITE_CORREO);
+
+    r = await crear({ ...NUEVO, correo_confirmacion: 'rosa@viajaperu.com' });
+    assert.equal(r.status, 400);
+    assert.equal(r.cuerpo.errores.correo_confirmacion, MSG_CORREOS_DISTINTOS);
+
+    // No se gastó una consulta a RENIEC, no se creó la cuenta ni se envió la contraseña
+    assert.equal(factiliza.consultarPersona.llamadas.length, 0);
+    assert.equal(personal.length, 3);
+    assert.equal(correo.enviarCorreo.llamadas.length, 0);
+  });
+
+  test('la confirmación no distingue mayúsculas ni espacios', async () => {
+    const r = await crear({ ...NUEVO, correo_confirmacion: '  Rosa@ViajaPeru.pe ' });
+    assert.equal(r.status, 201);
+  });
+
+  test('con el correo mal escrito solo se marca el correo, no la confirmación', async () => {
+    const r = await crear({ ...NUEVO, correo: 'rosa@', correo_confirmacion: 'otro@correo.pe' });
+    assert.equal(r.cuerpo.errores.correo, 'Escribe un correo válido.');
+    assert.equal(r.cuerpo.errores.correo_confirmacion, undefined);
+  });
+
   test('un gerente que no es el principal no puede crear gerentes', async () => {
     const r = await crear({ ...NUEVO, rol: 'Administrador' }, gerente2.token);
     assert.equal(r.status, 400);
@@ -224,7 +250,7 @@ describe('HU-010 · Crear empleados', () => {
   test('no se repite el documento ni el correo', async () => {
     let r = await crear({ ...NUEVO, numero_documento: personal[2].numero_documento });
     assert.equal(r.cuerpo.errores.numero_documento, 'Ya existe una cuenta de personal con este documento.');
-    r = await crear({ ...NUEVO, correo: personal[2].correo });
+    r = await crear({ ...NUEVO, correo: personal[2].correo, correo_confirmacion: personal[2].correo });
     assert.equal(r.cuerpo.errores.correo, 'Ya existe una cuenta con este correo.');
   });
 

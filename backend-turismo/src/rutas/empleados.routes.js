@@ -16,11 +16,12 @@ import { verificarDocumento, ErrorServicio } from '../servicios/verificacion-doc
 //   * Solo empleados peruanos: se registran con DNI (nacionalidad PER) y apellido materno obligatorio.
 //   * El DNI se verifica en RENIEC (igual que el registro de clientes): debe existir y los nombres y
 //     apellidos deben coincidir.
+//   * Al crear un empleado el correo se confirma escribiéndolo dos veces (correo_confirmacion).
 //   * Nadie puede desactivarse ni cambiarse el rol a sí mismo (para no quedarse sin acceso).
 //   * No se borran cuentas: desactivar revoca el acceso de inmediato y conserva el historial.
 //
 //   GET   /api/empleados                 lista (con estado Activo / Inactivo)
-//   POST  /api/empleados                 crea la cuenta y envía la contraseña temporal por correo
+//   POST  /api/empleados                 crea la cuenta y envía la contraseña temporal por correo ({ ..., correo_confirmacion })
 //   PUT   /api/empleados/:id             edita datos y rol
 //   POST  /api/empleados/:id/desactivar
 //   POST  /api/empleados/:id/activar
@@ -121,6 +122,19 @@ function validar(b, rolesAsignables) {
   };
 }
 
+// Alta de empleado: el correo se escribe dos veces para no crear la cuenta (ni enviar la contraseña
+// temporal) a un correo mal escrito. Solo se revisa si el correo ya tiene formato válido.
+export const MSG_REPITE_CORREO = 'Vuelve a escribir el correo para confirmarlo.';
+export const MSG_CORREOS_DISTINTOS = 'Los correos no coinciden. Revisa que esté bien escrito.';
+function errorConfirmacionCorreo(b) {
+  const correo = txt(b.correo).toLowerCase();
+  if (!esCorreo(correo)) return null; // el error ya se marca en "correo"
+  const confirmacion = txt(b.correo_confirmacion).toLowerCase();
+  if (!confirmacion) return { correo_confirmacion: MSG_REPITE_CORREO };
+  if (confirmacion !== correo) return { correo_confirmacion: MSG_CORREOS_DISTINTOS };
+  return null;
+}
+
 const conErrores = (res, errores) =>
   res.status(400).json({ error: 'Revisa los datos marcados.', mensaje: 'Revisa los datos marcados.', errores });
 
@@ -213,7 +227,8 @@ router.post('/', async (req, res, next) => {
   try {
     const ctx = await contexto(req);
     const v = validar(req.body || {}, ctx.rolesAsignables);
-    if (v.errores) return conErrores(res, v.errores);
+    const confirmacion = errorConfirmacionCorreo(req.body || {});
+    if (v.errores || confirmacion) return conErrores(res, { ...v.errores, ...confirmacion });
     const d = v.datos;
 
     const dup = await duplicado(d);
