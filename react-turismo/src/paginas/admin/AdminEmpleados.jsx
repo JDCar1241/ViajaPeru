@@ -14,8 +14,19 @@ import { validarDocumento, limpiarDocumento } from '../../utils/documentos.js';
 // Solo empleados peruanos: se registran con DNI (verificado en RENIEC).
 const VACIO = {
   nombres: '', apellido_paterno: '', apellido_materno: '', tipo_documento: 'DNI', numero_documento: '',
-  correo: '', telefono: '', rol: 'Recepcionista',
+  correo: '', correo_confirmacion: '', telefono: '', rol: 'Recepcionista',
 };
+const RE_CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const normalCorreo = (c) => String(c || '').trim().toLowerCase();
+
+// Alta de empleado: el correo se escribe dos veces (a ese correo llega la contraseña temporal).
+// Mismos mensajes que el Backend (empleados.routes.js).
+function errorConfirmacion(f) {
+  if (f.id || !RE_CORREO.test(f.correo.trim())) return null;
+  if (!f.correo_confirmacion.trim()) return 'Vuelve a escribir el correo para confirmarlo.';
+  if (normalCorreo(f.correo_confirmacion) !== normalCorreo(f.correo)) return 'Los correos no coinciden. Revisa que esté bien escrito.';
+  return null;
+}
 const FILTROS = [['todos', 'Todos'], ['activos', 'Activos'], ['inactivos', 'Inactivos']];
 
 export default function AdminEmpleados() {
@@ -108,7 +119,9 @@ export default function AdminEmpleados() {
     if (f.apellido_materno.trim().length < 2) n.apellido_materno = 'Escribe el apellido materno.';
     const doc = validarDocumento('DNI', f.numero_documento);
     if (doc) n.numero_documento = doc;
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(f.correo.trim())) n.correo = 'Escribe un correo válido.';
+    if (!RE_CORREO.test(f.correo.trim())) n.correo = 'Escribe un correo válido.';
+    const conf = errorConfirmacion(f);
+    if (conf) n.correo_confirmacion = conf;
     if (!f.telefono) n.telefono = 'Escribe el teléfono.';
     if (!f.rol) n.rol = 'Elige el rol.';
     return n;
@@ -201,6 +214,21 @@ export default function AdminEmpleados() {
               }}
               error={errores.numero_documento} />
             <Campo etiqueta="Correo electrónico" type="email" value={form.correo} onChange={cambiar('correo')} error={errores.correo} maxLength={150} />
+            {!form.id && (
+              <Campo etiqueta="Confirmar correo electrónico" type="email" maxLength={150} autoComplete="off"
+                value={form.correo_confirmacion}
+                onChange={(ev) => {
+                  const valor = ev.target.value;
+                  setForm((f) => ({ ...f, correo_confirmacion: valor }));
+                  // Si ya estaba marcado, se quita en cuanto coincide
+                  if (errores.correo_confirmacion && !errorConfirmacion({ ...form, correo_confirmacion: valor })) {
+                    setErrores((e) => ({ ...e, correo_confirmacion: undefined }));
+                  }
+                }}
+                onBlur={() => setErrores((e) => ({ ...e, correo_confirmacion: form.correo_confirmacion ? errorConfirmacion(form) || undefined : undefined }))}
+                onPaste={(ev) => ev.preventDefault()} // se escribe de nuevo, no se copia
+                error={errores.correo_confirmacion} />
+            )}
             <Telefono value={form.telefono} onChange={(t) => setForm((f) => ({ ...f, telefono: t }))} error={errores.telefono} />
             <Campo etiqueta="Rol" opciones={opcionesRol} value={form.rol} onChange={cambiar('rol')} error={errores.rol}
               disabled={form.id === datos?.yo} />
