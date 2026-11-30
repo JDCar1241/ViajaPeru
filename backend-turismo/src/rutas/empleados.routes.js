@@ -146,10 +146,23 @@ async function duplicado({ tipo_documento, numero_documento, correo }, excluirId
   const [a, b] = await Promise.all([q1.limit(1), q2.limit(1)]);
   if (a.error) throw a.error;
   if (b.error) throw b.error;
-  if (a.data?.length) return { numero_documento: 'Ya existe una cuenta de personal con este documento.' };
-  if (b.data?.length) return { correo: 'Ya existe una cuenta con este correo.' };
-  return null;
+  const errores = {};
+  if (a.data?.length) errores.numero_documento = MSG_DNI_REPETIDO;
+  if (b.data?.length) errores.correo = MSG_CORREO_REPETIDO;
+  return Object.keys(errores).length ? errores : null;
 }
+
+// Empleado repetido: 409 con los campos marcados y un mensaje claro para mostrar arriba del botón
+const MSG_DNI_REPETIDO = 'Ya existe una cuenta de personal con este documento.';
+const MSG_CORREO_REPETIDO = 'Ya existe una cuenta con este correo.';
+export function mensajeRepetido(errores) {
+  const que = [errores.numero_documento && 'DNI', errores.correo && 'correo'].filter(Boolean).join(' y ');
+  return `Este empleado ya está registrado: ya existe una cuenta con ese ${que}.`;
+}
+const repetido = (res, errores) => {
+  const mensaje = mensajeRepetido(errores);
+  return res.status(409).json({ error: mensaje, mensaje, repetido: true, errores });
+};
 
 // Guía con salidas futuras activas asignadas (no se le puede quitar el rol ni desactivar sin reasignarlas)
 // Verifica el DNI / CE con la fuente oficial. Devuelve null si está bien o { errores } / { servicio }.
@@ -232,7 +245,7 @@ router.post('/', async (req, res, next) => {
     const d = v.datos;
 
     const dup = await duplicado(d);
-    if (dup) return conErrores(res, dup);
+    if (dup) return repetido(res, dup);
 
     // DNI verificado en RENIEC (después del duplicado: no gastar consultas)
     if (respuestaIdentidad(res, await verificarIdentidad(d))) return;
@@ -244,7 +257,7 @@ router.post('/', async (req, res, next) => {
     });
     if (eAuth) {
       if (eAuth.code === 'email_exists' || /already/i.test(eAuth.message || '')) {
-        return conErrores(res, { correo: 'Ya existe una cuenta con este correo.' });
+        return repetido(res, { correo: MSG_CORREO_REPETIDO });
       }
       throw eAuth;
     }
@@ -259,7 +272,7 @@ router.post('/', async (req, res, next) => {
     });
     if (ePerfil) {
       await supabase.auth.admin.deleteUser(id).catch(() => {});
-      if (ePerfil.code === '23505') return conErrores(res, { numero_documento: 'Ya existe una cuenta de personal con este documento.' });
+      if (ePerfil.code === '23505') return repetido(res, { numero_documento: MSG_DNI_REPETIDO });
       throw ePerfil;
     }
 
@@ -317,7 +330,7 @@ router.put('/:id', async (req, res, next) => {
     }
 
     const dup = await duplicado(d, actual.id);
-    if (dup) return conErrores(res, dup);
+    if (dup) return repetido(res, dup);
 
     // DNI verificado en RENIEC (también al editar, para corregir datos antiguos)
     if (respuestaIdentidad(res, await verificarIdentidad(d))) return;
@@ -327,7 +340,7 @@ router.put('/:id', async (req, res, next) => {
       const { error: eAuth } = await supabase.auth.admin.updateUserById(actual.id, { email: d.correo, email_confirm: true });
       if (eAuth) {
         if (eAuth.code === 'email_exists' || /already/i.test(eAuth.message || '')) {
-          return conErrores(res, { correo: 'Ya existe una cuenta con este correo.' });
+          return repetido(res, { correo: MSG_CORREO_REPETIDO });
         }
         throw eAuth;
       }
@@ -340,7 +353,7 @@ router.put('/:id', async (req, res, next) => {
       correo: d.correo, telefono: d.telefono, rol: d.rol, actualizado_en: new Date().toISOString(),
     }).eq('id', actual.id).select(CAMPOS).maybeSingle();
     if (error) {
-      if (error.code === '23505') return conErrores(res, { numero_documento: 'Ya existe una cuenta de personal con este documento.' });
+      if (error.code === '23505') return repetido(res, { numero_documento: MSG_DNI_REPETIDO });
       throw error;
     }
 

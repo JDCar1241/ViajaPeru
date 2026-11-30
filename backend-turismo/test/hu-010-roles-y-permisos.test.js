@@ -247,11 +247,26 @@ describe('HU-010 · Crear empleados', () => {
     assert.equal(r.cuerpo.errores.rol, 'Elige un rol permitido.');
   });
 
-  test('no se repite el documento ni el correo', async () => {
+  test('empleado repetido: 409 con el mensaje de que ya está registrado', async () => {
     let r = await crear({ ...NUEVO, numero_documento: personal[2].numero_documento });
+    assert.equal(r.status, 409);
+    assert.equal(r.cuerpo.mensaje, 'Este empleado ya está registrado: ya existe una cuenta con ese DNI.');
     assert.equal(r.cuerpo.errores.numero_documento, 'Ya existe una cuenta de personal con este documento.');
+
     r = await crear({ ...NUEVO, correo: personal[2].correo, correo_confirmacion: personal[2].correo });
+    assert.equal(r.status, 409);
+    assert.equal(r.cuerpo.mensaje, 'Este empleado ya está registrado: ya existe una cuenta con ese correo.');
     assert.equal(r.cuerpo.errores.correo, 'Ya existe una cuenta con este correo.');
+
+    // DNI y correo repetidos: se marcan los dos
+    r = await crear({ ...NUEVO, numero_documento: personal[2].numero_documento, correo: personal[2].correo, correo_confirmacion: personal[2].correo });
+    assert.equal(r.cuerpo.mensaje, 'Este empleado ya está registrado: ya existe una cuenta con ese DNI y correo.');
+    assert.deepEqual(Object.keys(r.cuerpo.errores).sort(), ['correo', 'numero_documento']);
+
+    // No se consultó RENIEC, no se creó la cuenta ni se envió correo
+    assert.equal(factiliza.consultarPersona.llamadas.length, 0);
+    assert.equal(personal.length, 3);
+    assert.equal(correo.enviarCorreo.llamadas.length, 0);
   });
 
   test('el DNI se verifica en RENIEC: los nombres deben coincidir', async () => {
@@ -284,7 +299,8 @@ describe('HU-010 · Crear empleados', () => {
     const anterior = bd.estado.tablas.get('perfiles');
     bd.tabla('perfiles', (q) => (q.accion === 'insert' ? err('duplicate key', '23505') : anterior(q)));
     const r = await crear(NUEVO);
-    assert.equal(r.status, 400);
+    assert.equal(r.status, 409); // el documento ya existía (lo detectó la base): es un repetido
+    assert.match(r.cuerpo.mensaje, /ya está registrado/);
     assert.equal(borradas.length, 1);
   });
 });

@@ -150,8 +150,9 @@ export default function AdminEmpleados() {
       });
       await cargar();
     } catch (e) {
-      setErrores(e.errores || {});
       if (!e.errores) setErrores({ general: e.message || 'No pudimos guardar los datos.' });
+      // Empleado repetido (409): además del campo marcado, el mensaje se ve junto al botón
+      else setErrores({ ...e.errores, general: e.estado === 409 ? e.message : undefined });
     } finally {
       setGuardando(false);
     }
