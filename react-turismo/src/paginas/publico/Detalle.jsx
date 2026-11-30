@@ -1,6 +1,6 @@
 
 import { useEffect, useState } from 'react';
-import { obtenerPaquete, obtenerTipoCambio } from '../../servicios/api';
+import { obtenerPaquete } from '../../servicios/api';
 import { moneda, fecha } from '../../utils/utils';
 import './Detalle.css';
 
@@ -11,7 +11,6 @@ const fechaHora = (v) =>
 export default function Detalle({ id }) {
   const [p, setP] = useState(null);
   const [estado, setEstado] = useState('cargando');
-  const [tipoCambio, setTipoCambio] = useState(null);
   const [intento, setIntento] = useState(0);
 
   // Obtener los datos del paquete.
@@ -39,28 +38,6 @@ export default function Detalle({ id }) {
     return () => ctrl.abort();
   }, [id, intento]);
 
-  // Obtener el tipo de cambio configurado en el backend.
-  useEffect(() => {
-    const ctrl = new AbortController();
-
-    setTipoCambio(null);
-
-    obtenerTipoCambio(ctrl.signal)
-      .then(data => {
-        const tc = Number(data?.usd);
-
-        if (Number.isFinite(tc) && tc >= 1 && tc <= 20) {
-          setTipoCambio(tc);
-        }
-      })
-      .catch(e => {
-        if (e.name !== 'AbortError') {
-          console.error('No se pudo obtener el tipo de cambio:', e);
-        }
-      });
-
-    return () => ctrl.abort();
-  }, []);
 
   if (estado === 'cargando') {
     return <div className="skeleton" style={{ height: 420 }} />;
@@ -98,21 +75,6 @@ export default function Detalle({ id }) {
   const dias = Object.keys(porDia).map(Number).sort((a, b) => a - b);
   const salidas = Array.isArray(p.salidas) ? p.salidas : [];
 
-  const precio = Number(p.costo);
-  const enDolares = p.moneda === 'USD';
-
-  // Equivalente referencial en la otra moneda (el precio real es el del paquete)
-  const precioDolares =
-    tipoCambio && Number.isFinite(precio) && precio >= 0
-      ? enDolares
-        ? `≈ ${moneda(precio * tipoCambio)}`
-        : new Intl.NumberFormat('en-US', {
-            style: 'currency',
-            currency: 'USD',
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2,
-          }).format(precio / tipoCambio)
-      : null;
 
   const elegir = (s) => {
     window.location.hash = `#/reservar/${id}/${s.id}`;
@@ -158,22 +120,6 @@ export default function Detalle({ id }) {
           <small>Precio por persona</small>
 
           <strong>{moneda(p.costo, p.moneda)}</strong>
-
-          {precioDolares ? (
-            <span className="detalle-precio-usd">
-              {precioDolares}
-            </span>
-          ) : (
-            <span className="detalle-tipo-cambio">
-              {enDolares ? 'Precio en dólares' : 'Precio en dólares no disponible'}
-            </span>
-          )}
-
-          {tipoCambio && (
-            <small className="detalle-tipo-cambio-info">
-              Tipo de cambio: S/ {tipoCambio.toFixed(2)} por dólar
-            </small>
-          )}
         </div>
       </section>
 

@@ -45,9 +45,9 @@ export default function Cobrar({ id }) {
   };
   useEffect(() => { if (!sesion) { window.location.hash = '#/login'; return; } cargar(); }, [id, sesion]);
 
-  // Tipo de cambio: si no está configurado, simplemente no se ofrece cobrar en dólares
+  // Tipo de cambio: solo si los cobros en dólares están activos (hoy no: se cobra en soles)
   useEffect(() => {
-    if (!sesion) return;
+    if (!sesion || !PAGO_USD) return;
     pedir('/reservas/tipo-cambio').then((d) => setTc(Number(d.usd) || null)).catch(() => setTc(null));
   }, [sesion]);
 

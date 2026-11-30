@@ -177,7 +177,8 @@ export default function MiReserva() {
   }, [sesion, cargarReserva]);
 
   useEffect(() => {
-    if (!sesion || !id) return;
+    // Sin cobros en dólares no hace falta el tipo de cambio
+    if (!sesion || !id || !PAGO_USD) { setCargandoCambio(false); return; }
 
     let activo = true;
 

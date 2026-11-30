@@ -91,14 +91,10 @@ export default function Terminos() {
       <section id="pago" className="tarjeta">
         <h2>4. Precios y medios de pago</h2>
         <ul>
-          <li>
-            Los precios se muestran por persona en soles (S/) o, en algunos paquetes, en dólares (US$). El total de la
-            reserva es el precio por la cantidad de viajeros.
-          </li>
+          <li>Los precios se muestran por persona en soles (S/). El total de la reserva es el precio por la cantidad de viajeros.</li>
           <li>
             Pagos en línea con <strong>tarjeta de crédito o débito</strong> (Visa, Mastercard, American Express y Diners),
-            procesados por Culqi. Los pagos en línea se cobran <strong>en soles</strong>: si el paquete tiene precio en
-            dólares, se cobra su equivalente al tipo de cambio fijado al reservar, que te mostramos antes de pagar.
+            procesados por Culqi y cobrados <strong>en soles</strong>.
           </li>
           <li>Puedes usar tu <strong>saldo a favor</strong> (generado por cancelaciones) para pagar total o parcialmente.</li>
           <li>
