@@ -3,7 +3,7 @@ import './admin.css';
 import { pedir } from '../../servicios/api.js';
 import { useSesion } from '../../servicios/auth.js';
 import {
-  fechaHoraLima, hoyLima, aInputLima, ahoraLima, MAX_CUPOS, MAX_DIAS,
+  fechaHoraLima, hoyLima, aInputLima, aDiaLima, ahoraLima, MAX_CUPOS, MAX_DIAS, horaDeSalida,
   normalizarHora, ordenarItinerario,
 } from './fechas.js';
 import './salidas.css';
@@ -16,7 +16,6 @@ import Icono from '../../componentes/Icono.jsx';
 // ordenado cronológicamente); el paquete se activa cuando tiene al menos una salida; cada salida define su
 // fecha y hora, su inscripción (apertura y cierre) y su finalización, puntual o recurrente; guía obligatorio.
 const VACIO = { nombre: '', destino: '', costo: '', moneda: 'PEN', foto_url: '', aclaraciones: '', itinerario: [] };
-const MONEDAS = [{ valor: 'PEN', texto: 'Soles (S/)' }, { valor: 'USD', texto: 'Dólares (US$)' }];
 
 // Datos antiguos: sin día (-> Día 1) y con horas escritas a mano (-> "HH:mm")
 const normalizarItinerario = (it) =>
@@ -48,6 +47,8 @@ export default function AdminPaquete({ id }) {
   const [confirmarOrden, setConfirmarOrden] = useState(false);
   // TUR-54: código y estado del paquete
   const [info, setInfo] = useState({ codigo: '', activo: false });
+  // La hora de inicio de las salidas es la de la primera actividad del itinerario GUARDADO (Día 1)
+  const [horaSalida, setHoraSalida] = useState(null);
   const [confirmarEstado, setConfirmarEstado] = useState(false);
   const [avisoEstado, setAvisoEstado] = useState(null);
   const [motivo, setMotivo] = useState('');
@@ -70,6 +71,7 @@ export default function AdminPaquete({ id }) {
           itinerario: normalizarItinerario(p.itinerario),
         });
         setInfo({ codigo: p.codigo || '', activo: p.activo !== false });
+        setHoraSalida(horaDeSalida(p.itinerario));
         setSalidas(p.salidas || []);
       }
       setGuias(Array.isArray(g) ? g : []);
@@ -236,19 +238,10 @@ export default function AdminPaquete({ id }) {
         <div className="ad-grid">
           <Texto etiqueta="Nombre" valor={form.nombre} onChange={cambiar('nombre')} error={errores.nombre} maxLength={120} required />
           <Texto etiqueta="Destino" valor={form.destino} onChange={cambiar('destino')} error={errores.destino} maxLength={80} required />
-          <Texto etiqueta={`Precio por persona (${form.moneda === 'USD' ? 'US$' : 'S/'})`} valor={form.costo}
+          <Texto etiqueta="Precio por persona (S/)" valor={form.costo}
                  onChange={cambiar('costo')} error={errores.costo}
                  type="number" min="0.01" step="0.01" inputMode="decimal" required />
-          <label className="ad-campo">Moneda del precio
-            <select value={form.moneda} onChange={cambiar('moneda')}>
-              {MONEDAS.map((m) => <option key={m.valor} value={m.valor}>{m.texto}</option>)}
-            </select>
-            <span className="muted ad-nota">
-              Las reservas ya hechas conservan su moneda y su precio.
-              {form.moneda === 'USD' && ' En dólares se usa el tipo de cambio del día de cada reserva.'}
-            </span>
-            {errores.moneda && <span className="vp-error">{errores.moneda}</span>}
-          </label>
+          {errores.moneda && <p className="vp-error">{errores.moneda}</p>}
         </div>
 
         <SubirFoto url={form.foto_url} error={errores.foto_url} obligatoria
@@ -263,8 +256,8 @@ export default function AdminPaquete({ id }) {
           <legend>Itinerario (obligatorio)</legend>
           <p className="muted ad-nota">
             Indica el día y la hora (formato 24 h) de cada actividad. Si no están en orden, al guardar te
-            avisaremos para reordenarlas por día y hora. La fecha y hora de inicio de cada salida se define en
-            "Salidas programadas".
+            avisaremos para reordenarlas por día y hora. La hora de la primera actividad del Día 1 es la hora de
+            inicio de todas las salidas del paquete.
           </p>
           {form.itinerario.length === 0 && <p className="muted">Sin actividades. Agrega la primera.</p>}
           {form.itinerario.length > 0 && (
@@ -303,7 +296,7 @@ export default function AdminPaquete({ id }) {
         </div>
       </form>
 
-      {!nuevo && <Salidas paqueteId={id} salidas={salidas} guias={guias} recargar={cargar} />}
+      {!nuevo && <Salidas paqueteId={id} salidas={salidas} guias={guias} horaSalida={horaSalida} recargar={cargar} />}
 
       <Confirmar
         abierto={confirmarEstado}
@@ -377,7 +370,7 @@ const DIAS_SEMANA = [['1', 'Lun'], ['2', 'Mar'], ['3', 'Mié'], ['4', 'Jue'], ['
 const NOMBRE_DIA = { 0: 'domingo', 1: 'lunes', 2: 'martes', 3: 'miércoles', 4: 'jueves', 5: 'viernes', 6: 'sábado' };
 const SEMANAS = [['1', 'Primer'], ['2', 'Segundo'], ['3', 'Tercer'], ['4', 'Cuarto'], ['ultima', 'Último']];
 
-const PUNTUAL_VACIA = { apertura: '', cierre: '', inicio: '', fin: '' };
+const PUNTUAL_VACIA = { apertura: '', cierre: '', dia: '', fin: '' };
 const RECURRENTE_VACIA = {
   frecuencia: 'semanal', dias: [], semana: '1', dia_semana: '0', hora: '', desde: '', hasta: '',
   apertura_dias: '30', apertura_horas: '0', cierre_dias: '1', cierre_horas: '0', duracion_dias: '1', duracion_horas: '0',
@@ -385,7 +378,7 @@ const RECURRENTE_VACIA = {
 
 const entero = (v) => Number.parseInt(v, 10) || 0;
 
-function Salidas({ paqueteId, salidas, guias, recargar }) {
+function Salidas({ paqueteId, salidas, guias, horaSalida, recargar }) {
   const [tipo, setTipo] = useState('Puntual');
   const [comun, setComun] = useState({ cupos_totales: '', guia_id: '' });
   const [puntual, setPuntual] = useState(PUNTUAL_VACIA);
@@ -415,7 +408,7 @@ function Salidas({ paqueteId, salidas, guias, recargar }) {
     patron: rec.frecuencia === 'semanal'
       ? { frecuencia: 'semanal', dias: rec.dias.map(Number) }
       : { frecuencia: 'mensual', semana: rec.semana === 'ultima' ? 'ultima' : Number(rec.semana), dia_semana: Number(rec.dia_semana) },
-    hora: rec.hora, desde: rec.desde, hasta: rec.hasta,
+    hora: horaSalida, desde: rec.desde, hasta: rec.hasta,
     apertura_antes: { dias: entero(rec.apertura_dias), horas: entero(rec.apertura_horas) },
     cierre_antes: { dias: entero(rec.cierre_dias), horas: entero(rec.cierre_horas) },
     duracion: { dias: entero(rec.duracion_dias), horas: entero(rec.duracion_horas) },
@@ -438,9 +431,27 @@ function Salidas({ paqueteId, salidas, guias, recargar }) {
 
   const programar = async (e) => {
     e.preventDefault();
+    if (tipo === 'Puntual') {
+      // Revisión en pantalla (el Backend vuelve a validar): apertura < cierre <= inicio < fin
+      const inicio = puntual.dia ? `${puntual.dia}T${horaSalida}` : '';
+      const fallo = !puntual.apertura || !puntual.cierre || !inicio || !puntual.fin
+        ? 'Completa la apertura y el cierre de la inscripción, el día de inicio y la finalización.'
+        : puntual.apertura >= puntual.cierre
+          ? 'La apertura de la inscripción debe ser anterior a su cierre.'
+          : puntual.cierre > inicio
+            ? 'La inscripción debe cerrar antes (o en el momento) del inicio del viaje.'
+            : puntual.fin <= inicio
+              ? 'La finalización del viaje debe ser posterior a su inicio.'
+              : '';
+      if (fallo) { setAviso({ ok: false, texto: fallo }); return; }
+    }
     const cuerpo = tipo === 'Recurrente'
       ? cuerpoRecurrente()
-      : { tipo: 'Puntual', ...puntual, cupos_totales: Number(comun.cupos_totales), guia_id: comun.guia_id || null };
+      : {
+          tipo: 'Puntual', apertura: puntual.apertura, cierre: puntual.cierre, fin: puntual.fin,
+          inicio: `${puntual.dia}T${horaSalida}`,
+          cupos_totales: Number(comun.cupos_totales), guia_id: comun.guia_id || null,
+        };
     const r = await accion(() => enviar(`/admin/paquetes/${paqueteId}/salidas`, 'POST', cuerpo));
     if (r) {
       setPuntual(PUNTUAL_VACIA);
@@ -463,7 +474,11 @@ function Salidas({ paqueteId, salidas, guias, recargar }) {
         entre la apertura y el cierre de la inscripción; al llegar el cierre, la salida deja de venderse sola.
       </p>
 
-      {guias.length === 0 ? (
+      {!horaSalida ? (
+        <p className="vp-alerta" role="status">
+          Guarda el itinerario del paquete: la hora de inicio de las salidas es la de su primera actividad (Día 1).
+        </p>
+      ) : guias.length === 0 ? (
         <p className="vp-alerta" role="status">
           No hay guías turísticos activos. Cada salida necesita un guía: créalo en "Empleados y roles".
         </p>
@@ -486,15 +501,17 @@ function Salidas({ paqueteId, salidas, guias, recargar }) {
                        onChange={(e) => setPuntual({ ...puntual, apertura: e.target.value })} />
               </label>
               <label className="ad-campo">Cierre de inscripción
-                <input type="datetime-local" required min={ahoraLima()} value={puntual.cierre}
+                <input type="datetime-local" required min={puntual.apertura || ahoraLima()} value={puntual.cierre}
                        onChange={(e) => setPuntual({ ...puntual, cierre: e.target.value })} />
+                <small className="muted">Debe ser posterior a la apertura.</small>
               </label>
-              <label className="ad-campo">Inicio del viaje (fecha y hora)
-                <input type="datetime-local" required min={ahoraLima()} value={puntual.inicio}
-                       onChange={(e) => setPuntual({ ...puntual, inicio: e.target.value })} />
+              <label className="ad-campo">Día de inicio del viaje
+                <input type="date" required min={hoyLima()} value={puntual.dia}
+                       onChange={(e) => setPuntual({ ...puntual, dia: e.target.value })} />
+                <small className="muted">Hora: {horaSalida} (primera actividad del Día 1)</small>
               </label>
               <label className="ad-campo">Finalización del viaje
-                <input type="datetime-local" required min={puntual.inicio || ahoraLima()} value={puntual.fin}
+                <input type="datetime-local" required min={puntual.dia ? `${puntual.dia}T${horaSalida}` : ahoraLima()} value={puntual.fin}
                        onChange={(e) => setPuntual({ ...puntual, fin: e.target.value })} />
               </label>
             </div>
@@ -532,7 +549,8 @@ function Salidas({ paqueteId, salidas, guias, recargar }) {
                   </label>
                 )}
                 <label className="ad-campo">A las (hora de inicio)
-                  <input type="time" required value={rec.hora} onChange={cambiarRec('hora')} />
+                  <input type="time" value={horaSalida} readOnly disabled />
+                  <small className="muted">La de la primera actividad del Día 1</small>
                 </label>
                 <label className="ad-campo">Desde
                   <input type="date" required min={hoyLima()} value={rec.desde} onChange={cambiarRec('desde')} />
@@ -602,7 +620,7 @@ function Salidas({ paqueteId, salidas, guias, recargar }) {
         : (
           <div className="ad-salidas">
             {salidas.map((s) => (
-              <Salida key={s.id} s={s} guias={guias} ocupado={ocupado} accion={accion} />
+              <Salida key={s.id} s={s} guias={guias} horaSalida={horaSalida} ocupado={ocupado} accion={accion} />
             ))}
           </div>
         )}
@@ -631,13 +649,14 @@ function estadoSalida(s) {
   const ahora = new Date();
   if (s.estado === 'Cancelada') return 'Cancelada';
   if (new Date(s.fecha_inicio_viaje) <= ahora) return 'Realizada';
-  if (s.estado !== 'Activa') return 'Inactiva';
+  // Al llegar el cierre de inscripción la salida queda desactivada sola, esté activa o no
   if (new Date(s.fecha_cierre_inscripcion) <= ahora) return 'Inscripción cerrada';
+  if (s.estado !== 'Activa') return 'Inactiva';
   if (s.fecha_apertura_inscripcion && new Date(s.fecha_apertura_inscripcion) > ahora) return 'Próximamente';
   return 'A la venta';
 }
 
-function Salida({ s, guias, ocupado, accion }) {
+function Salida({ s, guias, horaSalida, ocupado, accion }) {
   const [editando, setEditando] = useState(false);
   const [f, setF] = useState(null);
   const [confirmarEliminar, setConfirmarEliminar] = useState(false);
@@ -649,7 +668,7 @@ function Salida({ s, guias, ocupado, accion }) {
 
   const abrir = () => {
     setF({
-      inicio: aInputLima(s.fecha_inicio_viaje),
+      dia: aDiaLima(s.fecha_inicio_viaje),
       apertura: s.fecha_apertura_inscripcion ? aInputLima(s.fecha_apertura_inscripcion) : '',
       cierre: aInputLima(s.fecha_cierre_inscripcion),
       fin: s.fecha_fin ? aInputLima(s.fecha_fin) : '',
@@ -664,7 +683,7 @@ function Salida({ s, guias, ocupado, accion }) {
     accion(async () => {
       const cuerpo = { guia_id: f.guia_id || null, apertura: f.apertura, cierre: f.cierre, fin: f.fin };
       if (!cerrada) cuerpo.cupos_totales = Number(f.cupos_totales);
-      if (s.reservas_activas === 0) cuerpo.inicio = f.inicio;
+      if (s.reservas_activas === 0 && horaSalida) cuerpo.inicio = `${f.dia}T${horaSalida}`;
       const r = await enviar(`/admin/salidas/${s.id}`, 'PUT', cuerpo);
       setEditando(false);
       return r;
@@ -708,11 +727,12 @@ function Salida({ s, guias, ocupado, accion }) {
           <label className="ad-campo">Cierre de inscripción
             <input type="datetime-local" required value={f.cierre} onChange={(e) => setF({ ...f, cierre: e.target.value })} />
           </label>
-          <label className="ad-campo">Inicio del viaje
-            <input type="datetime-local" required min={ahoraLima()} value={f.inicio}
-                   disabled={s.reservas_activas > 0}
+          <label className="ad-campo">Día de inicio del viaje
+            <input type="date" required min={hoyLima()} value={f.dia}
+                   disabled={s.reservas_activas > 0 || !horaSalida}
                    title={s.reservas_activas > 0 ? 'Tiene reservas: el inicio no se puede cambiar' : undefined}
-                   onChange={(e) => setF({ ...f, inicio: e.target.value })} />
+                   onChange={(e) => setF({ ...f, dia: e.target.value })} />
+            {horaSalida && <small className="muted">Hora: {horaSalida} (primera actividad del Día 1)</small>}
           </label>
           <label className="ad-campo">Finalización del viaje
             <input type="datetime-local" required value={f.fin} onChange={(e) => setF({ ...f, fin: e.target.value })} />
@@ -741,11 +761,12 @@ function Salida({ s, guias, ocupado, accion }) {
       ) : editable && (
         <div className="ad-acciones">
           <button className="btn sec sm" type="button" onClick={abrir} disabled={ocupado}>Editar</button>
-          <button className="btn sec sm" type="button" onClick={alternar}
-                  disabled={ocupado || (s.estado !== 'Activa' && cerrada)}
-                  title={s.estado !== 'Activa' && cerrada ? 'Ya pasó el cierre de inscripción: no se puede reactivar' : undefined}>
-            {s.estado === 'Activa' ? 'Desactivar' : 'Activar'}
-          </button>
+          {/* Al llegar el cierre de inscripción la salida se desactiva sola: ya no hay botones para activarla */}
+          {!cerrada && (
+            <button className="btn sec sm" type="button" onClick={alternar} disabled={ocupado}>
+              {s.estado === 'Activa' ? 'Desactivar' : 'Activar'}
+            </button>
+          )}
           {s.reservas === 0 && (
             <button className="btn sec sm ad-peligro" type="button" onClick={() => setConfirmarEliminar(true)} disabled={ocupado}>Eliminar</button>
           )}

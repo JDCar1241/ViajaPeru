@@ -82,9 +82,10 @@ function validarPaquete(b = {}) {
     errores.costo = 'El precio debe ser mayor a 0, con hasta 2 decimales.';
   }
 
-  // Moneda del precio por persona (17-moneda.sql). Las reservas ya hechas conservan la suya.
+  // Solo se crean y editan paquetes con precio en soles (observación del cliente, 30/11).
+  // La base admite USD (17-moneda.sql) por si algún día se reactiva.
   const moneda = b.moneda === undefined ? 'PEN' : String(b.moneda).toUpperCase();
-  if (!['PEN', 'USD'].includes(moneda)) errores.moneda = 'Elige soles o dólares.';
+  if (moneda !== 'PEN') errores.moneda = 'Los paquetes solo pueden tener precio en soles.';
 
   // La foto es obligatoria: el catálogo muestra una por paquete.
   const foto = txt(b.foto_url);
@@ -138,6 +139,27 @@ function validarPaquete(b = {}) {
 }
 
 // "YYYY-MM-DDTHH:mm" en hora de Lima (UTC-5, sin horario de verano) -> Date
+// Hora de la primera actividad del itinerario (Día 1), o null si no hay itinerario válido.
+// La hora de inicio de cada salida debe coincidir con ella.
+const horaInicio = (itinerario) => {
+  const primera = Array.isArray(itinerario) && itinerario.length ? ordenarItinerario(itinerario)[0] : null;
+  return primera && RE_HORA.test(primera.hora) ? primera.hora : null;
+};
+
+// Date -> "HH:mm" y "YYYY-MM-DD" en hora de Lima
+const horaLima = (d) =>
+  new Date(d).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Lima' });
+const diaLima = (d) => new Date(d).toLocaleDateString('en-CA', { timeZone: 'America/Lima' });
+
+async function horaDelPaquete(paqueteId) {
+  const { data, error } = await supabase.from('paquetes').select('itinerario').eq('id', paqueteId).maybeSingle();
+  if (error) throw error;
+  return data ? horaInicio(data.itinerario) : null;
+}
+
+const MSG_SIN_ITINERARIO = 'El paquete no tiene itinerario guardado: la hora de salida es la de su primera actividad. Guarda el itinerario primero.';
+const msgHora = (hora) => `La hora de inicio debe ser ${hora}, la de la primera actividad del itinerario (Día 1).`;
+
 function fechaLima(v) {
   if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)) return null;
   const d = new Date(`${v}:00-05:00`);
@@ -266,6 +288,46 @@ router.put('/paquetes/:id', async (req, res, next) => {
     if (e1) throw e1;
     if (!anterior) return fallo(res, 404, 'Paquete no encontrado.');
 
+    // La hora de cada salida debe ser la de la primera actividad (Día 1). Si cambia, las salidas futuras
+    // sin reservas pasan a la nueva hora; si alguna con reservas sale a otra hora, no se permite el cambio.
+    const horaNueva = horaInicio(valores.itinerario);
+    const { data: futuras, error: e2 } = await supabase
+      .from('salidas')
+      .select('id, fecha_inicio_viaje, fecha_apertura_inscripcion, fecha_cierre_inscripcion, fecha_fin, reservas(estado)')
+      .eq('paquete_id', id)
+      .neq('estado', 'Cancelada')
+      .gt('fecha_inicio_viaje', new Date().toISOString());
+    if (e2) throw e2;
+
+    const distintas = (futuras || []).filter((x) => horaLima(x.fecha_inicio_viaje) !== horaNueva);
+    const conReservas = distintas.filter((x) =>
+      (x.reservas || []).some((r) => ['Borrador', 'Pendiente', 'Pagada'].includes(r.estado)));
+    if (conReservas.length) {
+      const horas = [...new Set(conReservas.map((x) => horaLima(x.fecha_inicio_viaje)))].join(', ');
+      return fallo(res, 409,
+        `La primera actividad del Día 1 marca la hora de salida, y ${conReservas.length} salida(s) futura(s) con reservas ` +
+        `salen a las ${horas}. Usa esa hora en la primera actividad.`);
+    }
+
+    // Mover cada salida conserva sus distancias: inscripción y finalización se corren lo mismo que el inicio
+    const mover = distintas.map((x) => {
+      const nuevo = fechaLima(`${diaLima(x.fecha_inicio_viaje)}T${horaNueva}`);
+      const delta = nuevo ? nuevo.getTime() - new Date(x.fecha_inicio_viaje).getTime() : 0;
+      const correr = (v) => (v ? new Date(new Date(v).getTime() + delta).toISOString() : null);
+      return {
+        id: x.id, nuevo,
+        cambios: {
+          fecha_inicio_viaje: nuevo ? nuevo.toISOString() : null,
+          fecha_apertura_inscripcion: correr(x.fecha_apertura_inscripcion),
+          fecha_cierre_inscripcion: correr(x.fecha_cierre_inscripcion),
+          fecha_fin: correr(x.fecha_fin),
+        },
+      };
+    });
+    if (mover.some((m) => !m.nuevo || m.nuevo <= new Date())) {
+      return fallo(res, 409, 'Con la nueva hora, alguna salida quedaría en el pasado. Revisa la hora de la primera actividad.');
+    }
+
     // El nuevo precio solo afecta a las reservas que se hagan desde ahora (cada reserva guarda su total)
     const { data, error } = await supabase.from('paquetes').update(valores).eq('id', id).select('id').maybeSingle();
     if (error) throw error;
@@ -273,7 +335,17 @@ router.put('/paquetes/:id', async (req, res, next) => {
 
     if (anterior.foto_url && anterior.foto_url !== valores.foto_url) await borrarFoto(anterior.foto_url);
 
-    res.json({ id, mensaje: 'Paquete actualizado.' });
+    for (const m of mover) {
+      const { error: e3 } = await supabase.from('salidas').update(m.cambios).eq('id', m.id);
+      if (e3) console.error('No se pudo mover la salida', m.id, e3.message);
+    }
+
+    res.json({
+      id,
+      mensaje: mover.length
+        ? `Paquete actualizado. ${mover.length} salida(s) futura(s) pasaron a las ${horaNueva}.`
+        : 'Paquete actualizado.',
+    });
   } catch (e) { next(e); }
 });
 
@@ -434,9 +506,11 @@ router.post('/paquetes/:id/salidas', async (req, res, next) => {
     if (!paqueteId) return fallo(res, 400, 'El paquete no es válido.');
     const b = req.body || {};
 
-    const { data: paquete, error: eP } = await supabase.from('paquetes').select('id').eq('id', paqueteId).maybeSingle();
+    const { data: paquete, error: eP } = await supabase.from('paquetes').select('id, itinerario').eq('id', paqueteId).maybeSingle();
     if (eP) throw eP;
     if (!paquete) return fallo(res, 404, 'Paquete no encontrado.');
+    const horaItinerario = horaInicio(paquete.itinerario);
+    if (!horaItinerario) return fallo(res, 409, MSG_SIN_ITINERARIO);
 
     const cupos = b.cupos_totales;
     if (!cuposValidos(cupos)) return fallo(res, 400, MSG_CUPOS);
@@ -452,6 +526,7 @@ router.post('/paquetes/:id/salidas', async (req, res, next) => {
       const patron = validarPatron(b.patron);
       if (!patron) return fallo(res, 400, 'Define el patrón: los días de la semana, o la semana y el día del mes.');
       if (!RE_HORA.test(String(b.hora || ''))) return fallo(res, 400, 'Indica la hora de salida (formato 24 h).');
+      if (b.hora !== horaItinerario) return fallo(res, 400, msgHora(horaItinerario));
       if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.desde || '')) || !/^\d{4}-\d{2}-\d{2}$/.test(String(b.hasta || ''))) {
         return fallo(res, 400, 'Indica el rango de fechas del patrón.');
       }
@@ -487,6 +562,7 @@ router.post('/paquetes/:id/salidas', async (req, res, next) => {
       if (!inicio || !apertura || !cierre || !fin) {
         return fallo(res, 400, 'Indica la apertura y el cierre de la inscripción, y el inicio y la finalización del viaje.');
       }
+      if (horaLima(inicio) !== horaItinerario) return fallo(res, 400, msgHora(horaItinerario));
       if (!(apertura < cierre)) return fallo(res, 400, 'La apertura de la inscripción debe ser anterior a su cierre.');
       if (cierre > inicio) return fallo(res, 400, 'La inscripción debe cerrar antes (o en el momento) del inicio del viaje.');
       if (!(fin > inicio)) return fallo(res, 400, 'La finalización del viaje debe ser posterior a su inicio.');
@@ -563,9 +639,15 @@ router.put('/salidas/:id', async (req, res, next) => {
       }
     }
 
-    const { data: actual, error: e0 } = await supabase.from('salidas').select('id, cupos_totales').eq('id', id).maybeSingle();
+    const { data: actual, error: e0 } = await supabase.from('salidas').select('id, paquete_id, cupos_totales').eq('id', id).maybeSingle();
     if (e0) throw e0;
     if (!actual) return fallo(res, 404, 'La salida no existe.');
+
+    if (fechas.p_fecha) {
+      const hora = await horaDelPaquete(actual.paquete_id);
+      if (!hora) return fallo(res, 409, MSG_SIN_ITINERARIO);
+      if (horaLima(fechas.p_fecha) !== hora) return fallo(res, 400, msgHora(hora));
+    }
 
     // Una salida antigua con más cupos que el límite puede conservarlos; no se puede subir de 40.
     if (b.cupos_totales !== undefined && b.cupos_totales !== actual.cupos_totales && !cuposValidos(b.cupos_totales)) {
