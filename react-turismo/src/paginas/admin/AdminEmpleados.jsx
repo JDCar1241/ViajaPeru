@@ -7,10 +7,17 @@ import Campo from '../../componentes/Campo.jsx';
 import Telefono from '../../componentes/Telefono.jsx';
 import Confirmar from '../../componentes/Confirmar.jsx';
 import { nombreRol } from '../../utils/roles.js';
+import { NACIONALIDADES, nombreNacionalidad } from '../../utils/nacionalidades.js';
+import { TIPOS, validarDocumento, limpiarDocumento } from '../../utils/documentos.js';
 
 // TUR-57 · Gestionar roles y permisos de los empleados (solo el Gerente).
-// El gerente principal (la cuenta de gerente más antigua) también ve y gestiona a otros gerentes.
-const VACIO = { nombres: '', apellido_paterno: '', apellido_materno: '', dni: '', correo: '', telefono: '', rol: 'Recepcionista' };
+// Todos los gerentes ven a los demás gerentes; solo el principal (la cuenta de gerente más antigua) los edita.
+// Empleados de cualquier país: DNI, carné de extranjería o pasaporte, con su nacionalidad.
+const VACIO = {
+  nombres: '', apellido_paterno: '', apellido_materno: '', tipo_documento: 'DNI', numero_documento: '',
+  nacionalidad: '', correo: '', telefono: '', rol: 'Recepcionista',
+};
+const NOMBRE_DOC = { DNI: 'DNI', CE: 'Carné de extranjería', PASAPORTE: 'Pasaporte' };
 const FILTROS = [['todos', 'Todos'], ['activos', 'Activos'], ['inactivos', 'Inactivos']];
 
 export default function AdminEmpleados() {
@@ -56,13 +63,15 @@ export default function AdminEmpleados() {
   const texto = q.trim().toLowerCase();
   const visibles = empleados.filter((e) =>
     (filtro === 'todos' || (filtro === 'activos' ? e.activo : !e.activo)) &&
-    (!texto || `${e.nombres} ${e.apellido_paterno} ${e.apellido_materno} ${e.dni} ${e.correo}`.toLowerCase().includes(texto)));
+    (!texto || `${e.nombres} ${e.apellido_paterno} ${e.apellido_materno} ${e.numero_documento} ${e.correo}`.toLowerCase().includes(texto)));
 
   const abrirNuevo = () => { setForm({ ...VACIO }); setErrores({}); setAviso(null); };
   const abrirEdicion = (e) => {
     setForm({
       id: e.id, nombres: e.nombres, apellido_paterno: e.apellido_paterno, apellido_materno: e.apellido_materno,
-      dni: e.dni, correo: e.correo, telefono: e.telefono, rol: e.rol,
+      tipo_documento: e.tipo_documento, numero_documento: e.numero_documento,
+      nacionalidad: e.tipo_documento === 'DNI' ? '' : e.nacionalidad,
+      correo: e.correo, telefono: e.telefono, rol: e.rol,
     });
     setErrores({});
     setAviso(null);
@@ -73,7 +82,11 @@ export default function AdminEmpleados() {
     const n = {};
     if (f.nombres.trim().length < 2) n.nombres = 'Escribe los nombres.';
     if (f.apellido_paterno.trim().length < 2) n.apellido_paterno = 'Escribe el apellido paterno.';
-    if (!/^\d{8}$/.test(f.dni.trim())) n.dni = 'El DNI tiene 8 dígitos.';
+    // Con DNI (peruanos) el apellido materno es obligatorio
+    if (f.tipo_documento === 'DNI' && f.apellido_materno.trim().length < 2) n.apellido_materno = 'Con DNI el apellido materno es obligatorio.';
+    const doc = validarDocumento(f.tipo_documento, f.numero_documento);
+    if (doc) n.numero_documento = doc;
+    if (f.tipo_documento !== 'DNI' && !f.nacionalidad) n.nacionalidad = 'Elige la nacionalidad.';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(f.correo.trim())) n.correo = 'Escribe un correo válido.';
     if (!f.telefono) n.telefono = 'Escribe el teléfono.';
     if (!f.rol) n.rol = 'Elige el rol.';
@@ -134,7 +147,8 @@ export default function AdminEmpleados() {
         <div>
           <h1>Empleados</h1>
           <p className="muted">
-            Gestiona las cuentas del personal{datos?.es_principal ? ', incluidos los gerentes' : ''}: sus datos, su rol y su acceso al sistema.
+            Gestiona las cuentas del personal: sus datos, su rol y su acceso al sistema.
+            {datos?.es_principal ? ' Como gerente principal, también editas a los demás gerentes.' : ' Los gerentes solo los edita el gerente principal.'}
           </p>
         </div>
         {!form && <button type="button" className="btn" onClick={abrirNuevo}>Nuevo empleado</button>}
@@ -154,9 +168,21 @@ export default function AdminEmpleados() {
           <div className="em-grid">
             <Campo etiqueta="Nombres" value={form.nombres} onChange={cambiar('nombres')} error={errores.nombres} maxLength={80} />
             <Campo etiqueta="Apellido paterno" value={form.apellido_paterno} onChange={cambiar('apellido_paterno')} error={errores.apellido_paterno} maxLength={60} />
-            <Campo etiqueta="Apellido materno" value={form.apellido_materno} onChange={cambiar('apellido_materno')} error={errores.apellido_materno} maxLength={60} />
-            <Campo etiqueta="DNI" inputMode="numeric" maxLength={8} value={form.dni}
-              onChange={(ev) => setForm((f) => ({ ...f, dni: ev.target.value.replace(/\D/g, '').slice(0, 8) }))} error={errores.dni} />
+            <Campo etiqueta={form.tipo_documento === 'DNI' ? 'Apellido materno' : 'Apellido materno (si tiene)'}
+              value={form.apellido_materno} onChange={cambiar('apellido_materno')} error={errores.apellido_materno} maxLength={60} />
+            <Campo etiqueta="Tipo de documento" opciones={TIPOS} value={form.tipo_documento}
+              onChange={(ev) => setForm((f) => ({ ...f, tipo_documento: ev.target.value, numero_documento: '', nacionalidad: '' }))}
+              error={errores.tipo_documento} />
+            <Campo etiqueta={`Número de ${NOMBRE_DOC[form.tipo_documento] === 'DNI' ? 'DNI' : NOMBRE_DOC[form.tipo_documento].toLowerCase()}`}
+              inputMode={form.tipo_documento === 'DNI' ? 'numeric' : 'text'} maxLength={form.tipo_documento === 'DNI' ? 8 : 12}
+              value={form.numero_documento}
+              onChange={(ev) => setForm((f) => ({ ...f, numero_documento: limpiarDocumento(f.tipo_documento, ev.target.value) }))}
+              error={errores.numero_documento} />
+            {form.tipo_documento !== 'DNI' && (
+              <Campo etiqueta="Nacionalidad" value={form.nacionalidad}
+                opciones={[{ valor: '', texto: 'Elige un país' }, ...NACIONALIDADES.map((x) => ({ valor: x.codigo, texto: x.nombre }))]}
+                onChange={cambiar('nacionalidad')} error={errores.nacionalidad} />
+            )}
             <Campo etiqueta="Correo electrónico" type="email" value={form.correo} onChange={cambiar('correo')} error={errores.correo} maxLength={150} />
             <Telefono value={form.telefono} onChange={(t) => setForm((f) => ({ ...f, telefono: t }))} error={errores.telefono} />
             <Campo etiqueta="Rol" opciones={opcionesRol} value={form.rol} onChange={cambiar('rol')} error={errores.rol}
@@ -205,7 +231,7 @@ export default function AdminEmpleados() {
         <div className="em-tabla-envoltura">
           <table className="em-tabla">
             <thead>
-              <tr><th>Empleado</th><th>DNI</th><th>Contacto</th><th>Rol</th><th>Estado</th><th aria-label="Acciones" /></tr>
+              <tr><th>Empleado</th><th>Documento</th><th>Contacto</th><th>Rol</th><th>Estado</th><th aria-label="Acciones" /></tr>
             </thead>
             <tbody>
               {visibles.map((e) => {
@@ -217,13 +243,19 @@ export default function AdminEmpleados() {
                       {soyYo && <span className="em-etiqueta">Tú</span>}
                       {e.principal && <span className="em-etiqueta">Gerente principal</span>}
                     </td>
-                    <td>{e.dni || '—'}</td>
+                    <td>
+                      {NOMBRE_DOC[e.tipo_documento] || e.tipo_documento} {e.numero_documento || '—'}
+                      {e.tipo_documento !== 'DNI' && e.nacionalidad && <><br /><span className="muted">{nombreNacionalidad(e.nacionalidad)}</span></>}
+                    </td>
                     <td><span>{e.correo}</span><br /><span className="muted">{e.telefono}</span></td>
                     <td>{nombreRol(e.rol)}</td>
                     <td><span className={'em-estado ' + (e.activo ? 'em-estado--activo' : 'em-estado--inactivo')}>{e.activo ? 'Activo' : 'Inactivo'}</span></td>
                     <td className="em-acciones">
-                      <button type="button" className="btn sec sm" onClick={() => abrirEdicion(e)}>Editar</button>
-                      {!soyYo && !e.principal && (
+                      {/* Los gerentes se ven entre sí, pero solo el gerente principal los edita */}
+                      {e.puede_gestionar && (
+                        <button type="button" className="btn sec sm" onClick={() => abrirEdicion(e)}>Editar</button>
+                      )}
+                      {e.puede_gestionar && !soyYo && !e.principal && (
                         <button type="button" className={'btn sm ' + (e.activo ? 'sec ad-peligro' : '')} onClick={() => setConfirmar(e)}>
                           {e.activo ? 'Desactivar' : 'Activar'}
                         </button>

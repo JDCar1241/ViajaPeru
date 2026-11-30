@@ -4,14 +4,16 @@ import { supabase } from '../config/supabase.js';
 import { requiereSesion, fallo, olvidarSesiones } from '../middlewares/auth.middleware.js';
 import { enviarCorreo } from '../servicios/correo.js';
 import { EMPRESA } from '../config/empresa.js';
-import { esCorreo, telefonoInternacionalValido, txt } from '../utils/comunes.js';
+import { esCorreo, telefonoInternacionalValido, txt, DOCUMENTOS } from '../utils/comunes.js';
 
 // TUR-57 · Gestionar roles y permisos (requiere supabase/20-empleados.sql)
 //
 // Solo el Gerente (rol "Administrador" en la base). Reglas:
-//   * Cualquier gerente ve, crea, edita, activa y desactiva Recepcionistas y Guías.
-//   * El gerente PRINCIPAL (la cuenta Administrador más antigua) además ve y gestiona a otros gerentes
-//     y puede asignar el rol Gerente.
+//   * Cualquier gerente ve, crea, edita, activa y desactiva Recepcionistas y Guías, y VE a los demás gerentes.
+//   * Solo el gerente PRINCIPAL (la cuenta Administrador más antigua) edita, activa o desactiva a otros
+//     gerentes y puede asignar el rol Gerente.
+//   * Empleados de cualquier país: DNI (peruanos), carné de extranjería o pasaporte, con su nacionalidad.
+//     Con DNI el apellido materno es obligatorio.
 //   * Nadie puede desactivarse ni cambiarse el rol a sí mismo (para no quedarse sin acceso).
 //   * No se borran cuentas: desactivar revoca el acceso de inmediato y conserva el historial.
 //
@@ -27,7 +29,8 @@ router.use(requiereSesion([GERENTE]));
 router.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
 const ROLES_EMPLEADO = ['Recepcionista', 'Guia'];
-const CAMPOS = 'id, nombres, apellido_paterno, apellido_materno, tipo_documento, numero_documento, correo, telefono, rol, activo, creado_en';
+const CAMPOS = 'id, nombres, apellido_paterno, apellido_materno, tipo_documento, numero_documento, nacionalidad, correo, telefono, rol, activo, creado_en';
+const TIPOS_DOC = ['DNI', 'CE', 'PASAPORTE'];
 
 // Cuenta Administrador más antigua = gerente principal
 async function idGerentePrincipal() {
@@ -45,17 +48,21 @@ async function contexto(req) {
   return {
     esPrincipal,
     principal,
-    rolesVisibles: esPrincipal ? [...ROLES_EMPLEADO, GERENTE] : ROLES_EMPLEADO,
+    rolesVisibles: [...ROLES_EMPLEADO, GERENTE],                               // todos ven a los gerentes
+    rolesGestionables: esPrincipal ? [...ROLES_EMPLEADO, GERENTE] : ROLES_EMPLEADO, // solo el principal los edita
     rolesAsignables: esPrincipal ? [...ROLES_EMPLEADO, GERENTE] : ROLES_EMPLEADO,
   };
 }
 
-const aEmpleado = (p, principal) => ({
+const aEmpleado = (p, principal, gestionables = ROLES_EMPLEADO) => ({
   id: p.id,
   nombres: p.nombres || '',
   apellido_paterno: p.apellido_paterno || '',
   apellido_materno: p.apellido_materno || '',
-  dni: p.numero_documento || '',
+  tipo_documento: p.tipo_documento || 'DNI',
+  numero_documento: p.numero_documento || '',
+  nacionalidad: p.nacionalidad || (p.tipo_documento === 'DNI' ? 'PER' : ''),
+  puede_gestionar: gestionables.includes(p.rol),
   correo: p.correo || '',
   telefono: p.telefono || '',
   rol: p.rol,
@@ -86,7 +93,9 @@ function validar(b, rolesAsignables) {
   const nombres = txt(b.nombres);
   const paterno = txt(b.apellido_paterno);
   const materno = txt(b.apellido_materno);
-  const dni = txt(b.dni);
+  const tipo = String(b.tipo_documento || 'DNI').toUpperCase();
+  const numero = txt(b.numero_documento ?? b.dni).replace(/\s+/g, '').toUpperCase();
+  const nacionalidad = tipo === 'DNI' ? 'PER' : txt(b.nacionalidad).toUpperCase();
   const correo = txt(b.correo).toLowerCase();
   const telefono = txt(b.telefono);
   const rol = txt(b.rol);
@@ -94,27 +103,36 @@ function validar(b, rolesAsignables) {
   if (nombres.length < 2 || nombres.length > 80) errores.nombres = 'Escribe los nombres.';
   if (paterno.length < 2 || paterno.length > 60) errores.apellido_paterno = 'Escribe el apellido paterno.';
   if (materno.length > 60) errores.apellido_materno = 'El apellido materno es demasiado largo.';
-  if (!/^\d{8}$/.test(dni)) errores.dni = 'El DNI tiene 8 dígitos.';
+  // Con DNI (peruanos) el apellido materno es obligatorio
+  if (tipo === 'DNI' && materno.length < 2) errores.apellido_materno = 'Con DNI el apellido materno es obligatorio.';
+  if (!TIPOS_DOC.includes(tipo)) errores.tipo_documento = 'Elige DNI, carné de extranjería o pasaporte.';
+  else if (!DOCUMENTOS[tipo].re.test(numero)) errores.numero_documento = `El ${DOCUMENTOS[tipo].nombre} ${DOCUMENTOS[tipo].msg}.`;
+  if (!/^[A-Z]{1,3}$/.test(nacionalidad)) errores.nacionalidad = 'Elige la nacionalidad.';
   if (!esCorreo(correo) || correo.length > 150) errores.correo = 'Escribe un correo válido.';
   if (!telefonoInternacionalValido(telefono)) errores.telefono = 'Escribe un teléfono válido con código de país.';
   if (!rolesAsignables.includes(rol)) errores.rol = 'Elige un rol permitido.';
 
   if (Object.keys(errores).length) return { errores };
-  return { datos: { nombres, apellido_paterno: paterno, apellido_materno: materno || null, dni, correo, telefono, rol } };
+  return {
+    datos: {
+      nombres, apellido_paterno: paterno, apellido_materno: materno || null,
+      tipo_documento: tipo, numero_documento: numero, nacionalidad, correo, telefono, rol,
+    },
+  };
 }
 
 const conErrores = (res, errores) =>
   res.status(400).json({ error: 'Revisa los datos marcados.', mensaje: 'Revisa los datos marcados.', errores });
 
-// ¿Ya hay otra cuenta con ese DNI o correo?
-async function duplicado({ dni, correo }, excluirId = null) {
-  let q1 = supabase.from('perfiles').select('id').eq('tipo_documento', 'DNI').eq('numero_documento', dni).neq('rol', 'Cliente');
+// ¿Ya hay otra cuenta de personal con ese documento, o una cuenta con ese correo?
+async function duplicado({ tipo_documento, numero_documento, correo }, excluirId = null) {
+  let q1 = supabase.from('perfiles').select('id').eq('tipo_documento', tipo_documento).eq('numero_documento', numero_documento).neq('rol', 'Cliente');
   let q2 = supabase.from('perfiles').select('id').eq('correo', correo);
   if (excluirId) { q1 = q1.neq('id', excluirId); q2 = q2.neq('id', excluirId); }
   const [a, b] = await Promise.all([q1.limit(1), q2.limit(1)]);
   if (a.error) throw a.error;
   if (b.error) throw b.error;
-  if (a.data?.length) return { dni: 'Ya existe una cuenta de personal con este DNI.' };
+  if (a.data?.length) return { numero_documento: 'Ya existe una cuenta de personal con este documento.' };
   if (b.data?.length) return { correo: 'Ya existe una cuenta con este correo.' };
   return null;
 }
@@ -135,6 +153,10 @@ async function empleadoGestionable(req, res, ctx) {
   const { data, error } = await supabase.from('perfiles').select(CAMPOS).eq('id', id).maybeSingle();
   if (error) throw error;
   if (!data || !ctx.rolesVisibles.includes(data.rol)) { fallo(res, 404, 'El empleado no existe o no puedes gestionarlo.'); return null; }
+  if (!ctx.rolesGestionables.includes(data.rol)) {
+    fallo(res, 403, 'Solo el gerente principal puede editar, activar o desactivar a otros gerentes.');
+    return null;
+  }
   return data;
 }
 
@@ -150,7 +172,7 @@ router.get('/', async (req, res, next) => {
       es_principal: ctx.esPrincipal,
       roles_asignables: ctx.rolesAsignables,
       yo: req.usuario.id,
-      empleados: (data || []).map((p) => aEmpleado(p, ctx.principal)),
+      empleados: (data || []).map((p) => aEmpleado(p, ctx.principal, ctx.rolesGestionables)),
     });
   } catch (e) { next(e); }
 });
@@ -183,12 +205,12 @@ router.post('/', async (req, res, next) => {
     const nombre = [d.nombres, d.apellido_paterno, d.apellido_materno].filter(Boolean).join(' ');
     const { error: ePerfil } = await supabase.from('perfiles').insert({
       id, nombre, nombres: d.nombres, apellido_paterno: d.apellido_paterno, apellido_materno: d.apellido_materno,
-      tipo_documento: 'DNI', numero_documento: d.dni, correo: d.correo, telefono: d.telefono,
-      rol: d.rol, activo: true, debe_cambiar_clave: true,
+      tipo_documento: d.tipo_documento, numero_documento: d.numero_documento, nacionalidad: d.nacionalidad,
+      correo: d.correo, telefono: d.telefono, rol: d.rol, activo: true, debe_cambiar_clave: true,
     });
     if (ePerfil) {
       await supabase.auth.admin.deleteUser(id).catch(() => {});
-      if (ePerfil.code === '23505') return conErrores(res, { dni: 'Ya existe una cuenta de personal con este DNI.' });
+      if (ePerfil.code === '23505') return conErrores(res, { numero_documento: 'Ya existe una cuenta de personal con este documento.' });
       throw ePerfil;
     }
 
@@ -222,7 +244,7 @@ router.post('/', async (req, res, next) => {
     }
 
     const { data: perfil } = await supabase.from('perfiles').select(CAMPOS).eq('id', id).maybeSingle();
-    res.status(201).json({ empleado: aEmpleado(perfil, ctx.principal), correo_enviado: correoEnviado });
+    res.status(201).json({ empleado: aEmpleado(perfil, ctx.principal, ctx.rolesGestionables), correo_enviado: correoEnviado });
   } catch (e) { next(e); }
 });
 
@@ -262,16 +284,16 @@ router.put('/:id', async (req, res, next) => {
     const nombre = [d.nombres, d.apellido_paterno, d.apellido_materno].filter(Boolean).join(' ');
     const { data, error } = await supabase.from('perfiles').update({
       nombre, nombres: d.nombres, apellido_paterno: d.apellido_paterno, apellido_materno: d.apellido_materno,
-      tipo_documento: 'DNI', numero_documento: d.dni, correo: d.correo, telefono: d.telefono, rol: d.rol,
-      actualizado_en: new Date().toISOString(),
+      tipo_documento: d.tipo_documento, numero_documento: d.numero_documento, nacionalidad: d.nacionalidad,
+      correo: d.correo, telefono: d.telefono, rol: d.rol, actualizado_en: new Date().toISOString(),
     }).eq('id', actual.id).select(CAMPOS).maybeSingle();
     if (error) {
-      if (error.code === '23505') return conErrores(res, { dni: 'Ya existe una cuenta de personal con este DNI.' });
+      if (error.code === '23505') return conErrores(res, { numero_documento: 'Ya existe una cuenta de personal con este documento.' });
       throw error;
     }
 
     olvidarSesiones(); // un cambio de rol se aplica en su siguiente acción
-    res.json({ empleado: aEmpleado(data, ctx.principal) });
+    res.json({ empleado: aEmpleado(data, ctx.principal, ctx.rolesGestionables) });
   } catch (e) { next(e); }
 });
 
@@ -300,7 +322,7 @@ async function cambiarEstado(req, res, next, activo) {
     if (error) throw error;
 
     olvidarSesiones(); // la desactivación revoca el acceso de inmediato
-    res.json({ empleado: aEmpleado(data, ctx.principal) });
+    res.json({ empleado: aEmpleado(data, ctx.principal, ctx.rolesGestionables) });
   } catch (e) { next(e); }
 }
 
