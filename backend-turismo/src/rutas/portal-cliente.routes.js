@@ -34,6 +34,7 @@ const telefonoValido = (telefono) =>
   esTelefonoPeru(telefono) || telefonoInternacionalValido(telefono);
 
 const MONEDAS = ['PEN', 'USD'];
+const MIN_CARGO_CENT = 100; // Culqi: el cargo mínimo es 100 céntimos (S/ 1.00)
 
 const MSG_PLAZO_PAGO =
   'Se acabó el tiempo para pagar esta reserva y sus cupos se liberaron. Vuelve a reservar desde el paquete.';
@@ -512,6 +513,10 @@ router.post('/reservas/:id/pagar', limitarPago, async (req, res, next) => {
     let cargo = null;
 
     if (restoCent > 0) {
+      // Culqi no cobra menos de S/ 1.00 (amount < 100 céntimos -> parameter_error)
+      if (restoCent < MIN_CARGO_CENT) {
+        return fallo(res, 400, 'El monto mínimo para pagar con tarjeta es S/ 1.00. Si usas tu saldo a favor, el resto a pagar con tarjeta debe ser de al menos S/ 1.00.');
+      }
       if (!/^(tkn|ype)_[A-Za-z0-9_]{4,60}$/.test(token)) {
         return fallo(res, 400, 'El token de pago no es válido.');
       }

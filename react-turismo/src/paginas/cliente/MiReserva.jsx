@@ -376,6 +376,12 @@ export default function MiReserva() {
       return;
     }
 
+    // Culqi no cobra menos de S/ 1.00
+    if (restoSoles > 0 && restoSoles < 100) {
+      setError('El monto mínimo para pagar con tarjeta es S/ 1.00. Si usas tu saldo a favor, el resto a pagar con tarjeta debe ser de al menos S/ 1.00.');
+      return;
+    }
+
     if (!CULQI_KEY) {
       setError('No está configurada la llave pública de Culqi.');
       return;

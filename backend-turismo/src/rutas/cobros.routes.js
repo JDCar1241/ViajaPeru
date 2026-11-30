@@ -154,6 +154,8 @@ router.post('/:id/pagos', requiereSesion(ROLES), async (req, res, next) => {
       if (!email) return fallo(res, 400, 'El cliente necesita un correo para pagar con tarjeta.');
 
       centimos = Math.round(tarjeta.pago.monto * 100); // céntimos de sol
+      // Culqi no cobra menos de S/ 1.00 (amount < 100 céntimos)
+      if (centimos < 100) return fallo(res, 400, 'El monto mínimo para cobrar con tarjeta es S/ 1.00.');
       if (tarjeta.moneda === 'USD') {
         // Reserva en USD: su tipo de cambio fijo (y, si se paga todo, su precio exacto en dólares)
         tc = tipoCambioDe(reserva, esUsd(reserva) ? null : await tipoCambioUsd());

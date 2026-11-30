@@ -240,7 +240,7 @@ export default function AdminPaquete({ id }) {
           <Texto etiqueta="Destino" valor={form.destino} onChange={cambiar('destino')} error={errores.destino} maxLength={80} required />
           <Texto etiqueta="Precio por persona (S/)" valor={form.costo}
                  onChange={cambiar('costo')} error={errores.costo}
-                 type="number" min="0.01" step="0.01" inputMode="decimal" required />
+                 type="number" min="1" step="0.01" inputMode="decimal" required />
           {errores.moneda && <p className="vp-error">{errores.moneda}</p>}
         </div>
 

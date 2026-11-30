@@ -78,8 +78,9 @@ function validarPaquete(b = {}) {
   if (destino.length < 2 || destino.length > 80) errores.destino = 'El destino debe tener entre 2 y 80 caracteres.';
 
   const costo = Number(b.costo);
-  if (!Number.isFinite(costo) || costo <= 0 || costo > 100000 || Math.abs(Math.round(costo * 100) - costo * 100) > 1e-6) {
-    errores.costo = 'El precio debe ser mayor a 0, con hasta 2 decimales.';
+  // Culqi no cobra menos de S/ 1.00 (rechaza amount < 100 céntimos)
+  if (!Number.isFinite(costo) || costo < 1 || costo > 100000 || Math.abs(Math.round(costo * 100) - costo * 100) > 1e-6) {
+    errores.costo = 'El precio debe ser de al menos S/ 1.00, con hasta 2 decimales.';
   }
 
   // Solo se crean y editan paquetes con precio en soles (observación del cliente, 30/11).
