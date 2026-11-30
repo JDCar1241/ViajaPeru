@@ -90,6 +90,10 @@ export async function enviarComprobantePorCorreo(comprobanteId, destinatario = n
       <p><strong>Reserva:</strong> ${escaparHtml(d.codigo || '')}</p>
       <p><strong>Paquete:</strong> ${escaparHtml(d.paquete || '')}</p>
       ${fechaViaje ? `<p><strong>Fecha de viaje:</strong> ${escaparHtml(fechaViaje)}</p>` : ''}
+      ${Number(comp.total_anticipos) > 0
+        ? `<p><strong>Precio del paquete:</strong> ${escaparHtml(formatoImporte(Number(comp.total) + Number(comp.total_anticipos), 'PEN'))}</p>
+           <p><strong>Saldo a favor descontado:</strong> -${escaparHtml(formatoImporte(comp.total_anticipos, 'PEN'))}</p>`
+        : ''}
       <p><strong>Total pagado:</strong> ${escaparHtml(total)}</p>
       <p>También puedes verlo en cualquier momento desde "Mis reservas".</p>
       <p>¡Buen viaje!</p>

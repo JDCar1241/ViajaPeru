@@ -95,6 +95,11 @@ export default function Cancelaciones() {
         <ul>
           <li>Se acredita al instante y lo ves en tu cuenta, en <a href="#/mis-reservas">Mis reservas</a>.</li>
           <li>Al pagar una reserva eliges usarlo: cubre todo el importe o una parte, y el resto lo pagas con tarjeta.</li>
+          <li>
+            Tu nueva boleta o factura muestra el precio completo y descuenta el saldo como <strong>anticipo</strong>, indicando
+            el comprobante de la compra de donde salió; su importe total es lo que pagas en ese momento. Por eso el saldo que
+            vino de una boleta se usa con boleta, y el que vino de una factura, con factura al mismo RUC.
+          </li>
           <li>No vence, no es canjeable por dinero en efectivo y no es transferible a otra persona.</li>
           <li>
             Si por un error de la pasarela se te cobró dos veces o un importe distinto al de tu reserva, ese cobro indebido

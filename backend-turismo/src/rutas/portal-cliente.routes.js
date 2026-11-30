@@ -200,8 +200,24 @@ router.get('/saldo', async (req, res, next) => {
 
     if (error) throw error;
 
+    // De qué comprobantes sale el saldo (22-saldo-anticipos.sql): un saldo que salió de una boleta
+    // se descuenta en una boleta; uno de una factura, en una factura al mismo RUC.
+    const { data: origen, error: errOrigen } = await supabase.rpc('resumen_saldo', {
+      p_cliente_id: usuario.clienteId,
+    });
+    if (errOrigen && errOrigen.code !== 'PGRST202') throw errOrigen;
+
     res.json({
       saldo_disponible: Number(data?.saldo_disponible || 0),
+      origen: origen
+        ? {
+            libre: Number(origen.libre || 0),
+            boletas: Number(origen.boletas || 0),
+            facturas: Object.fromEntries(
+              Object.entries(origen.facturas || {}).map(([ruc, m]) => [ruc, Number(m || 0)])
+            ),
+          }
+        : null,
     });
   } catch (e) {
     next(e);
@@ -366,6 +382,22 @@ async function saldoDisponible(clienteId) {
   return Number(data?.saldo_disponible || 0);
 }
 
+// Saldo que se puede descontar en el comprobante elegido (boleta: saldo de boletas; factura: saldo
+// de facturas a ese RUC; en ambos, también el saldo antiguo sin comprobante de origen).
+async function saldoAplicable(clienteId, tipo, documento) {
+  if (!clienteId) return 0;
+  const { data, error } = await supabase.rpc('saldo_aplicable', {
+    p_cliente_id: clienteId,
+    p_tipo: tipo,
+    p_documento: documento,
+  });
+  if (error) {
+    if (error.code === 'PGRST202') return saldoDisponible(clienteId); // falta 22-saldo-anticipos.sql
+    throw error;
+  }
+  return Number(data || 0);
+}
+
 // Culqi limita cada pago con Yape a S/ 2,000.
 const YAPE_MAX_CENT = 200_000;
 
@@ -497,12 +529,21 @@ router.post('/reservas/:id/pagar', limitarPago, async (req, res, next) => {
     const clienteId = propiedad.usuario.clienteId;
     let saldoCent = 0;
 
+    // Comprobante que se emitirá: el saldo se descuenta en él como anticipo
+    const tipoComp = elegido?.tipo || 'Boleta';
+    const docComp = elegido?.comprador?.numero_documento || null;
+
     if (usarSaldo) {
-      const saldo = await saldoDisponible(clienteId);
+      const saldo = await saldoAplicable(clienteId, tipoComp, docComp);
       saldoCent = Math.min(Math.round(saldo * 100), totalCent);
 
       if (saldoCent <= 0) {
-        return fallo(res, 400, 'No tienes saldo a favor disponible.');
+        const saldoTotal = await saldoDisponible(clienteId);
+        return fallo(res, 400, saldoTotal > 0
+          ? (tipoComp === 'Factura'
+              ? 'Tu saldo a favor viene de boletas o de facturas a otro RUC: para usarlo elige boleta (o el RUC de esas facturas).'
+              : 'Tu saldo a favor viene de facturas: para usarlo elige factura con el mismo RUC.')
+          : 'No tienes saldo a favor disponible.');
       }
     }
 
@@ -650,6 +691,8 @@ router.post('/reservas/:id/pagar', limitarPago, async (req, res, next) => {
           p_monto_saldo: saldoCent / 100,
           p_pagos: lineaTarjeta,
           p_cobrado_por: req.usuario.id,
+          p_comprobante_tipo: tipoComp,
+          p_comprador_documento: docComp,
         })
       : await supabase.rpc('registrar_pago', {
           p_reserva_id: id,
@@ -677,7 +720,7 @@ router.post('/reservas/:id/pagar', limitarPago, async (req, res, next) => {
         return fallo(res, 409, MSG_PLAZO_PAGO);
       }
 
-      if (mensaje.includes('SALDO_INSUFICIENTE')) {
+      if (mensaje.includes('SALDO_INSUFICIENTE') || mensaje.includes('SALDO_NO_APLICABLE')) {
         return fallo(res, 409, 'Tu saldo a favor cambió. Revisa el importe e inténtalo de nuevo.');
       }
 
@@ -738,6 +781,7 @@ router.post('/reservas/:id/pagar', limitarPago, async (req, res, next) => {
       reserva_id: id,
       estado: 'Pagada',
       saldo_utilizado: saldoCent / 100,
+      total_anticipos: comprobante?.total_anticipos ?? null,
       tarjeta: cargoId
         ? { moneda, monto: centimos / 100, tipo_cambio: tc }
         : null,

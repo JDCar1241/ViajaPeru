@@ -118,6 +118,25 @@ export async function generarPdf(c) {
       X, y + 4, { width: ANCHO });
     y = doc.y + 10;
 
+    // ================= 3b. ANTICIPOS (saldo a favor descontado) =================
+    if (r.anticipos?.length) {
+      doc.rect(X, y, ANCHO, 18).fill(SKY);
+      doc.font('Helvetica-Bold').fontSize(7.5).fillColor(NAVY)
+        .text('ANTICIPOS DEDUCIDOS (SALDO A FAVOR)', X + 6, y + 6, { width: 300 })
+        .text('IMPORTE', DER - 110, y + 6, { width: 104, align: 'right' });
+      const yA = y;
+      y += 18;
+      for (const a of r.anticipos) {
+        doc.font('Helvetica').fontSize(8.5).fillColor(NAVY)
+          .text(`${a.documento}${a.fecha ? ` del ${a.fecha}` : ''}`, X + 6, y + 5, { width: 360 })
+          .text(`- ${num(a.importe)}`, DER - 110, y + 5, { width: 104, align: 'right' });
+        y += 18;
+        linea(X, y, DER, y);
+      }
+      caja(X, yA, ANCHO, y - yA);
+      y += 10;
+    }
+
     // ================= 4. OBSERVACIONES (pasajeros) Y RESUMEN =================
     const TX = DER - 210, TW = 210;
     const yBloque = y;
@@ -131,6 +150,9 @@ export async function generarPdf(c) {
     const yObs = doc.y;
 
     const filasTotal = [
+      ...(r.totales.total_anticipos > 0
+        ? [['Total de la venta', r.totales.total_venta], ['(-) Anticipos', r.totales.total_anticipos]]
+        : []),
       ['Op. gravada', r.totales.op_gravada],
       ['Op. exonerada', r.totales.op_exonerada],
       [r.totales.exportacion ? 'Exportación' : 'Op. inafecta', r.totales.op_inafecta],

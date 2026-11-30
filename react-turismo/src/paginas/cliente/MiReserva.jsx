@@ -119,6 +119,8 @@ export default function MiReserva() {
 
   // Saldo a favor (HU: si el cliente tiene saldo puede usarlo y se gasta todo lo posible)
   const [saldo, setSaldo] = useState(0);
+  // De qué comprobantes sale el saldo: { libre, boletas, facturas: { RUC: monto } } (null = sin detalle)
+  const [origenSaldo, setOrigenSaldo] = useState(null);
   const [usarSaldo, setUsarSaldo] = useState(false);
 
   // Comprobante que se emitirá al pagar: boleta a nombre del titular o factura con RUC
@@ -206,10 +208,12 @@ export default function MiReserva() {
 
     pedir('/portal-cliente/saldo')
       .then((d) => {
-        if (activo) setSaldo(Number(d?.saldo_disponible) || 0);
+        if (!activo) return;
+        setSaldo(Number(d?.saldo_disponible) || 0);
+        setOrigenSaldo(d?.origen || null);
       })
       .catch(() => {
-        if (activo) setSaldo(0);
+        if (activo) { setSaldo(0); setOrigenSaldo(null); }
       });
 
     return () => {
@@ -231,11 +235,19 @@ export default function MiReserva() {
 
   const totalSoles = Math.round(Number(reserva?.total || 0) * 100);
 
+  // Saldo que se puede usar en el comprobante elegido: se descuenta como ANTICIPO citando la boleta o
+  // factura de donde salió. Saldo de boletas -> en boleta; de facturas -> en factura al mismo RUC.
+  const saldoUsable = !origenSaldo
+    ? saldo
+    : tipoComp === 'Factura'
+      ? Number(origenSaldo.libre || 0) + Number(origenSaldo.facturas?.[fac.ruc.trim()] || 0)
+      : Number(origenSaldo.libre || 0) + Number(origenSaldo.boletas || 0);
+
   // Saldo que se aplicará (en céntimos): todo el posible, sin pasar del total.
-  const saldoCent = Math.round(saldo * 100);
+  const saldoCent = Math.round(Math.min(saldoUsable, saldo) * 100);
   const saldoAplicado = usarSaldo ? Math.min(saldoCent, totalSoles) : 0;
   const restoSoles = totalSoles - saldoAplicado; // lo que se paga con tarjeta
-  const soloSaldo = usarSaldo && restoSoles === 0;
+  const soloSaldo = usarSaldo && saldoAplicado > 0 && restoSoles === 0;
 
   // Reserva en USD: si se paga todo, exactamente su precio en dólares (sin redondeos de conversión)
   const reservaUsd = esUsd(reserva);
@@ -754,10 +766,18 @@ export default function MiReserva() {
                           Usar mi saldo a favor ({moneda(saldo)})
                           {usarSaldo && (
                             <small>
-                              Se usarán {moneda(saldoAplicado / 100)}.{' '}
-                              {soloSaldo
-                                ? 'Tu saldo cubre todo el importe: no necesitas tarjeta ni Yape.'
-                                : `Pagarás ${moneda(restoSoles / 100)} con ${metodoPago === 'Yape' ? 'Yape' : 'tarjeta'}.`}
+                              {saldoAplicado > 0
+                                ? `Se descuentan ${moneda(saldoAplicado / 100)} del precio. `
+                                : ''}
+                              {saldoUsable < saldo && (
+                                tipoComp === 'Factura'
+                                  ? saldoUsable > 0
+                                    ? `Con esta factura puedes usar ${moneda(saldoUsable)}: el resto de tu saldo viene de boletas o de facturas a otro RUC. `
+                                    : 'Tu saldo viene de boletas o de facturas a otro RUC: para usarlo elige boleta o ese mismo RUC. '
+                                  : saldoUsable > 0
+                                    ? `Con boleta puedes usar ${moneda(saldoUsable)}: el resto de tu saldo viene de facturas y se usa eligiendo factura con el mismo RUC. `
+                                    : 'Tu saldo viene de facturas: para usarlo elige factura con el mismo RUC. '
+                              )}
                             </small>
                           )}
                         </span>
@@ -830,6 +850,20 @@ export default function MiReserva() {
                           onChange={(e) => setFac({ ...fac, direccion: e.target.value })}
                           disabled={pagando || esperandoTarjeta}
                         />
+                      </div>
+                    )}
+
+                    {usarSaldo && saldoAplicado > 0 && (
+                      <div className="mr-desglose" aria-live="polite">
+                        <div><span>Precio del paquete</span><span>{moneda(totalSoles / 100)}</span></div>
+                        <div className="mr-desglose-saldo">
+                          <span>Saldo a favor descontado</span><span>- {moneda(saldoAplicado / 100)}</span>
+                        </div>
+                        <div className="mr-desglose-total"><span>A pagar</span><strong>{moneda(restoSoles / 100)}</strong></div>
+                        <small>
+                          Tu {tipoComp === 'Factura' ? 'factura' : 'boleta'} mostrará el precio completo y el saldo
+                          descontado como anticipo, con el comprobante de donde salió.
+                        </small>
                       </div>
                     )}
 

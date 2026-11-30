@@ -85,6 +85,24 @@ export default function VistaComprobante({ r, totalSoles }) {
         V. unitario: sin IGV · P. unitario: con IGV · {esFactura ? 'Valor de venta: sin IGV.' : 'Importe: con IGV.'}
       </p>
 
+      {r.anticipos?.length > 0 && (
+        <div className="vc-tabla-envoltura">
+          <table className="vc-tabla vc-anticipos">
+            <thead>
+              <tr><th>Anticipos deducidos (saldo a favor)</th><th className="num">Importe</th></tr>
+            </thead>
+            <tbody>
+              {r.anticipos.map((a) => (
+                <tr key={a.numero}>
+                  <td>{a.documento}{a.fecha ? ` del ${a.fecha}` : ''}</td>
+                  <td className="num">- {num(a.importe)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       <div className="vc-resumen">
         <section className="vc-observaciones">
           <h3>Observaciones</h3>
@@ -96,6 +114,12 @@ export default function VistaComprobante({ r, totalSoles }) {
           </ol>
         </section>
         <dl className="vc-totales">
+          {t.total_anticipos > 0 && (
+            <>
+              <div><dt>Total de la venta</dt><dd>{s} {num(t.total_venta)}</dd></div>
+              <div><dt>(-) Anticipos</dt><dd>{s} {num(t.total_anticipos)}</dd></div>
+            </>
+          )}
           <div><dt>Op. gravada</dt><dd>{s} {num(t.op_gravada ?? t.valor_venta)}</dd></div>
           <div><dt>Op. exonerada</dt><dd>{s} {num(t.op_exonerada)}</dd></div>
           <div><dt>{t.exportacion ? 'Exportación' : 'Op. inafecta'}</dt><dd>{s} {num(t.op_inafecta)}</dd></div>

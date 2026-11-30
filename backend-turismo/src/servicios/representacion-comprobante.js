@@ -39,6 +39,10 @@ export const qrPng = (texto) => QRCode.toBuffer(texto, { errorCorrectionLevel: '
 //   Totales:     valor de venta (operación gravada), IGV con su tasa (en la factura, siempre
 //                discriminado), importe total, importe en letras y moneda
 //   Factura:     forma de pago (Contado)
+//   Anticipos:   si se usó saldo a favor, el detalle muestra el precio COMPLETO y debajo se restan los
+//                anticipos citando la boleta/factura de donde salió el saldo (22-saldo-anticipos.sql);
+//                op. gravada, IGV e importe total son solo lo pagado ahora (el saldo ya tributó en su
+//                comprobante de origen).
 //
 // IGV: por defecto 18 % incluido en el precio. Se puede cambiar con variables de entorno
 // (consúltalo con tu contador; p. ej. la venta de paquetes a no domiciliados puede ser exportación):
@@ -141,12 +145,27 @@ const fechaLima = (v) =>
 export function representacion(c) {
   const d = c.detalle || {};
   const moneda = c.moneda || d.moneda || 'PEN';
-  const total = redondear(c.total_moneda ?? d.total_moneda ?? c.total);
+  const total = redondear(c.total_moneda ?? d.total_moneda ?? c.total); // importe del comprobante (neto)
   const cantidad = Math.max(Number(d.num_personas) || 1, 1);
 
   const gravado = AFECTACION === 'gravado';
-  const valorVenta = gravado ? redondear(total / (1 + TASA)) : total;
+  const sinIgv = (n) => (gravado ? redondear(n / (1 + TASA)) : redondear(n));
+  const valorVenta = sinIgv(total);
   const igv = redondear(total - valorVenta);
+
+  // Anticipos (saldo a favor descontado). El detalle va por el precio completo.
+  const totalAnticipos = redondear(c.total_anticipos ?? d.total_anticipos ?? 0);
+  const totalVenta = redondear(total + totalAnticipos);
+  const valorVentaCompleto = sinIgv(totalVenta);
+  const anticipos = (Array.isArray(d.anticipos) ? d.anticipos : []).map((a) => ({
+    documento: `${a.tipo === 'Factura' ? 'Factura' : 'Boleta'} ${numeroCompleto(a)}`,
+    tipo_documento_codigo: a.tipo === 'Factura' ? '02' : '03', // catálogo 12: anticipo por factura / boleta
+    serie: a.serie,
+    numero: numeroCompleto(a),
+    fecha: fechaLima(a.emitido_en),
+    importe: redondear(a.monto),
+    valor: sinIgv(a.monto),
+  }));
 
   const pasajeros = [{ ...(d.titular || {}), titular: true }, ...(d.acompanantes || [])].map((p) => ({
     documento: `${p.tipo_documento || 'DNI'} ${p.numero_documento || ''}`.trim(),
@@ -227,14 +246,17 @@ export function representacion(c) {
         unidad: 'ZZ',              // código del catálogo N.° 03 de SUNAT (unidad: servicios)
         unidad_texto: 'SERVICIO',  // lo que se imprime
         descripcion,
-        valor_unitario: redondear(valorVenta / cantidad),
-        precio_unitario: redondear(total / cantidad),
-        valor_venta: valorVenta, // sin IGV (factura, inciso 1.11)
-        importe: total,          // con IGV (boleta, inciso 3.8)
+        valor_unitario: redondear(valorVentaCompleto / cantidad),
+        precio_unitario: redondear(totalVenta / cantidad),
+        valor_venta: valorVentaCompleto, // sin IGV (factura, inciso 1.11)
+        importe: totalVenta,             // con IGV (boleta, inciso 3.8)
       },
     ],
+    anticipos,
     pasajeros,
     totales: {
+      total_venta: totalVenta,          // precio completo (antes de anticipos)
+      total_anticipos: totalAnticipos,  // saldo a favor descontado
       operacion: TEXTO_OPERACION[AFECTACION],
       valor_venta: valorVenta,
       // Resumen como en la representación impresa de SUNAT (las que no aplican van en 0.00)

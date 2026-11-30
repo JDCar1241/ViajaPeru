@@ -874,3 +874,44 @@
   font-weight: 700;
   color: var(--blue);
 }
+
+/* Desglose antes de pagar con saldo a favor: precio, saldo descontado (anticipo) y lo que se paga */
+.mr-desglose {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  font-size: 13px;
+}
+
+.mr-desglose > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mr-desglose-saldo {
+  color: var(--ok);
+  font-weight: 700;
+}
+
+.mr-desglose-total {
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  color: var(--navy);
+  font-weight: 800;
+}
+
+.mr-desglose-total strong {
+  color: var(--blue);
+  font-size: 16px;
+}
+
+.mr-desglose small {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
