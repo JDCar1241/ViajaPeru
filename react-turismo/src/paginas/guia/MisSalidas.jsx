@@ -7,7 +7,7 @@ import { useSesion } from '../../servicios/auth.js';
 const ROLES = ['Guia', 'Administrador'];
 const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Lima' }); // YYYY-MM-DD
 
-// Hoy + 2 meses (YYYY-MM-DD). Si el día no existe en ese mes (31 de diciembre -> febrero),
+// Hoy + 2 meses (YYYY-MM-DD). Si el día no existe en ese mes (31 de diciembre -> febrero),como estas harold 
 // se usa el último día del mes.
 const dentroDeDosMeses = () => {
   const [a, m, d] = hoy().split('-').map(Number);
