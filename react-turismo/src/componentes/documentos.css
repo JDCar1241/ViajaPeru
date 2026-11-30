@@ -1,0 +1,24 @@
+/* Listas desplegables de los formularios: mismo aspecto que los campos de texto (reservas.css) */
+.vp-campo select{width:100%;height:44px;padding:0 12px;border:1px solid var(--line-d);border-radius:var(--radio-s);font:500 16px "Figtree",sans-serif;color:var(--ink);background:#fff}
+.vp-campo select:focus{outline:0;border-color:var(--blue);box-shadow:0 0 0 3px rgba(20,86,214,.15)}
+.vp-campo--error select{border-color:var(--error)}
+.vp-campo input[type="date"]{font:500 16px "Figtree",sans-serif}
+
+/* Teléfono con código de país: selector + número (componentes/Telefono.jsx) */
+.vp-telefono{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:.5rem}
+.vp-telefono input{min-width:0}
+
+/* Zona MRZ del pasaporte: letra monoespaciada para contar los 44 caracteres */
+.vp-mrz input{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.04em;text-transform:uppercase}
+.vp-fila--telefono{grid-template-columns:minmax(0,.7fr) minmax(0,2fr)}
+@media(max-width:640px){.vp-fila--telefono{grid-template-columns:1fr}}
+
+/* Contraseña con botón de ojo (componentes/Campo.jsx) */
+.vp-clave{position:relative;display:grid}
+.vp-clave input{width:100%;box-sizing:border-box;padding-right:48px}
+.vp-clave__ojo{position:absolute;top:50%;right:4px;transform:translateY(-50%);display:grid;place-items:center;width:40px;height:36px;padding:0;border:0;border-radius:var(--radio-s);background:none;color:var(--muted);cursor:pointer}
+.vp-clave__ojo:hover{color:var(--navy);background:var(--sky)}
+.vp-clave__ojo:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+.vp-clave__ojo:disabled{opacity:.4;cursor:not-allowed}
+/* Ojo nativo de Edge / Internet Explorer: se oculta para no tener dos */
+.vp-clave input::-ms-reveal,.vp-clave input::-ms-clear{display:none}

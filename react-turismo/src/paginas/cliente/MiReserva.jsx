@@ -1,0 +1,1186 @@
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { pedir } from '../../servicios/api.js';
+import { useSesion } from '../../servicios/auth.js';
+import { pedirTokenTarjeta, pedirTokenYape, YAPE_MAX_CENTIMOS, CULQI_KEY, PAGO_YAPE, PAGO_USD } from '../../servicios/culqi-front.js';
+import { esCorreo } from '../../utils/validaciones.js';
+import './MiReserva.css';
+import Confirmar from '../../componentes/Confirmar.jsx';
+import Icono from '../../componentes/Icono.jsx';
+import CuentaRegresiva from '../../componentes/CuentaRegresiva.jsx';
+import { esUsd, totalReserva } from '../../utils/moneda.js';
+
+const RE_RUC = /^(10|15|16|17|20)\d{9}$/; // 11 dígitos; 10 = persona natural, 20 = empresa
+
+function moneda(valor, tipo = 'PEN') {
+  return Number(valor || 0).toLocaleString('es-PE', {
+    style: 'currency',
+    currency: tipo,
+  });
+}
+
+function dolares(centimos) {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+  }).format(centimos / 100);
+}
+
+function fecha(valor) {
+  if (!valor) return 'Por confirmar';
+
+  const d = new Date(valor);
+  if (Number.isNaN(d.getTime())) return valor;
+
+  return d.toLocaleDateString('es-PE', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'America/Lima',
+  });
+}
+
+function estadoTexto(estado) {
+  const estados = {
+    pendiente: 'Pendiente de pago',
+    pagada: 'Pagada',
+    confirmado: 'Confirmada',
+    cancelada: 'Cancelada',
+    anulada: 'Anulada',
+    vencida: 'Vencida (sin pagar a tiempo)',
+  };
+
+  return estados[String(estado || '').toLowerCase()] || estado || 'Sin estado';
+}
+
+function Info({ icono, titulo, valor }) {
+  return (
+    <div className="mr-info">
+      <span className="mr-info-icono">{icono}</span>
+      <div>
+        <span className="mr-info-titulo">{titulo}</span>
+        <strong>{valor || 'No disponible'}</strong>
+      </div>
+    </div>
+  );
+}
+
+// Fecha y hora de salida en hora de Lima
+function fechaHoraSalida(valor) {
+  if (!valor) return 'No disponible';
+  return new Date(valor).toLocaleString('es-PE', {
+    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima',
+  });
+}
+
+// "Tarjeta" / "Saldo a favor + Tarjeta"
+function textoMetodos(metodos) {
+  if (!Array.isArray(metodos) || metodos.length === 0) return 'Aún no pagada';
+  return [...new Set(metodos.map((m) => m.texto))].join(' + ');
+}
+
+// Itinerario agrupado por día: [[1, [actividades]], [2, …]] (datos antiguos sin día -> Día 1)
+function itinerarioPorDia(itinerario) {
+  const grupos = new Map();
+  for (const a of itinerario) {
+    const dia = Number(a?.dia) >= 1 ? Number(a.dia) : 1;
+    if (!grupos.has(dia)) grupos.set(dia, []);
+    grupos.get(dia).push(a);
+  }
+  return [...grupos.entries()].sort((x, y) => x[0] - y[0]);
+}
+
+// El titular primero y luego los acompañantes
+function pasajeros(reserva) {
+  const titular = reserva.cliente ? [{ ...reserva.cliente, titular: true }] : [];
+  return [...titular, ...(Array.isArray(reserva.acompanantes) ? reserva.acompanantes : [])];
+}
+
+export default function MiReserva() {
+  const sesion = useSesion();
+
+  const id = window.location.hash.match(/^#\/mi-reserva\/(\d+)/)?.[1];
+
+  const [reserva, setReserva] = useState(null);
+  const [estado, setEstado] = useState('cargando');
+  const [error, setError] = useState('');
+  const [mensaje, setMensaje] = useState('');
+
+  const [metodoPago, setMetodoPago] = useState('Tarjeta');
+  const [monedaPago, setMonedaPago] = useState('PEN');
+
+  const [tipoCambio, setTipoCambio] = useState(null);
+  const [cargandoCambio, setCargandoCambio] = useState(true);
+
+  const [pagando, setPagando] = useState(false);
+  const [esperandoTarjeta, setEsperandoTarjeta] = useState(false);
+  const [correo, setCorreo] = useState('');
+
+  // Saldo a favor (HU: si el cliente tiene saldo puede usarlo y se gasta todo lo posible)
+  const [saldo, setSaldo] = useState(0);
+  // De qué comprobantes sale el saldo: { libre, boletas, facturas: { RUC: monto } } (null = sin detalle)
+  const [origenSaldo, setOrigenSaldo] = useState(null);
+  const [usarSaldo, setUsarSaldo] = useState(false);
+
+  // Comprobante que se emitirá al pagar: boleta a nombre del titular o factura con RUC
+  const [tipoComp, setTipoComp] = useState('Boleta');
+  const [fac, setFac] = useState({ ruc: '', razon: '', direccion: '' });
+  const [busqRuc, setBusqRuc] = useState({ estado: 'idle', msg: '' });
+
+  const [cancelando, setCancelando] = useState(false);
+  const [confirmarCancelacion, setConfirmarCancelacion] = useState(false);
+
+
+  // Identifica el intento de pago vigente. Si la persona cierra el formulario de Culqi,
+  // Culqi no avisa: con "Cancelar" se invalida el intento y se libera el botón.
+  const intento = useRef(0);
+
+  const cargarReserva = useCallback(async () => {
+    if (!id) {
+      setError('El número de reserva no es válido.');
+      setEstado('error');
+      return false;
+    }
+
+    setEstado('cargando');
+    setError('');
+
+    try {
+      const respuesta = await pedir(`/portal-cliente/reservas/${id}`);
+      const datos = respuesta?.reserva || respuesta;
+
+      if (!datos || typeof datos !== 'object') {
+        throw new Error('No se encontró la reserva.');
+      }
+
+      setReserva(datos);
+      // Paquete en dólares: se propone pagar en dólares (se puede cambiar a soles)
+      if (PAGO_USD && esUsd(datos)) setMonedaPago('USD');
+
+      setCorreo(
+        datos.cliente?.correo ||
+        datos.correo ||
+        sesion?.usuario?.correo ||
+        ''
+      );
+
+      setEstado('ok');
+      return true;
+    } catch (e) {
+      setError(e.message || 'No se pudo cargar el detalle de la reserva.');
+      setEstado('error');
+      return false;
+    }
+  }, [id, sesion]);
+
+  useEffect(() => {
+    if (sesion) cargarReserva();
+  }, [sesion, cargarReserva]);
+
+  useEffect(() => {
+    // Sin cobros en dólares no hace falta el tipo de cambio
+    if (!sesion || !id || !PAGO_USD) { setCargandoCambio(false); return; }
+
+    let activo = true;
+
+    pedir(`/portal-cliente/reservas/${id}/tipo-cambio`)
+      .then((d) => {
+        if (activo) setTipoCambio(Number(d.tipo_cambio) || null);
+      })
+      .catch(() => {
+        if (activo) setTipoCambio(null);
+      })
+      .finally(() => {
+        if (activo) setCargandoCambio(false);
+      });
+
+    return () => {
+      activo = false;
+    };
+  }, [sesion, id]);
+
+  // Saldo a favor disponible (se recarga cuando cambia el estado de la reserva)
+  useEffect(() => {
+    if (!sesion) return;
+
+    let activo = true;
+
+    pedir('/portal-cliente/saldo')
+      .then((d) => {
+        if (!activo) return;
+        setSaldo(Number(d?.saldo_disponible) || 0);
+        setOrigenSaldo(d?.origen || null);
+      })
+      .catch(() => {
+        if (activo) { setSaldo(0); setOrigenSaldo(null); }
+      });
+
+    return () => {
+      activo = false;
+    };
+  }, [sesion, reserva?.estado]);
+
+  if (!sesion) {
+    return (
+      <main className="mr-pagina">
+        <section className="mr-mensaje">
+          <h2>Inicia sesión</h2>
+          <p>Debes iniciar sesión para consultar tu reserva.</p>
+          <a className="mr-boton" href="#/login">Iniciar sesión</a>
+        </section>
+      </main>
+    );
+  }
+
+  const totalSoles = Math.round(Number(reserva?.total || 0) * 100);
+
+  // Saldo que se puede usar en el comprobante elegido: se descuenta como ANTICIPO citando la boleta o
+  // factura de donde salió. Saldo de boletas -> en boleta; de facturas -> en factura al mismo RUC.
+  const saldoUsable = !origenSaldo
+    ? saldo
+    : tipoComp === 'Factura'
+      ? Number(origenSaldo.libre || 0) + Number(origenSaldo.facturas?.[fac.ruc.trim()] || 0)
+      : Number(origenSaldo.libre || 0) + Number(origenSaldo.boletas || 0);
+
+  // Saldo que se aplicará (en céntimos): todo el posible, sin pasar del total.
+  const saldoCent = Math.round(Math.min(saldoUsable, saldo) * 100);
+  const saldoAplicado = usarSaldo ? Math.min(saldoCent, totalSoles) : 0;
+  const restoSoles = totalSoles - saldoAplicado; // lo que se paga con tarjeta
+  const soloSaldo = usarSaldo && saldoAplicado > 0 && restoSoles === 0;
+
+  // Reserva en USD: si se paga todo, exactamente su precio en dólares (sin redondeos de conversión)
+  const reservaUsd = esUsd(reserva);
+  const restoDolares = reservaUsd && restoSoles === totalSoles
+    ? Math.round(Number(reserva.total_moneda) * 100)
+    : tipoCambio
+      ? Math.round(restoSoles / tipoCambio)
+      : 0;
+
+  const montoMostrado = monedaPago === 'USD'
+    ? dolares(restoDolares)
+    : moneda(restoSoles / 100);
+
+  // Cancelación (TUR-51): solo reservas pagadas y si faltan más de 24 horas para el viaje.
+  const inicioViaje = new Date(reserva?.fecha_inicio_viaje || reserva?.fecha_salida || 0).getTime();
+  const faltanMenosDe24h = inicioViaje - Date.now() <= 24 * 60 * 60 * 1000;
+  const pagadaConSaldo = Number(reserva?.saldo_utilizado || 0) > 0;
+
+  const estadoActual = String(reserva?.estado || '').toLowerCase();
+  const pendiente = estadoActual === 'pendiente';
+  const pagada = estadoActual === 'pagada';
+  const cancelada = estadoActual === 'cancelada';
+  const vencidaReserva = estadoActual === 'vencida';
+
+  function seleccionarMetodo(metodo) {
+    setMetodoPago(metodo);
+    setError('');
+    setMensaje('');
+
+    // Yape (por Culqi) funciona únicamente en soles.
+    if (metodo === 'Yape') {
+      setMonedaPago('PEN');
+    }
+  }
+
+  function seleccionarMoneda(monedaSeleccionada) {
+    if (metodoPago !== 'Tarjeta') return;
+
+    if (monedaSeleccionada === 'USD' && !tipoCambio) {
+      setError('No hay un tipo de cambio disponible.');
+      return;
+    }
+
+    setMonedaPago(monedaSeleccionada);
+    setError('');
+    setMensaje('');
+  }
+
+  // Lo que se envía al Backend para emitir el comprobante (lo vuelve a validar antes de cobrar)
+  function comprobanteElegido() {
+    if (tipoComp !== 'Factura') return { tipo: 'Boleta' };
+    return {
+      tipo: 'Factura',
+      comprador: {
+        tipo_documento: 'RUC',
+        numero_documento: fac.ruc.trim(),
+        nombre: fac.razon.trim(),
+        direccion: fac.direccion.trim(),
+      },
+    };
+  }
+
+  function errorFactura() {
+    if (tipoComp !== 'Factura') return '';
+    if (!RE_RUC.test(fac.ruc.trim())) return 'Para la factura, el RUC debe tener 11 dígitos y empezar con 10, 15, 16, 17 o 20.';
+    if (!fac.razon.trim()) return 'Para la factura, escribe la razón social.';
+    if (!fac.direccion.trim()) return 'Para la factura, escribe la dirección fiscal.';
+    return '';
+  }
+
+  async function buscarRuc() {
+    const ruc = fac.ruc.trim();
+    if (!RE_RUC.test(ruc)) {
+      setBusqRuc({ estado: 'error', msg: 'Escribe un RUC de 11 dígitos para buscar.' });
+      return;
+    }
+    setBusqRuc({ estado: 'buscando', msg: '' });
+    try {
+      const d = await pedir('/portal-cliente/ruc/' + ruc);
+      if (!d?.encontrado) {
+        setBusqRuc({ estado: 'vacio', msg: 'No encontramos este RUC. Escribe los datos a mano.' });
+        return;
+      }
+      setFac((f) => ({ ...f, razon: d.razon_social, direccion: d.direccion || f.direccion }));
+      setBusqRuc(d.activo
+        ? { estado: 'ok', msg: 'Datos encontrados. Revísalos antes de pagar.' }
+        : { estado: 'aviso', msg: `Este RUC figura como ${d.estado} y ${d.condicion}. Verifica que sea el correcto.` });
+    } catch (e) {
+      setBusqRuc({ estado: 'error', msg: e.message || 'No pudimos consultar el RUC. Escribe los datos a mano.' });
+    }
+  }
+
+  async function pagar() {
+    setError('');
+    setMensaje('');
+
+    const faltaFactura = errorFactura();
+    if (faltaFactura) {
+      setError(faltaFactura);
+      return;
+    }
+
+    if (!reserva || !pendiente) {
+      setError('Esta reserva ya no está pendiente de pago.');
+      return;
+    }
+
+    // El saldo cubre todo el importe: no hace falta tarjeta.
+    if (soloSaldo) {
+      const miIntento = ++intento.current;
+
+      try {
+        setPagando(true);
+
+        const respuesta = await pedir(`/portal-cliente/reservas/${id}/pagar`, {
+          method: 'POST',
+          body: JSON.stringify({ usar_saldo: true, comprobante: comprobanteElegido() }),
+        });
+
+        setMensaje(
+          `¡Pago realizado con tu saldo a favor! Se usaron ${moneda(respuesta?.saldo_utilizado ?? saldoAplicado / 100)}.`
+        );
+        setUsarSaldo(false);
+
+        await cargarReserva();
+      } catch (e) {
+        if (miIntento === intento.current) {
+          setError(e.message || 'No pudimos procesar el pago con tu saldo.');
+        }
+      } finally {
+        if (miIntento === intento.current) setPagando(false);
+      }
+
+      return;
+    }
+
+    if (!esCorreo(correo)) {
+      setError('Ingresa un correo electrónico válido para el pago.');
+      return;
+    }
+
+    // Culqi no cobra menos de S/ 1.00
+    if (restoSoles > 0 && restoSoles < 100) {
+      setError('El monto mínimo para pagar con tarjeta es S/ 1.00. Si usas tu saldo a favor, el resto a pagar con tarjeta debe ser de al menos S/ 1.00.');
+      return;
+    }
+
+    if (!CULQI_KEY) {
+      setError('No está configurada la llave pública de Culqi.');
+      return;
+    }
+
+    const miIntento = ++intento.current;
+
+    try {
+      setEsperandoTarjeta(true);
+
+      let montoFinal = restoSoles;
+
+      if (metodoPago === 'Yape' && restoSoles > YAPE_MAX_CENTIMOS) {
+        throw new Error('Yape acepta pagos de hasta S/ 2,000. Usa tarjeta para este importe.');
+      }
+
+      if (metodoPago === 'Tarjeta' && monedaPago === 'USD') {
+        const cambio = await pedir(
+          `/portal-cliente/reservas/${id}/tipo-cambio`
+        );
+
+        // Este endpoint responde { tipo_cambio, total_dolares, ... } (no "usd").
+        const tcActual = Number(cambio.tipo_cambio);
+
+        if (!tcActual || !Number.isFinite(tcActual)) {
+          throw new Error('No se pudo obtener un tipo de cambio válido.');
+        }
+
+        setTipoCambio(tcActual);
+        montoFinal = reservaUsd && restoSoles === totalSoles
+          ? Math.round(Number(reserva.total_moneda) * 100) // mismo importe que cobrará el Backend
+          : Math.round(restoSoles / tcActual);
+
+        if (montoFinal <= 0) {
+          throw new Error('El importe convertido a dólares no es válido.');
+        }
+      }
+
+      // Yape (por Culqi): solo soles; se confirma al instante igual que la tarjeta.
+      const token = metodoPago === 'Yape'
+        ? await pedirTokenYape({ centimos: restoSoles, email: correo.trim() })
+        : await pedirTokenTarjeta({
+            centimos: montoFinal,
+            moneda: monedaPago,
+            email: correo.trim(),
+          });
+
+      if (miIntento !== intento.current) return; // la persona canceló mientras tanto
+
+      setEsperandoTarjeta(false);
+      setPagando(true);
+
+      const respuesta = await pedir(
+        `/portal-cliente/reservas/${id}/pagar`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            token,
+            moneda: monedaPago,
+            usar_saldo: usarSaldo,
+            comprobante: comprobanteElegido(),
+          }),
+        }
+      );
+
+      setMensaje(
+        `¡Pago realizado correctamente! ${
+          respuesta?.mensaje || 'Tu reserva está pagada.'
+        }${
+          respuesta?.saldo_utilizado > 0
+            ? ` Se usaron ${moneda(respuesta.saldo_utilizado)} de tu saldo a favor.`
+            : ''
+        }`
+      );
+      setUsarSaldo(false);
+
+      await cargarReserva();
+    } catch (e) {
+      if (miIntento !== intento.current) return;
+
+      setError(
+        e.message ||
+        'No pudimos procesar el pago. Verifica el estado antes de volver a intentarlo.'
+      );
+    } finally {
+      if (miIntento === intento.current) {
+        setPagando(false);
+        setEsperandoTarjeta(false);
+      }
+    }
+  }
+
+  // Si cerró el formulario de Culqi sin pagar, el botón se libera para volver a intentar.
+  function cancelarTarjeta() {
+    intento.current++;
+    setEsperandoTarjeta(false);
+    setPagando(false);
+  }
+
+  // Solo reservas pagadas. El importe vuelve como saldo a favor (no en efectivo).
+  // Primero se abre la ventana de confirmación; al confirmar se llama a cancelarReserva().
+  function pedirCancelacion() {
+    setError('');
+    setMensaje('');
+    setConfirmarCancelacion(true);
+  }
+
+  async function cancelarReserva() {
+    try {
+      setCancelando(true);
+
+      const r = await pedir(`/portal-cliente/reservas/${id}/cancelar`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+
+      setMensaje(
+        Number(r?.saldo_acreditado) > 0
+          ? `Reserva cancelada. Se acreditaron ${moneda(r.saldo_acreditado)} a tu saldo a favor. Te enviamos la confirmación por correo.`
+          : 'Reserva cancelada correctamente.'
+      );
+
+      await cargarReserva();
+    } catch (e) {
+      setError(e.message || 'No pudimos cancelar la reserva.');
+    } finally {
+      setCancelando(false);
+      setConfirmarCancelacion(false);
+    }
+  }
+
+  const nombrePaquete =
+    reserva?.paquete?.nombre ||
+    reserva?.paquete_nombre ||
+    reserva?.nombre_paquete ||
+    'Paquete turístico';
+
+  const fotoPaquete = reserva?.paquete?.foto_url;
+
+  return (
+    <main className="mr-pagina">
+      <div className="mr-contenedor">
+
+        <div className="mr-regresar">
+          <a href="#/mis-reservas">← Volver a mis reservas</a>
+          <span>VIAJAPERÚ / DETALLE DE RESERVA</span>
+        </div>
+
+        {estado === 'cargando' && (
+          <div className="mr-mensaje">
+            <div className="mr-spinner" />
+            <h2>Cargando tu reserva...</h2>
+            <p>Estamos preparando los detalles de tu viaje.</p>
+          </div>
+        )}
+
+        {estado === 'error' && (
+          <div className="mr-mensaje">
+            <h2>No pudimos cargar la reserva</h2>
+            <p>{error}</p>
+            <button className="mr-boton" onClick={cargarReserva}>
+              Intentar nuevamente
+            </button>
+          </div>
+        )}
+
+        {estado === 'ok' && reserva && (
+          <>
+            <header className="mr-encabezado">
+              <div>
+                <span className="mr-etiqueta">TU PRÓXIMA AVENTURA</span>
+                <h1>Detalle de reserva</h1>
+                <p>Consulta toda la información de tu experiencia de viaje.</p>
+              </div>
+
+              <span className={`mr-estado ${
+                pendiente ? 'mr-pendiente' : pagada ? 'mr-pagada' : 'mr-cancelada'
+              }`}>
+                <span />
+                {estadoTexto(reserva.estado)}
+              </span>
+            </header>
+
+            {/* Compra online: plazo para pagar (al vencer, los cupos vuelven a la salida) */}
+            {pendiente && reserva.expira_en && (
+              <CuentaRegresiva hasta={reserva.expira_en} texto="Tienes tiempo para pagar" onVencer={cargarReserva} />
+            )}
+            {vencidaReserva && (
+              <p className="vp-alerta" role="status">
+                El plazo para pagar esta reserva venció y sus cupos se liberaron. Si aún quieres viajar,
+                vuelve a reservar desde la página del paquete.
+              </p>
+            )}
+
+            <section className="mr-destino">
+              {fotoPaquete ? (
+                <img
+                  className="mr-foto"
+                  src={fotoPaquete}
+                  alt={nombrePaquete}
+                />
+              ) : (
+                <div className="mr-foto-vacia">Imagen no disponible</div>
+              )}
+
+              <div className="mr-destino-info">
+                <span className="mr-etiqueta">TU DESTINO</span>
+                <h2>{nombrePaquete}</h2>
+                <p>
+                  Código de reserva:{' '}
+                  <strong>
+                    {reserva.codigo || `VP-${String(reserva.id || id).padStart(6, '0')}`}
+                  </strong>
+                </p>
+              </div>
+            </section>
+
+            <div className="mr-columnas">
+              <div className="mr-columna-principal">
+
+                <section className="mr-seccion">
+                  <div className="mr-titulo-seccion">
+                    <h2>Información de tu viaje</h2>
+                    <p>Detalles principales de tu reserva</p>
+                  </div>
+
+                  <div className="mr-info-grid">
+                    <Info
+                      icono={<Icono nombre="calendario" />}
+                      titulo="Fecha y hora de salida"
+                      valor={fechaHoraSalida(reserva.fecha_inicio_viaje || reserva.fecha_salida)}
+                    />
+
+                    <Info
+                      icono={<Icono nombre="personas" />}
+                      titulo="Cantidad de viajeros"
+                      valor={reserva.num_personas || reserva.personas || 1}
+                    />
+
+                    <Info
+                      icono={<Icono nombre="recibo" />}
+                      titulo="Fecha de reserva"
+                      valor={fecha(reserva.creado_en)}
+                    />
+
+                    <Info
+                      icono={<Icono nombre="tarjeta" />}
+                      titulo="Fecha de pago"
+                      valor={
+                        reserva.pagada_en
+                          ? fecha(reserva.pagada_en)
+                          : 'Pendiente'
+                      }
+                    />
+
+                    <Info
+                      icono={<Icono nombre="tarjeta" />}
+                      titulo="Método de pago"
+                      valor={textoMetodos(reserva.metodos_pago)}
+                    />
+
+                    <Info
+                      icono={<Icono nombre="recibo" />}
+                      titulo="Monto pagado"
+                      valor={reserva.pagada_en ? totalReserva(reserva) : 'Aún no pagada'}
+                    />
+                  </div>
+                </section>
+
+                {Array.isArray(reserva.itinerario) && reserva.itinerario.length > 0 && (
+                  <section className="mr-seccion">
+                    <div className="mr-titulo-seccion">
+                      <h2>Itinerario</h2>
+                      <p>Actividades del paquete, día por día</p>
+                    </div>
+                    <div className="mr-itinerario">
+                      {itinerarioPorDia(reserva.itinerario).map(([dia, actividades]) => (
+                        <div key={dia} className="mr-dia">
+                          <strong>Día {dia}</strong>
+                          <ul>
+                            {actividades.map((a, k) => (
+                              <li key={k}>
+                                {a.hora && <span className="mr-hora">{a.hora}</span>}
+                                {a.descripcion}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {(
+                    <section className="mr-seccion">
+                      <div className="mr-titulo-seccion">
+                        <h2>Pasajeros</h2>
+                        <p>
+                          {pasajeros(reserva).length}{' '}
+                          {pasajeros(reserva).length === 1 ? 'pasajero registrado' : 'pasajeros registrados'}: el titular y sus acompañantes
+                        </p>
+                      </div>
+
+                      <div className="mr-acompanantes">
+                        {pasajeros(reserva).map((persona, i) => (
+                          <div className="mr-persona" key={persona.id || i}>
+                            <span className="mr-avatar">
+                              {(persona.nombres || persona.nombre || 'A')
+                                .charAt(0)
+                                .toUpperCase()}
+                            </span>
+
+                            <div>
+                              <strong>
+                                {persona.nombres || persona.nombre || 'Acompañante'}{' '}
+                                {persona.apellidos || ''}
+                              </strong>
+                              <span>{persona.titular ? 'Titular' : `Acompañante ${i}`}</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+              </div>
+
+              <aside className="mr-resumen-pago">
+                <span className="mr-etiqueta">RESUMEN ECONÓMICO</span>
+                <h2>Resumen de tu reserva</h2>
+
+                <div className="mr-total-linea">
+                  <span>Importe total</span>
+                  <strong>{totalReserva(reserva)}</strong>
+                </div>
+
+                <div className="mr-total-linea">
+                  <span>Estado</span>
+                  <strong>{estadoTexto(reserva.estado)}</strong>
+                </div>
+
+                <div className="mr-total-destacado">
+                  <span>Total de la reserva</span>
+                  <strong>{totalReserva(reserva)}</strong>
+                  <small>
+                    {reservaUsd
+                      ? `Precio en dólares. Equivale a ${moneda(reserva.total)} (tipo de cambio fijado al reservar: S/ ${Number(reserva.tipo_cambio).toFixed(2)}).`
+                      : 'Importe base en soles peruanos'}
+                  </small>
+                </div>
+
+                {pendiente ? (
+                  <div className="mr-pago">
+                    <h3>Realiza tu pago</h3>
+                    <p>Selecciona tu medio de pago y moneda.</p>
+
+                    {saldo > 0 && (
+                      <label className="mr-saldo-opcion">
+                        <input
+                          type="checkbox"
+                          checked={usarSaldo}
+                          onChange={(e) => {
+                            setUsarSaldo(e.target.checked);
+                            setError('');
+                            setMensaje('');
+                          }}
+                          disabled={pagando || esperandoTarjeta}
+                        />
+                        <span>
+                          Usar mi saldo a favor ({moneda(saldo)})
+                          {usarSaldo && (
+                            <small>
+                              {saldoAplicado > 0
+                                ? `Se descuentan ${moneda(saldoAplicado / 100)} del precio. `
+                                : ''}
+                              {saldoUsable < saldo && (
+                                tipoComp === 'Factura'
+                                  ? saldoUsable > 0
+                                    ? `Con esta factura puedes usar ${moneda(saldoUsable)}: el resto de tu saldo viene de boletas o de facturas a otro RUC. `
+                                    : 'Tu saldo viene de boletas o de facturas a otro RUC: para usarlo elige boleta o ese mismo RUC. '
+                                  : saldoUsable > 0
+                                    ? `Con boleta puedes usar ${moneda(saldoUsable)}: el resto de tu saldo viene de facturas y se usa eligiendo factura con el mismo RUC. `
+                                    : 'Tu saldo viene de facturas: para usarlo elige factura con el mismo RUC. '
+                              )}
+                            </small>
+                          )}
+                        </span>
+                      </label>
+                    )}
+
+                    <label>Comprobante</label>
+                    <div className="mr-opciones">
+                      {[
+                        ['Boleta', 'Boleta de venta', 'A nombre del titular'],
+                        ['Factura', 'Factura', 'Con el RUC de tu empresa o negocio'],
+                      ].map(([valor, titulo, detalle]) => (
+                        <button
+                          key={valor}
+                          type="button"
+                          className={`mr-opcion ${tipoComp === valor ? 'mr-opcion-activa' : ''}`}
+                          onClick={() => { setTipoComp(valor); setError(''); }}
+                          disabled={pagando || esperandoTarjeta}
+                          aria-pressed={tipoComp === valor}
+                        >
+                          <strong>{titulo}</strong>
+                          <small>{detalle}</small>
+                        </button>
+                      ))}
+                    </div>
+
+                    {tipoComp === 'Factura' && (
+                      <div className="mr-factura">
+                        <label htmlFor="mr-ruc">RUC</label>
+                        <div className="mr-ruc">
+                          <input
+                            id="mr-ruc"
+                            inputMode="numeric"
+                            maxLength={11}
+                            value={fac.ruc}
+                            onChange={(e) => {
+                              setFac({ ...fac, ruc: e.target.value.replace(/\D/g, '').slice(0, 11) });
+                              setBusqRuc({ estado: 'idle', msg: '' });
+                            }}
+                            placeholder="20123456789"
+                            disabled={pagando || esperandoTarjeta}
+                          />
+                          <button
+                            type="button"
+                            className="mr-ruc-buscar"
+                            onClick={buscarRuc}
+                            disabled={pagando || esperandoTarjeta || busqRuc.estado === 'buscando'}
+                          >
+                            {busqRuc.estado === 'buscando' ? 'Buscando…' : 'Buscar RUC'}
+                          </button>
+                        </div>
+                        {busqRuc.msg && (
+                          <p className={busqRuc.estado === 'ok' ? 'mr-ruc-ok' : 'mr-ruc-aviso'} role="status">{busqRuc.msg}</p>
+                        )}
+
+                        <label htmlFor="mr-razon">Razón social</label>
+                        <input
+                          id="mr-razon"
+                          maxLength={200}
+                          value={fac.razon}
+                          onChange={(e) => setFac({ ...fac, razon: e.target.value })}
+                          disabled={pagando || esperandoTarjeta}
+                        />
+
+                        <label htmlFor="mr-direccion">Dirección fiscal</label>
+                        <input
+                          id="mr-direccion"
+                          maxLength={250}
+                          value={fac.direccion}
+                          onChange={(e) => setFac({ ...fac, direccion: e.target.value })}
+                          disabled={pagando || esperandoTarjeta}
+                        />
+                      </div>
+                    )}
+
+                    {usarSaldo && saldoAplicado > 0 && (
+                      <div className="mr-desglose" aria-live="polite">
+                        <div><span>Precio del paquete</span><span>{moneda(totalSoles / 100)}</span></div>
+                        <div className="mr-desglose-saldo">
+                          <span>Saldo a favor descontado</span><span>- {moneda(saldoAplicado / 100)}</span>
+                        </div>
+                        <div className="mr-desglose-total"><span>A pagar</span><strong>{moneda(restoSoles / 100)}</strong></div>
+                        <small>
+                          Tu {tipoComp === 'Factura' ? 'factura' : 'boleta'} mostrará el precio completo y el saldo
+                          descontado como anticipo, con el comprobante de donde salió.
+                        </small>
+                      </div>
+                    )}
+
+                    {soloSaldo && (
+                      <>
+                        <div className="mr-cobro">
+                          <span>Importe a cobrar con tarjeta</span>
+                          <strong>{moneda(0)}</strong>
+                        </div>
+
+                        <button
+                          type="button"
+                          className="mr-boton mr-boton-pagar"
+                          onClick={pagar}
+                          disabled={pagando}
+                        >
+                          {pagando ? 'Procesando pago...' : 'Pagar con mi saldo a favor →'}
+                        </button>
+                      </>
+                    )}
+
+                    {!soloSaldo && (
+                    <>
+
+                    {PAGO_YAPE && (
+                    <>
+                    <label>Medio de pago</label>
+
+                    <div className="mr-opciones">
+                      <button
+                        type="button"
+                        className={`mr-opcion ${metodoPago === 'Tarjeta' ? 'mr-opcion-activa' : ''}`}
+                        onClick={() => seleccionarMetodo('Tarjeta')}
+                        disabled={pagando || esperandoTarjeta}
+                        aria-pressed={metodoPago === 'Tarjeta'}
+                      >
+                        <span><Icono nombre="tarjeta" tamano={24} /></span>
+                        <strong>Tarjeta</strong>
+                        <small>Pago seguro con Culqi</small>
+                      </button>
+
+                      <button
+                        type="button"
+                        className={`mr-opcion ${metodoPago === 'Yape' ? 'mr-opcion-activa' : ''}`}
+                        onClick={() => seleccionarMetodo('Yape')}
+                        disabled={pagando || esperandoTarjeta}
+                        aria-pressed={metodoPago === 'Yape'}
+                      >
+                        <span><Icono nombre="celular" tamano={24} /></span>
+                        <strong>Yape</strong>
+                        <small>Con código de aprobación</small>
+                      </button>
+                    </div>
+                    </>
+                    )}
+
+                    {metodoPago === 'Tarjeta' && (
+                      <>
+                        {PAGO_USD && (
+                        <>
+                        <label>Moneda de pago</label>
+
+                        <div className="mr-opciones mr-monedas">
+                          <button
+                            type="button"
+                            className={`mr-opcion mr-opcion-moneda ${monedaPago === 'PEN' ? 'mr-opcion-activa' : ''}`}
+                            onClick={() => seleccionarMoneda('PEN')}
+                            disabled={pagando || esperandoTarjeta}
+                            aria-pressed={monedaPago === 'PEN'}
+                          >
+                            <strong>S/ PEN</strong>
+                            <small>Soles peruanos</small>
+                          </button>
+
+                          <button
+                            type="button"
+                            className={`mr-opcion mr-opcion-moneda ${monedaPago === 'USD' ? 'mr-opcion-activa' : ''}`}
+                            onClick={() => seleccionarMoneda('USD')}
+                            disabled={
+                              pagando ||
+                              esperandoTarjeta ||
+                              !tipoCambio ||
+                              cargandoCambio
+                            }
+                            aria-pressed={monedaPago === 'USD'}
+                          >
+                            <strong>US$ USD</strong>
+                            <small>Dólares</small>
+                          </button>
+                        </div>
+
+                        {monedaPago === 'USD' && (
+                          <div className="mr-cambio">
+                            {tipoCambio
+                              ? `Tipo de cambio: S/ ${tipoCambio.toFixed(2)} por US$ 1`
+                              : 'No hay tipo de cambio disponible.'}
+                          </div>
+                        )}
+                        </>
+                        )}
+
+                        {/* Paquete con precio en dólares: el cobro con tarjeta es en soles */}
+                        {!PAGO_USD && reservaUsd && (
+                          <div className="mr-cambio">
+                            Este paquete tiene precio en dólares ({totalReserva(reserva)}). El pago se cobra en soles al tipo
+                            de cambio fijado al reservar: S/ {Number(reserva.tipo_cambio).toFixed(2)} por US$ 1.
+                          </div>
+                        )}
+
+                        <div className="mr-cobro">
+                          <span>Importe a cobrar</span>
+                          <strong>{montoMostrado}</strong>
+                        </div>
+
+                        <label htmlFor="mr-correo">Correo electrónico</label>
+                        <input
+                          id="mr-correo"
+                          type="email"
+                          value={correo}
+                          onChange={(e) => setCorreo(e.target.value)}
+                          placeholder="cliente@correo.com"
+                          disabled={pagando || esperandoTarjeta}
+                        />
+
+                        <button
+                          type="button"
+                          className="mr-boton mr-boton-pagar"
+                          onClick={pagar}
+                          disabled={
+                            pagando ||
+                            esperandoTarjeta ||
+                            (monedaPago === 'USD' &&
+                              (!tipoCambio || cargandoCambio))
+                          }
+                        >
+                          {esperandoTarjeta
+                            ? 'Esperando la tarjeta...'
+                            : pagando
+                              ? 'Procesando pago...'
+                              : 'Pagar con tarjeta →'}
+                        </button>
+
+                        {esperandoTarjeta && (
+                          <button
+                            type="button"
+                            className="mr-boton mr-boton-cancelar"
+                            onClick={cancelarTarjeta}
+                          >
+                            Cancelar
+                          </button>
+                        )}
+
+                        <small className="mr-seguridad">
+                          <Icono nombre="candado" tamano={14} /> Pago con tarjeta procesado de forma segura mediante Culqi.
+                        </small>
+                      </>
+                    )}
+
+                    {metodoPago === 'Yape' && (
+                      <>
+                        <div className="mr-cobro">
+                          <span>Importe a pagar con Yape</span>
+                          <strong>{moneda(restoSoles / 100)}</strong>
+                        </div>
+
+                        <ol className="mr-yape-pasos">
+                          <li>Abre tu app <b>Yape</b> y busca la opción <b>Código de aprobación</b>.</li>
+                          <li>Pulsa <b>Pagar con Yape</b>, escribe tu celular y ese código (dura 2 minutos).</li>
+                          <li>El pago se confirma al instante y te enviamos el comprobante por correo.</li>
+                        </ol>
+
+                        <label htmlFor="mr-correo-yape">Correo electrónico</label>
+                        <input
+                          id="mr-correo-yape"
+                          type="email"
+                          value={correo}
+                          onChange={(e) => setCorreo(e.target.value)}
+                          placeholder="cliente@correo.com"
+                          disabled={pagando || esperandoTarjeta}
+                        />
+
+                        {restoSoles > YAPE_MAX_CENTIMOS ? (
+                          <div className="mr-alerta mr-alerta-error" role="alert">
+                            Yape acepta pagos de hasta S/ 2,000. Para este importe usa tarjeta.
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="mr-boton mr-boton-pagar mr-boton-yape"
+                            onClick={pagar}
+                            disabled={pagando || esperandoTarjeta}
+                          >
+                            {esperandoTarjeta
+                              ? 'Esperando Yape...'
+                              : pagando
+                                ? 'Procesando pago...'
+                                : 'Pagar con Yape →'}
+                          </button>
+                        )}
+
+                        {esperandoTarjeta && (
+                          <button
+                            type="button"
+                            className="mr-boton mr-boton-cancelar"
+                            onClick={cancelarTarjeta}
+                          >
+                            Cancelar
+                          </button>
+                        )}
+
+                        <small className="mr-seguridad">
+                          <Icono nombre="candado" tamano={14} /> Pago con Yape procesado de forma segura mediante Culqi.
+                        </small>
+                      </>
+                    )}
+                    </>
+                    )}
+
+                    <small className="mr-terminos">
+                      Al pagar aceptas los <a href="#/terminos">Términos y condiciones</a> y la{' '}
+                      <a href="#/cancelaciones">Política de cancelaciones</a>.
+                    </small>
+                  </div>
+                ) : pagada ? (
+                  <div className="mr-pago-completo">
+                    <span><Icono nombre="check" tamano={26} /></span>
+                    <strong>Reserva pagada</strong>
+                    <p>Tu pago ha sido registrado correctamente.</p>
+                    <a
+                      href={`#/mi-comprobante/${id}`}
+                      className="mr-boton mr-boton-comprobante"
+                    >
+                      <Icono nombre="recibo" tamano={18} />
+                      Ver mi comprobante
+                    </a>
+
+                    {pagadaConSaldo ? (
+                      <small className="mr-nota-cancelar">
+                        Esta reserva se pagó con saldo a favor: para cancelarla comunícate con ViajaPerú.
+                      </small>
+                    ) : faltanMenosDe24h ? (
+                      <small className="mr-nota-cancelar">
+                        Ya no es posible cancelarla: faltan 24 horas o menos para el viaje.
+                      </small>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="mr-boton mr-boton-cancelar"
+                          onClick={pedirCancelacion}
+                          disabled={cancelando}
+                        >
+                          {cancelando ? 'Cancelando...' : 'Cancelar reserva'}
+                        </button>
+                        <small className="mr-nota-cancelar">
+                          Puedes cancelar hasta 24 horas antes del viaje. Todo lo que pagaste vuelve como saldo a favor.
+                        </small>
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <div className="mr-pago-completo mr-pago-cancelado">
+                    <span><Icono nombre="x" tamano={26} /></span>
+                    <strong>
+                      {cancelada ? 'Reserva cancelada' : estadoTexto(reserva.estado)}
+                    </strong>
+                    <p>
+                      {cancelada
+                        ? 'Esta reserva fue cancelada. Si correspondía, el importe se acreditó como saldo a favor.'
+                        : 'Esta reserva no admite pagos.'}
+                    </p>
+                  </div>
+                )}
+              </aside>
+            </div>
+
+            {mensaje && (
+              <div className="mr-alerta mr-alerta-exito" role="status">
+                {mensaje}
+              </div>
+            )}
+
+            {error && (
+              <div className="mr-alerta mr-alerta-error" role="alert">
+                {error}
+              </div>
+            )}
+
+            <footer className="mr-footer">
+              <a href="#/mis-reservas">← Regresar a mis reservas</a>
+            </footer>
+          </>
+        )}
+      </div>
+
+      {reserva && (
+        <Confirmar
+          abierto={confirmarCancelacion}
+          titulo="¿Seguro que quieres cancelar la reserva?"
+          confirmar="Sí, cancelar reserva"
+          volver="No, mantener mi reserva"
+          peligro
+          ocupado={cancelando}
+          onConfirmar={cancelarReserva}
+          onCerrar={() => setConfirmarCancelacion(false)}
+        >
+          <p>
+            Vas a cancelar la reserva <strong>{reserva.codigo}</strong>
+            {nombrePaquete ? <> de <strong>{nombrePaquete}</strong></> : null}.
+          </p>
+          <p>
+            Se liberarán los cupos y <strong>{moneda(reserva.total)}</strong> se acreditarán
+            como saldo a favor para tus próximas reservas en ViajaPerú.
+          </p>
+          <p>El saldo no es canjeable por dinero. Esta acción no se puede deshacer.</p>
+        </Confirmar>
+      )}
+    </main>
+  );
+}

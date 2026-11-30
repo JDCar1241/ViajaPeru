@@ -1,0 +1,21 @@
+/* TUR-57 · Empleados (paleta única de styles.css) */
+.em-aviso{margin:0 0 16px}
+.em-form{display:grid;gap:14px;margin-bottom:20px}
+.em-form h2{margin:0}
+.em-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px 18px}
+
+.em-herramientas{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between;margin-bottom:14px}
+.em-filtros{display:flex;flex-wrap:wrap;gap:8px}
+.em-filtro{padding:8px 16px;border:1px solid var(--line-d);border-radius:999px;background:#fff;color:var(--navy);font:600 14px "Figtree",sans-serif;cursor:pointer}
+.em-filtro--activo{border-color:var(--blue);background:var(--sky);color:var(--blue)}
+
+.em-tabla-envoltura{overflow-x:auto;border:1px solid var(--line);border-radius:var(--radio);background:#fff}
+.em-tabla{width:100%;border-collapse:collapse;font-size:14px}
+.em-tabla th{padding:10px 12px;background:var(--sky);color:var(--navy);font-size:12px;text-align:left;text-transform:uppercase;letter-spacing:.03em}
+.em-tabla td{padding:10px 12px;border-top:1px solid var(--line);vertical-align:middle}
+.em-inactivo td{color:var(--muted)}
+.em-etiqueta{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;background:var(--sky);color:var(--blue);font-size:11px;font-weight:700}
+.em-estado{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700}
+.em-estado--activo{background:var(--ok-bg);color:var(--ok)}
+.em-estado--inactivo{background:var(--error-bg);color:var(--error)}
+.em-acciones{display:flex;gap:8px;justify-content:flex-end;white-space:nowrap}

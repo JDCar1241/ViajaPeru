@@ -1,0 +1,917 @@
+
+.mr-pagina {
+  padding: 56px 32px 96px;
+  background: transparent;
+  color: var(--ink);
+}
+
+.mr-contenedor {
+  width: min(1120px, 100%);
+  margin: auto;
+}
+
+.mr-regresar {
+  display: flex;
+  justify-content: space-between;
+  gap: 15px;
+  margin-bottom: 25px;
+  font-size: 12px;
+}
+
+.mr-regresar a,
+.mr-footer a {
+  color: var(--blue);
+  font-weight: 750;
+  text-decoration: none;
+}
+
+.mr-regresar span {
+  color: var(--muted);
+  font-weight: 750;
+  letter-spacing: 1px;
+}
+
+.mr-encabezado {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 32px;
+}
+
+.mr-etiqueta {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+
+.mr-encabezado .mr-etiqueta {
+  color: var(--blue);
+}
+
+.mr-encabezado h1 {
+  margin: 0;
+}
+
+.mr-encabezado p {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 16px;
+}
+
+.mr-estado {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 15px;
+  border-radius: 30px;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.mr-estado > span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.mr-pendiente {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.mr-pagada {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.mr-cancelada {
+  background: var(--error-bg);
+  color: var(--error);
+}
+
+.mr-destino {
+  display: flex;
+  align-items: center;
+  gap: 25px;
+  margin: 22px 0;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  background: white;
+}
+
+.mr-foto,
+.mr-foto-vacia {
+  flex: 0 0 190px;
+  width: 190px;
+  height: 135px;
+  border-radius: 13px;
+  object-fit: cover;
+  background: var(--bg);
+}
+
+.mr-foto-vacia {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.mr-destino-info h2 {
+  margin: 5px 0 10px;
+  color: var(--navy);
+  font-size: 24px;
+  font-weight: 850;
+}
+
+.mr-destino-info p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.mr-destino-info p strong {
+  color: var(--blue);
+}
+
+.mr-columnas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 350px;
+  align-items: start;
+  gap: 22px;
+}
+
+.mr-columna-principal {
+  display: grid;
+  gap: 20px;
+}
+
+/* Solo el resumen de pago queda fijo al bajar (las secciones con sticky se montaban unas sobre otras) */
+.mr-resumen-pago {
+  position: sticky;
+  top: 96px;
+}
+
+.mr-titulo-seccion h2,
+.mr-resumen-pago h2 {
+  margin: 0;
+  color: var(--navy);
+  font-size: 19px;
+  font-weight: 850;
+}
+
+.mr-titulo-seccion p {
+  margin: 6px 0 20px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.mr-info-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 15px;
+}
+
+.mr-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.mr-info-icono {
+  display: grid;
+  place-items: center;
+  flex: 0 0 43px;
+  width: 43px;
+  height: 43px;
+  border-radius: 12px;
+  background: var(--sky);
+  font-size: 19px;
+}
+
+.mr-info > div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.mr-info-titulo {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.mr-info strong {
+  color: var(--navy);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.mr-acompanantes {
+  display: grid;
+  gap: 12px;
+}
+
+.mr-persona {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.mr-avatar {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--sky);
+  color: var(--blue);
+  font-weight: 850;
+}
+
+.mr-persona div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mr-persona strong {
+  color: var(--navy);
+  font-size: 13px;
+}
+
+.mr-persona div span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.mr-resumen-pago {
+  position: sticky;
+  top: 20px;
+}
+
+.mr-resumen-pago h2 {
+  margin-bottom: 22px;
+}
+
+.mr-total-linea {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 14px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.mr-total-linea strong {
+  color: var(--navy);
+}
+
+.mr-total-destacado {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 20px 0;
+  padding: 19px;
+  border-radius: 13px;
+  background: var(--sky);
+}
+
+.mr-total-destacado span {
+  color: var(--texto);
+  font-size: 11px;
+}
+
+.mr-total-destacado strong {
+  color: var(--blue);
+  font-size: 27px;
+  font-weight: 850;
+}
+
+.mr-total-destacado small {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.mr-pago {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.mr-pago h3 {
+  margin: 0 0 7px;
+  color: var(--navy);
+  font-size: 17px;
+}
+
+.mr-pago > p {
+  margin: 0 0 17px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.mr-pago label {
+  display: block;
+  margin: 14px 0 7px;
+  color: var(--texto);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.mr-pago select,
+.mr-pago input {
+  width: 100%;
+  min-height: 43px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: white;
+  color: var(--navy);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.mr-pago select:focus,
+.mr-pago input:focus {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px rgba(20, 86, 214, .12);
+}
+
+.mr-cambio {
+  margin-top: 9px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--texto);
+  font-size: 11px;
+}
+
+.mr-cobro {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin: 17px 0;
+}
+
+.mr-cobro span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.mr-cobro strong {
+  color: var(--blue);
+  font-size: 20px;
+  font-weight: 850;
+}
+
+.mr-metodos {
+  margin: 17px 0;
+}
+
+.mr-metodos > span {
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 850;
+  letter-spacing: 1px;
+}
+
+.mr-metodos > div {
+  display: flex;
+  gap: 9px;
+  margin-top: 9px;
+}
+
+.mr-metodo-tarjeta,
+.mr-metodo-yape {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--texto);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.mr-metodo-yape {
+  border-color: var(--line-d);
+  background: var(--sky);
+  color: var(--blue);
+}
+
+.mr-boton {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 44px;
+  padding: 12px 18px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--blue);
+  color: white;
+  font-size: 13px;
+  font-weight: 800;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.mr-boton-pagar {
+  width: 100%;
+  margin-top: 5px;
+  background: var(--blue);
+}
+
+.mr-boton:hover {
+  background: var(--blue-d);
+}
+
+.mr-boton:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.mr-seguridad {
+  display: block;
+  margin-top: 13px;
+  color: var(--muted);
+  font-size: 10px;
+  text-align: center;
+}
+
+.mr-pago-completo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 22px 10px;
+  border-radius: 12px;
+  background: var(--ok-bg);
+  text-align: center;
+}
+
+.mr-pago-completo > span {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  margin-bottom: 10px;
+  border-radius: 50%;
+  background: var(--ok-bg);
+  color: var(--ok);
+  font-size: 24px;
+}
+
+.mr-pago-completo strong {
+  color: var(--ok);
+}
+
+.mr-pago-completo p {
+  margin: 7px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.mr-pago-cancelado {
+  background: var(--error-bg);
+}
+
+.mr-pago-cancelado > span {
+  background: var(--error-bg);
+  color: var(--error);
+}
+
+.mr-pago-cancelado strong {
+  color: var(--error);
+}
+
+.mr-pago-cancelado p {
+  color: var(--muted);
+}
+
+.mr-boton-cancelar {
+  width: 100%;
+  margin-top: 8px;
+  border: 1px solid var(--blue);
+  background: white;
+  color: var(--blue);
+}
+
+.mr-boton-cancelar:hover {
+  background: var(--sky);
+}
+
+.mr-alerta {
+  margin-top: 20px;
+  padding: 14px 17px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.mr-alerta-exito {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.mr-alerta-error {
+  background: var(--error-bg);
+  color: var(--error);
+}
+
+.mr-footer {
+  margin-top: 25px;
+  text-align: center;
+  font-size: 13px;
+}
+
+.mr-mensaje {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 55px 20px;
+  border-radius: 16px;
+  background: white;
+  text-align: center;
+}
+
+.mr-mensaje h2 {
+  color: var(--navy);
+}
+
+.mr-mensaje p {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.mr-spinner {
+  width: 35px;
+  height: 35px;
+  border: 4px solid var(--sky);
+  border-top-color: var(--blue);
+  border-radius: 50%;
+  animation: mr-girar 0.8s linear infinite;
+}
+
+@keyframes mr-girar {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 850px) {
+  .mr-columnas {
+    grid-template-columns: 1fr;
+  }
+
+  .mr-resumen-pago {
+    position: static;
+  }
+}
+
+@media (max-width: 600px) {
+  .mr-regresar {
+    flex-direction: column;
+  }
+
+  .mr-destino {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 15px;
+  }
+
+  .mr-foto,
+  .mr-foto-vacia {
+    width: 100%;
+    height: 190px;
+    flex-basis: auto;
+  }
+
+  .mr-destino-info h2 {
+    font-size: 20px;
+  }
+
+  .mr-seccion,
+  .mr-resumen-pago {
+    padding: 19px 15px;
+  }
+
+  .mr-info-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .mr-estado {
+    white-space: normal;
+  }
+}
+
+/* Selectores de medios de pago y moneda */
+.mr-opciones {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 10px 0 20px;
+}
+
+.mr-opcion {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--navy);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color .2s, background .2s, transform .2s;
+}
+
+.mr-opcion:hover:not(:disabled) {
+  border-color: var(--blue);
+  transform: translateY(-2px);
+}
+
+.mr-opcion:focus-visible {
+  outline: 3px solid rgba(20, 86, 214, .25);
+  outline-offset: 2px;
+}
+
+.mr-opcion-activa {
+  border: 2px solid var(--blue);
+  background: var(--sky);
+  color: var(--blue);
+}
+
+.mr-opcion > span {
+  font-size: 23px;
+}
+
+.mr-opcion strong {
+  font-size: 15px;
+}
+
+.mr-opcion small {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.mr-opcion:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+.mr-monedas {
+  margin-bottom: 12px;
+}
+
+.mr-opcion-moneda {
+  align-items: center;
+  text-align: center;
+}
+
+@media (max-width: 420px) {
+  .mr-opciones {
+    gap: 7px;
+  }
+
+  .mr-opcion {
+    padding: 12px 9px;
+  }
+}
+
+/* Opción de usar el saldo a favor al pagar */
+.mr-pago .mr-saldo-opcion {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 10px 0 14px;
+  line-height: 1.4;
+  padding: 12px 14px;
+  border: 1px solid var(--ok-bg);
+  border-radius: 10px;
+  background: var(--ok-bg);
+  color: var(--ok);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mr-pago .mr-saldo-opcion input {
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  flex-shrink: 0;
+  padding: 0;
+  accent-color: var(--ok);
+}
+
+.mr-saldo-opcion small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+/* Nota bajo el botón de cancelar reserva */
+.mr-nota-cancelar {
+  display: block;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: center;
+}
+
+
+/* HU-006 · Pago con Yape (por Culqi, confirmación al instante) */
+.mr-yape-pasos {
+  margin: 4px 0 6px;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--texto);
+}
+
+.mr-boton-yape {
+  background: var(--blue);
+  border-color: var(--blue);
+}
+
+.mr-boton-yape:hover:not(:disabled) {
+  background: var(--blue-d);
+}
+
+/* Celular: mismos márgenes que el resto de páginas */
+@media (max-width: 860px) {
+  .mr-pagina {
+    padding: 32px 16px 64px;
+  }
+}
+
+/* Botón "Ver mi comprobante" (reserva pagada) */
+.mr-boton-comprobante {
+  gap: 9px;
+  width: 100%;
+  margin-top: 16px;
+  background: var(--ok);
+  box-shadow: var(--sombra-s);
+  font-size: 14px;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.mr-boton-comprobante:hover {
+  background: var(--ok);
+  filter: brightness(0.92);
+  transform: translateY(-1px);
+}
+
+.mr-boton-comprobante:focus-visible {
+  outline: 3px solid var(--sky);
+  outline-offset: 2px;
+}
+
+/* Aviso de aceptación de términos bajo el pago */
+.mr-terminos {
+  display: block;
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.mr-terminos a {
+  color: var(--blue);
+  font-weight: 600;
+}
+
+/* Factura en el pago online */
+.mr-factura {
+  margin-top: 4px;
+}
+
+.mr-ruc {
+  display: flex;
+  gap: 8px;
+}
+
+.mr-ruc input {
+  flex: 1;
+}
+
+.mr-ruc-buscar {
+  flex: none;
+  padding: 0 16px;
+  border: 1px solid var(--line-d);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--blue);
+  font: 600 13px "Figtree", sans-serif;
+  cursor: pointer;
+}
+
+.mr-ruc-buscar:hover:not(:disabled) {
+  background: var(--sky);
+}
+
+.mr-ruc-ok,
+.mr-ruc-aviso {
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+
+.mr-ruc-ok {
+  color: var(--ok);
+}
+
+.mr-ruc-aviso {
+  color: var(--warn);
+}
+
+/* TUR-51: itinerario en el detalle de la reserva */
+.mr-itinerario {
+  display: grid;
+  gap: 14px;
+}
+
+.mr-dia strong {
+  color: var(--navy);
+}
+
+.mr-dia ul {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mr-dia li {
+  display: flex;
+  gap: 10px;
+  color: var(--texto);
+  font-size: 14px;
+}
+
+.mr-hora {
+  flex: none;
+  min-width: 48px;
+  font-weight: 700;
+  color: var(--blue);
+}
+
+/* Desglose antes de pagar con saldo a favor: precio, saldo descontado (anticipo) y lo que se paga */
+.mr-desglose {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  font-size: 13px;
+}
+
+.mr-desglose > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mr-desglose-saldo {
+  color: var(--ok);
+  font-weight: 700;
+}
+
+.mr-desglose-total {
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  color: var(--navy);
+  font-weight: 800;
+}
+
+.mr-desglose-total strong {
+  color: var(--blue);
+  font-size: 16px;
+}
+
+.mr-desglose small {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
