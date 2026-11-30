@@ -16,7 +16,8 @@ const VACIO = {
   nombres: '', apellido_paterno: '', apellido_materno: '', tipo_documento: 'DNI', numero_documento: '',
   correo: '', correo_confirmacion: '', telefono: '', rol: 'Recepcionista',
 };
-const RE_CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const sinTildes = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const RE_CORREO =/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const normalCorreo = (c) => String(c || '').trim().toLowerCase();
 
 // Alta de empleado: el correo se escribe dos veces (a ese correo llega la contraseña temporal).
@@ -70,10 +71,11 @@ export default function AdminEmpleados() {
   }
 
   const empleados = datos?.empleados || [];
-  const texto = q.trim().toLowerCase();
+  // Filtro por estado + texto (nombre, apellidos, DNI o correo). Sin tildes: "perez" encuentra "Pérez".
+  const texto = sinTildes(q.trim());
   const visibles = empleados.filter((e) =>
     (filtro === 'todos' || (filtro === 'activos' ? e.activo : !e.activo)) &&
-    (!texto || `${e.nombres} ${e.apellido_paterno} ${e.apellido_materno} ${e.numero_documento} ${e.correo}`.toLowerCase().includes(texto)));
+    (!texto || sinTildes(`${e.nombres} ${e.apellido_paterno} ${e.apellido_materno} ${e.numero_documento} ${e.correo}`).includes(texto)));
 
   const abrirNuevo = () => { setForm({ ...VACIO }); setErrores({}); setAviso(null); setBusqDoc({ estado: 'idle', msg: '' }); };
   const abrirEdicion = (e) => {
@@ -262,7 +264,7 @@ export default function AdminEmpleados() {
           ))}
         </div>
         <label className="fld ad-buscar">Buscar
-          <input type="search" placeholder="Nombre, DNI o correo" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input type="search" placeholder="Nombre, apellido, DNI o correo" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
       </div>
 

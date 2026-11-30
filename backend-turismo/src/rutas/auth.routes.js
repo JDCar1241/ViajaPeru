@@ -99,6 +99,11 @@ router.post('/login', limitarLogin, async (req, res, next) => {
     if (error?.code === 'email_not_confirmed' || /email not confirmed/i.test(error?.message || '')) {
       return fallo(res, 403, 'Confirma tu correo para poder iniciar sesión. Revisa tu bandeja de entrada y la carpeta de spam.');
     }
+    // Empleado desactivado: al desactivarlo también se bloquea en Supabase Auth (ban), que rechaza el login
+    // antes de llegar al perfil. Se avisa que la cuenta está desactivada, no "contraseña incorrecta".
+    if (error?.code === 'user_banned' || /user is banned/i.test(error?.message || '')) {
+      return fallo(res, 403, MSG_DESACTIVADA);
+    }
     if (error || !data?.session) return fallo(res, 401, 'Correo o contraseña incorrectos.');
 
     const perfil = await obtenerPerfil(data.user.id);

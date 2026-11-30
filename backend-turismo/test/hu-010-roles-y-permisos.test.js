@@ -315,10 +315,27 @@ describe('HU-010 · Editar, activar y desactivar', () => {
     assert.equal(r.cuerpo.errores.rol, 'No puedes cambiar tu propio rol.');
   });
 
+  test('el gerente principal edita los datos y el estado de otro gerente', async () => {
+    const r = await editar(gerente2.id, { ...NUEVO, telefono: '+51922333444', rol: 'Administrador' });
+    assert.equal(r.status, 200);
+    assert.equal(r.cuerpo.empleado.rol, 'Administrador');
+    assert.equal(r.cuerpo.empleado.nombres, 'Rosa');
+    assert.equal(r.cuerpo.empleado.telefono, '+51922333444');
+
+    const r2 = await desactivar(gerente2.id);
+    assert.equal(r2.status, 200);
+    assert.equal(r2.cuerpo.empleado.activo, false);
+    const r3 = await app.pedir('POST', `/api/empleados/${gerente2.id}/activar`, { token: principal.token });
+    assert.equal(r3.cuerpo.empleado.activo, true);
+  });
+
   test('solo el principal edita a otros gerentes', async () => {
     const r = await editar(principal.id, NUEVO, gerente2.token);
     assert.equal(r.status, 403);
     assert.equal(r.cuerpo.mensaje, 'Solo el gerente principal puede editar, activar o desactivar a otros gerentes.');
+    // Los datos del otro gerente no cambian
+    assert.equal(personal[0].nombres, 'Nombre');
+    assert.equal(bd.consultas('perfiles').filter((q) => q.accion === 'update').length, 0);
   });
 
   test('a un guía con salidas futuras no se le cambia el rol', async () => {
@@ -365,6 +382,22 @@ describe('HU-010 · Editar, activar y desactivar', () => {
     assert.equal(r2.cuerpo.empleado.activo, true);
     assert.deepEqual(baneos, ['876000h', 'none']);
     assert.equal((await app.pedir('GET', '/api/guia/salidas', { token: guiaU.token })).status, 200);
+  });
+
+  test('un empleado desactivado (bloqueado en Supabase Auth) no puede iniciar sesión y se le dice por qué', async () => {
+    bd.estado.auth.signInWithPassword = async () => ({
+      data: { user: null, session: null }, error: { message: 'User is banned', code: 'user_banned', status: 400 },
+    });
+    const r = await app.pedir('POST', '/api/auth/login', { body: { correo: 'rosa@viajaperu.pe', clave: 'Clave1234' } });
+    assert.equal(r.status, 403);
+    assert.equal(r.cuerpo.mensaje, MSG_DESACTIVADA);
+    assert.equal(r.cuerpo.token, undefined);
+  });
+
+  test('contraseña equivocada: 401 "Correo o contraseña incorrectos."', async () => {
+    const r = await app.pedir('POST', '/api/auth/login', { body: { correo: 'rosa@viajaperu.pe', clave: 'Otra1234' } });
+    assert.equal(r.status, 401);
+    assert.equal(r.cuerpo.mensaje, 'Correo o contraseña incorrectos.');
   });
 
   test('un empleado desactivado no puede iniciar sesión (aunque su contraseña sea correcta)', async () => {
