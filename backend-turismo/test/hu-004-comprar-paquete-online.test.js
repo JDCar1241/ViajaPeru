@@ -10,6 +10,8 @@ import { bd, ok, err, factiliza, reiniciar, usuario, crearApp, isoEnDias, nacimi
 import { cuentaCliente } from './apoyo/datos.js';
 
 const { default: portal } = await import('../src/rutas/portal-cliente.routes.js');
+const { default: registro } = await import('../src/rutas/registro.routes.js');
+const { default: auth } = await import('../src/rutas/auth.routes.js');
 const { MINUTOS_APARTADO, MINUTOS_PAGO } = await import('../src/servicios/vencimientos.js');
 
 const RENIEC = {
@@ -23,7 +25,7 @@ let cliente;
 let borrador; // fila de la reserva en estado Borrador
 
 before(async () => {
-  app = await crearApp([['/api/portal-cliente', portal]]);
+  app = await crearApp([['/api/portal-cliente', portal], ['/api/clientes', registro], ['/api/auth', auth]]);
 });
 after(() => app.cerrar());
 
@@ -48,6 +50,70 @@ const completar = (body, id = 40) => app.pedir('POST', `/api/portal-cliente/rese
 
 const ACOMPANANTE = { tipo_documento: 'DNI', nro_documento: '71234567', apellidos: 'Pérez Ruiz', nombres: 'Ana', fecha_nacimiento: nacimientoConEdad(30) };
 const completo = (extra = {}) => ({ modo_titular: 'perfil', acompanantes: [ACOMPANANTE], declaracion_jurada: true, ...extra });
+
+describe('HU-004 · Crear cuenta (POST /api/clientes/registro)', () => {
+  // Datos válidos de una persona que figura en RENIEC (ver RENIEC arriba)
+  const NUEVA = {
+    tipo_documento: 'DNI', numero_documento: '45678912', nombres: 'Juan Carlos',
+    apellido_paterno: 'Pérez', apellido_materno: 'López', fecha_nacimiento: nacimientoConEdad(30),
+    correo: 'nuevo@correo.pe', telefono: '+51987654321', clave: 'Segura123',
+  };
+  const registrar = (body) => app.pedir('POST', '/api/clientes/registro', { body });
+  let perfilesGuardados;
+
+  beforeEach(() => {
+    perfilesGuardados = [];
+    // Sin cuentas previas con ese correo o documento; el upsert guarda el perfil
+    bd.tabla('perfiles', (q) => {
+      if (q.accion === 'upsert') { perfilesGuardados.push(q.valores); return ok(null); }
+      return ok(null);
+    });
+  });
+
+  test('con datos válidos crea la cuenta (rol Cliente) y pide confirmar el correo, sin iniciar sesión', async () => {
+    const r = await registrar(NUEVA);
+    assert.equal(r.status, 201);
+    assert.equal(r.cuerpo.mensaje, 'Te enviamos un correo para confirmar tu cuenta.');
+    assert.equal(r.cuerpo.token, undefined, 'no devuelve sesión: primero hay que confirmar el correo');
+
+    assert.equal(perfilesGuardados.length, 1);
+    assert.equal(perfilesGuardados[0].rol, 'Cliente');
+    assert.equal(perfilesGuardados[0].correo, 'nuevo@correo.pe');
+    assert.equal(perfilesGuardados[0].nacionalidad, 'PER');
+    assert.deepEqual(factiliza.consultarPersona.llamadas.map((a) => a[1]), ['45678912']);
+  });
+
+  test('con datos incorrectos no crea la cuenta', async () => {
+    const casos = [
+      [{ correo: 'no-es-correo' }, 400, 'Escribe un correo válido.'],
+      [{ numero_documento: '4567' }, 422, 'Ingrese un DNI válido.'],
+      [{ clave: 'corta' }, 400, 'La contraseña debe tener entre 8 y 72 caracteres, al menos una mayúscula y un número.'],
+      [{ nombres: 'Pedro' }, 422, 'Los nombres no coinciden con los datos oficiales.'],
+    ];
+    for (const [cambio, estado, mensaje] of casos) {
+      const r = await registrar({ ...NUEVA, ...cambio });
+      assert.equal(r.status, estado, JSON.stringify(cambio));
+      assert.equal(r.cuerpo.mensaje, mensaje);
+    }
+    assert.equal(perfilesGuardados.length, 0);
+  });
+
+  test('un correo ya registrado: 409', async () => {
+    bd.tabla('perfiles', (q) => ok(q.valorEq('correo') === 'nuevo@correo.pe' ? { id: 'otro' } : null));
+    const r = await registrar(NUEVA);
+    assert.equal(r.status, 409);
+    assert.equal(r.cuerpo.mensaje, 'El correo electrónico ya se encuentra registrado por otro usuario.');
+  });
+
+  test('no puede iniciar sesión hasta confirmar el correo', async () => {
+    bd.estado.auth.signInWithPassword = async () => ({
+      data: { user: null, session: null }, error: { message: 'Email not confirmed', code: 'email_not_confirmed' },
+    });
+    const r = await app.pedir('POST', '/api/auth/login', { body: { correo: 'nuevo@correo.pe', clave: 'Segura123' } });
+    assert.equal(r.status, 403);
+    assert.match(r.cuerpo.mensaje, /^Confirma tu correo para poder iniciar sesión/);
+  });
+});
 
 describe('HU-004 · Acceso', () => {
   test('el portal es solo para clientes (personal: 403, sin sesión: 401)', async () => {
@@ -93,7 +159,7 @@ describe('HU-004 · Paso 1: apartar cupos', () => {
     assert.equal(r.cuerpo.mensaje, 'Completa tus datos personales antes de reservar.');
   });
 
-  test('sin cupos suficientes: 409 con el mensaje de capacidad', async () => {
+  test('sin cupos suficientes o con cupos agotados: 409 con el mensaje de capacidad', async () => {
     bd.rpc('apartar_cupos', err('CUPOS_INSUFICIENTES'));
     const r = await apartar({ salida_id: 3, personas: 5 });
     assert.equal(r.status, 409);

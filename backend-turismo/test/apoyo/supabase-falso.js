@@ -143,6 +143,13 @@ export function crearSupabaseFalso() {
           ? { data: { user: { id: s.id, email: s.email } }, error: null }
           : { data: { user: null }, error: { message: 'invalid JWT' } };
       },
+      // Registro y login (lo que usa clienteAnon()). Se cambian con bd.estado.auth.signUp / signInWithPassword.
+      signUp: async (datos) => (estado.auth.signUp
+        ? estado.auth.signUp(datos)
+        : ok({ user: { id: '00000000-0000-4000-8000-0000000000bb', email: datos.email, identities: [{ id: 'x' }] }, session: null })),
+      signInWithPassword: async (datos) => (estado.auth.signInWithPassword
+        ? estado.auth.signInWithPassword(datos)
+        : { data: { user: null, session: null }, error: { message: 'Invalid login credentials', code: 'invalid_credentials' } }),
       admin: {
         createUser: async (datos) => (estado.auth.createUser ? estado.auth.createUser(datos) : ok({ user: { id: '00000000-0000-4000-8000-0000000000aa' } })),
         deleteUser: async (id) => (estado.auth.deleteUser ? estado.auth.deleteUser(id) : ok(null)),

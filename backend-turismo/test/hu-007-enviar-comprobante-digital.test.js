@@ -7,6 +7,13 @@ import assert from 'node:assert/strict';
 import { bd, ok, err, correo, reiniciar, usuario, crearApp } from './apoyo/entorno.js';
 import { comprobante } from './apoyo/datos.js';
 
+// Datos del emisor (config/empresa.js los lee al cargarse): deben ir antes de importar los servicios
+process.env.EMPRESA_NOMBRE = 'ViajaPerú';
+process.env.EMPRESA_RAZON_SOCIAL = 'Viajes Perú S.A.C.';
+process.env.EMPRESA_RUC = '20601234567';
+process.env.EMPRESA_DIRECCION = 'Av. El Sol 456, Cusco';
+
+const { representacion } = await import('../src/servicios/representacion-comprobante.js');
 const { emitirYEnviarComprobante, emitirBoletaAutomatica, enviarComprobantePorCorreo } = await import('../src/servicios/comprobante-digital.js');
 const { default: comprobantes } = await import('../src/rutas/comprobantes.routes.js');
 
@@ -109,6 +116,63 @@ describe('HU-007 · Emisión automática después del pago', () => {
     const [[envio]] = correo.enviarCorreo.llamadas;
     assert.doesNotMatch(envio.html, /<script>/);
     assert.match(envio.html, /&lt;script&gt;/);
+  });
+});
+
+describe('HU-007 · Campos que exige SUNAT (representación del comprobante)', () => {
+  test('boleta: emisor, denominación, serie-número, fecha, adquirente, detalle, IGV, total en letras y QR', () => {
+    const r = representacion(comprobante());
+
+    // Emisor (razón social, nombre comercial, RUC, domicilio fiscal)
+    assert.equal(r.emisor.razon_social, 'Viajes Perú S.A.C.');
+    assert.equal(r.emisor.nombre_comercial, 'ViajaPerú');
+    assert.equal(r.emisor.ruc, '20601234567');
+    assert.equal(r.emisor.domicilio_fiscal, 'Av. El Sol 456, Cusco');
+    assert.deepEqual(r.faltan_datos_emisor, []);
+
+    // Documento: denominación, serie y número correlativo, fecha de emisión
+    assert.equal(r.titulo, 'BOLETA DE VENTA');
+    assert.equal(r.tipo_documento_codigo, '03');
+    assert.equal(r.numero, 'B001-00000008');
+    assert.equal(r.fecha_emision, '2026-11-30T15:00:00.000Z');
+
+    // Adquirente con documento (catálogo 06: DNI = 1)
+    assert.deepEqual(
+      [r.adquirente.codigo_documento, r.adquirente.numero_documento, r.adquirente.nombre],
+      ['1', '45678912', 'Juan Carlos Pérez López'],
+    );
+
+    // Detalle: cantidad, unidad, descripción y precio
+    const [item] = r.items;
+    assert.equal(item.cantidad, 2);
+    assert.equal(item.unidad, 'ZZ');
+    assert.match(item.descripcion, /Machu Picchu Clásico/);
+    assert.equal(item.importe, 118);
+
+    // Totales: op. gravada + IGV 18 % = total, importe en letras y moneda
+    assert.equal(r.totales.igv_tasa, 0.18);
+    assert.equal(r.totales.op_gravada, 100);
+    assert.equal(r.totales.igv, 18);
+    assert.equal(r.totales.total, 118);
+    assert.equal(r.importe_letras, 'SON: CIENTO DIECIOCHO CON 00/100 SOLES');
+
+    // QR: RUC | tipo | serie | número | IGV | total | fecha | tipo doc. adquirente | número | ...
+    assert.match(r.qr_texto, /^20601234567\|03\|B001\|8\|18\.00\|118\.00\|2026-11-30\|1\|45678912\|/);
+  });
+
+  test('factura: razón social, RUC y dirección del comprador, y forma de pago', () => {
+    const r = representacion(comprobante({
+      tipo: 'Factura', serie: 'F001',
+      comprador: { tipo_documento: 'RUC', numero_documento: '20123456789', nombre: 'Turismo Andino SAC', direccion: 'Av. Sol 123' },
+    }));
+    assert.equal(r.titulo, 'FACTURA');
+    assert.equal(r.tipo_documento_codigo, '01');
+    assert.deepEqual(
+      [r.adquirente.codigo_documento, r.adquirente.numero_documento, r.adquirente.nombre, r.adquirente.direccion],
+      ['6', '20123456789', 'Turismo Andino SAC', 'Av. Sol 123'],
+    );
+    assert.equal(r.forma_pago, 'Contado');
+    assert.equal(r.columna_importe, 'Valor de venta');
   });
 });
 

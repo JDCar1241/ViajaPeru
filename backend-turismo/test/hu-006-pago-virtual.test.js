@@ -111,6 +111,20 @@ describe('HU-006 · Pago con tarjeta', () => {
     assert.equal(correo.enviarCorreo.llamadas.length, 1);
   });
 
+  test('pago exitoso: la reserva queda "Pagada" y el comprobante emitido se puede ver', async () => {
+    const r = await pagar({ token: TOKEN });
+    assert.equal(r.status, 201);
+    assert.equal(r.cuerpo.estado, 'Pagada');
+    assert.equal(r.cuerpo.comprobante_id, 31);
+
+    // El cliente abre el comprobante de esa reserva desde el portal
+    bd.rpc('comprobante_de_reserva', ok({ id: 31 }));
+    const c = await app.pedir('GET', '/api/portal-cliente/reservas/15/comprobante', { token: cliente.token });
+    assert.equal(c.status, 200);
+    assert.equal(c.cuerpo.id, 31);
+    assert.equal(c.cuerpo.representacion.numero, 'B001-00000008');
+  });
+
   test('compra online: el comprobante lo emite ViajaPerú (sin persona que lo emita)', async () => {
     await pagar({ token: TOKEN });
     assert.equal(bd.llamadas('emitir_comprobante')[0].p_emitido_por, null);
@@ -129,6 +143,15 @@ describe('HU-006 · Pago con tarjeta', () => {
     assert.equal(r.status, 402);
     assert.equal(r.cuerpo.mensaje, 'Tu tarjeta fue rechazada');
     assert.equal(bd.llamadas('registrar_pago').length, 0);
+  });
+
+  test('tarjeta sin fondos: 402 "Fondos insuficientes" y la reserva sigue pendiente', async () => {
+    culqi.crearCargo.responder(async () => { throw new ErrorPasarela('Fondos insuficientes', { code: 'card_declined', decline_code: 'insufficient_funds' }); });
+    const r = await pagar({ token: TOKEN });
+    assert.equal(r.status, 402);
+    assert.equal(r.cuerpo.mensaje, 'Fondos insuficientes');
+    assert.equal(bd.llamadas('registrar_pago').length, 0);
+    assert.equal(bd.llamadas('emitir_comprobante').length, 0);
   });
 
   test('Culqi sin respuesta: 504', async () => {
