@@ -34,6 +34,7 @@ export default function AdminEmpleados() {
   const [form, setForm] = useState(null); // null | { id?: string, ...campos }
   const [errores, setErrores] = useState({});
   const [guardando, setGuardando] = useState(false);
+  const [busqDoc, setBusqDoc] = useState({ estado: 'idle', msg: '' }); // consulta a RENIEC / Migraciones
   const [confirmar, setConfirmar] = useState(null); // empleado a activar / desactivar
   const [cambiando, setCambiando] = useState(false);
 
@@ -65,7 +66,7 @@ export default function AdminEmpleados() {
     (filtro === 'todos' || (filtro === 'activos' ? e.activo : !e.activo)) &&
     (!texto || `${e.nombres} ${e.apellido_paterno} ${e.apellido_materno} ${e.numero_documento} ${e.correo}`.toLowerCase().includes(texto)));
 
-  const abrirNuevo = () => { setForm({ ...VACIO }); setErrores({}); setAviso(null); };
+  const abrirNuevo = () => { setForm({ ...VACIO }); setErrores({}); setAviso(null); setBusqDoc({ estado: 'idle', msg: '' }); };
   const abrirEdicion = (e) => {
     setForm({
       id: e.id, nombres: e.nombres, apellido_paterno: e.apellido_paterno, apellido_materno: e.apellido_materno,
@@ -74,9 +75,33 @@ export default function AdminEmpleados() {
       correo: e.correo, telefono: e.telefono, rol: e.rol,
     });
     setErrores({});
+    setBusqDoc({ estado: 'idle', msg: '' });
     setAviso(null);
   };
   const cambiar = (campo) => (ev) => setForm((f) => ({ ...f, [campo]: ev.target.value }));
+
+  // DNI completo -> nombres y apellidos de RENIEC (el Backend igual los vuelve a verificar al guardar)
+  async function buscarDocumento(tipo, numero) {
+    if (tipo !== 'DNI' || !/^\d{8}$/.test(numero)) return;
+    setBusqDoc({ estado: 'buscando', msg: 'Buscando en RENIEC…' });
+    try {
+      const r = await pedir(`/consultas/dni/${numero}`);
+      if (r?.encontrado) {
+        setForm((f) => (f && f.numero_documento === numero ? {
+          ...f,
+          nombres: r.nombres || f.nombres,
+          apellido_paterno: r.apellido_paterno ?? r.apellidos ?? f.apellido_paterno,
+          apellido_materno: r.apellido_materno ?? f.apellido_materno,
+        } : f));
+        setErrores((e) => ({ ...e, nombres: undefined, apellido_paterno: undefined, apellido_materno: undefined, numero_documento: undefined }));
+        setBusqDoc({ estado: 'ok', msg: 'Datos completados con RENIEC.' });
+      } else {
+        setBusqDoc({ estado: 'aviso', msg: 'El DNI no figura en RENIEC. Verifica el número.' });
+      }
+    } catch {
+      setBusqDoc({ estado: 'aviso', msg: 'No pudimos consultar RENIEC. Escribe los datos tal como figuran en el DNI.' });
+    }
+  }
 
   function revisar(f) {
     const n = {};
@@ -176,7 +201,12 @@ export default function AdminEmpleados() {
             <Campo etiqueta={`Número de ${NOMBRE_DOC[form.tipo_documento] === 'DNI' ? 'DNI' : NOMBRE_DOC[form.tipo_documento].toLowerCase()}`}
               inputMode={form.tipo_documento === 'DNI' ? 'numeric' : 'text'} maxLength={form.tipo_documento === 'DNI' ? 8 : 12}
               value={form.numero_documento}
-              onChange={(ev) => setForm((f) => ({ ...f, numero_documento: limpiarDocumento(f.tipo_documento, ev.target.value) }))}
+              onChange={(ev) => {
+                const numero = limpiarDocumento(form.tipo_documento, ev.target.value);
+                setForm((f) => ({ ...f, numero_documento: numero }));
+                setBusqDoc({ estado: 'idle', msg: '' });
+                if (numero !== form.numero_documento) buscarDocumento(form.tipo_documento, numero);
+              }}
               error={errores.numero_documento} />
             {form.tipo_documento !== 'DNI' && (
               <Campo etiqueta="Nacionalidad" value={form.nacionalidad}
@@ -188,6 +218,17 @@ export default function AdminEmpleados() {
             <Campo etiqueta="Rol" opciones={opcionesRol} value={form.rol} onChange={cambiar('rol')} error={errores.rol}
               disabled={form.id === datos?.yo} />
           </div>
+          {busqDoc.msg && (
+            <p className={busqDoc.estado === 'ok' ? 'vp-ok em-aviso' : busqDoc.estado === 'aviso' ? 'vp-alerta em-aviso' : 'muted'} role="status">
+              {busqDoc.msg}
+            </p>
+          )}
+          {form.tipo_documento !== 'PASAPORTE' && (
+            <p className="muted">
+              El {form.tipo_documento === 'DNI' ? 'DNI se verifica en RENIEC' : 'carné de extranjería se verifica en Migraciones'}:
+              los nombres y apellidos deben coincidir con el documento.
+            </p>
+          )}
           {errores.general && <p className="vp-alerta" role="alert">{errores.general}</p>}
           <div className="ad-acciones">
             <button className="btn" type="submit" disabled={guardando}>

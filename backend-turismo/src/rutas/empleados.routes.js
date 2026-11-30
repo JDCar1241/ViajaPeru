@@ -5,6 +5,7 @@ import { requiereSesion, fallo, olvidarSesiones } from '../middlewares/auth.midd
 import { enviarCorreo } from '../servicios/correo.js';
 import { EMPRESA } from '../config/empresa.js';
 import { esCorreo, telefonoInternacionalValido, txt, DOCUMENTOS } from '../utils/comunes.js';
+import { verificarDocumento, ErrorServicio } from '../servicios/verificacion-documentos.js';
 
 // TUR-57 · Gestionar roles y permisos (requiere supabase/20-empleados.sql)
 //
@@ -14,6 +15,9 @@ import { esCorreo, telefonoInternacionalValido, txt, DOCUMENTOS } from '../utils
 //     gerentes y puede asignar el rol Gerente.
 //   * Empleados de cualquier país: DNI (peruanos), carné de extranjería o pasaporte, con su nacionalidad.
 //     Con DNI el apellido materno es obligatorio.
+//   * DNI y carné de extranjería se verifican en RENIEC / Migraciones (igual que el registro de clientes):
+//     el documento debe existir y los nombres y apellidos deben coincidir. El pasaporte solo se valida
+//     en formato (no hay fuente oficial que consultar).
 //   * Nadie puede desactivarse ni cambiarse el rol a sí mismo (para no quedarse sin acceso).
 //   * No se borran cuentas: desactivar revoca el acceso de inmediato y conserva el historial.
 //
@@ -138,6 +142,37 @@ async function duplicado({ tipo_documento, numero_documento, correo }, excluirId
 }
 
 // Guía con salidas futuras activas asignadas (no se le puede quitar el rol ni desactivar sin reasignarlas)
+// Verifica el DNI / CE con la fuente oficial. Devuelve null si está bien o { errores } / { servicio }.
+async function verificarIdentidad(d) {
+  if (!['DNI', 'CE'].includes(d.tipo_documento)) return null;
+  let v;
+  try {
+    v = await verificarDocumento(d);
+  } catch (e) {
+    if (e instanceof ErrorServicio) {
+      console.error('Empleados: verificación de documento falló:', e.message);
+      return { servicio: true };
+    }
+    throw e;
+  }
+  if (v.ok) return null;
+  const m = v.motivo || 'No pudimos verificar el documento.';
+  if (/nombres no coinciden/i.test(m)) return { errores: { nombres: `${m} Revisa cómo figuran en el documento.` } };
+  if (/apellidos no coinciden/i.test(m)) return { errores: { apellido_paterno: `${m} Revisa cómo figuran en el documento.` } };
+  return { errores: { numero_documento: m } };
+}
+
+// Responde el resultado de verificarIdentidad. true si ya respondió (hubo un problema).
+function respuestaIdentidad(res, r) {
+  if (!r) return false;
+  if (r.servicio) {
+    fallo(res, 503, 'No pudimos verificar el documento en RENIEC / Migraciones en este momento. Inténtalo en unos minutos.');
+  } else {
+    conErrores(res, r.errores);
+  }
+  return true;
+}
+
 async function salidasFuturasDeGuia(id) {
   const { count, error } = await supabase
     .from('salidas').select('id', { count: 'exact', head: true })
@@ -187,6 +222,9 @@ router.post('/', async (req, res, next) => {
 
     const dup = await duplicado(d);
     if (dup) return conErrores(res, dup);
+
+    // Documento verificado en RENIEC / Migraciones (después del duplicado: no gastar consultas)
+    if (respuestaIdentidad(res, await verificarIdentidad(d))) return;
 
     // 1) Cuenta de acceso con contraseña temporal (correo ya confirmado: la crea el gerente)
     const clave = claveTemporal();
@@ -269,6 +307,9 @@ router.put('/:id', async (req, res, next) => {
 
     const dup = await duplicado(d, actual.id);
     if (dup) return conErrores(res, dup);
+
+    // Documento verificado en RENIEC / Migraciones (también al editar, para corregir datos antiguos)
+    if (respuestaIdentidad(res, await verificarIdentidad(d))) return;
 
     // El correo también es el usuario de acceso
     if (d.correo !== (actual.correo || '').toLowerCase()) {
