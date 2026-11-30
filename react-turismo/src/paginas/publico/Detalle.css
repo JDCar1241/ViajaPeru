@@ -18,7 +18,7 @@
   align-items: center;
   gap: 8px;
   margin-bottom: 22px;
-  color: RGB(0, 0, 255, .65);
+  color: --var(--blue);
   font-size: 14px;
   font-weight: 700;
   text-decoration: none;
