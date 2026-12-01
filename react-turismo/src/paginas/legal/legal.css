@@ -1,15 +1,18 @@
 /* Páginas de información legal: Términos, Cancelaciones, Contacto y Libro de Reclamaciones */
 
+/* Columna de texto de estas pantallas */
 .legal {
   max-width: 820px;
 }
 
+/* Fecha gris "Última actualización: ..." bajo el título */
 .legal__actualizado {
   margin: 4px 0 0;
   color: var(--muted);
   font-size: 14px;
 }
 
+/* Índice de Términos: pastillas con enlaces a cada sección (celestes al pasar el mouse) */
 .legal__indice {
   display: flex;
   flex-wrap: wrap;
@@ -35,6 +38,7 @@
   background: var(--sky);
 }
 
+/* Cada sección numerada (recuadro blanco) y su título */
 .legal section {
   margin-bottom: 20px;
   scroll-margin-top: 90px;
@@ -47,6 +51,7 @@
 }
 
 .legal p,
+/* Listas con viñetas dentro de las secciones */
 .legal li {
   color: var(--texto);
   font-size: 15px;
@@ -67,6 +72,7 @@
   margin-bottom: 0;
 }
 
+/* Cancelaciones: los tres recuadros de resumen en fila (título en negrita + explicación) */
 .legal__resumen {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -93,7 +99,8 @@
   line-height: 1.5;
 }
 
-/* ---- Contacto ---- */
+/* ---- Contacto ----
+   Filas del recuadro: círculo celeste con el ícono + título gris pequeño + dato (enlace azul o texto) */
 .contacto__lista {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
@@ -134,6 +141,7 @@
 }
 
 /* ---- Libro de Reclamaciones ---- */
+/* Franja con los datos de la hoja (Proveedor, RUC, Fecha, Hoja N.°) */
 .lr-hoja {
   display: flex;
   flex-wrap: wrap;
@@ -159,6 +167,7 @@
   font-weight: 700;
 }
 
+/* Cada sección del formulario ("1. Tus datos", "2. Servicio contratado", "3. Detalle") y su título */
 .lr-form fieldset {
   margin: 0 0 20px;
   padding: 24px;
@@ -174,6 +183,7 @@
   font-weight: 800;
 }
 
+/* Casillas en dos columnas ("lr-ancho" = toda la fila); una columna en celular */
 .lr-filas {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -188,6 +198,7 @@
   min-width: 0;
 }
 
+/* Cajas grandes de texto "¿Qué pasó?" y "¿Qué solicitas?" */
 .lr-form .fld textarea {
   min-height: 120px;
   padding: 10px 12px;
@@ -204,11 +215,12 @@
   box-shadow: 0 0 0 3px rgba(20, 86, 214, 0.15);
 }
 
+/* Casilla con error: borde rojo */
 .lr-form .fld [aria-invalid="true"] {
   border-color: var(--error);
 }
 
-/* MRZ del pasaporte (opcional) */
+/* MRZ del pasaporte (opcional): recuadro con las dos casillas en letra de máquina de escribir */
 .lr-mrz {
   display: grid;
   gap: 12px;
@@ -228,6 +240,7 @@
   letter-spacing: 0.04em;
 }
 
+/* Ayuda gris, mensaje verde "Datos tomados de la MRZ" y errores en rojo */
 .lr-ayuda {
   margin: 0;
   color: var(--muted);
@@ -248,6 +261,7 @@
   font-weight: 600;
 }
 
+/* Dos recuadros para elegir "Reclamo" o "Queja" (el elegido se resalta) */
 .lr-opciones {
   display: flex;
   flex-wrap: wrap;
@@ -287,6 +301,7 @@
   line-height: 1.5;
 }
 
+/* Casillas de verificación: "Soy menor de edad" y la declaración final */
 .lr-check {
   display: flex;
   gap: 10px;
@@ -302,6 +317,7 @@
   accent-color: var(--blue);
 }
 
+/* Nota gris pequeña (plazo de respuesta, explicación de la MRZ) */
 .lr-nota {
   margin: 16px 0 0;
   color: var(--muted);
@@ -309,6 +325,7 @@
   line-height: 1.6;
 }
 
+/* PANTALLA DE ÉXITO: recuadro centrado, círculo verde con ✓, título y número de hoja destacado */
 .lr-exito {
   text-align: center;
 }
@@ -327,6 +344,7 @@
   margin: 14px 0 6px;
 }
 
+/* "Hoja N.° ..." en grande dentro de un recuadro */
 .lr-exito .lr-numero {
   display: inline-block;
   margin: 10px 0;
@@ -353,6 +371,7 @@
   }
 }
 
+/* Al imprimir la hoja: sin botones ni índice */
 @media print {
   .sitio,
   .acciones,

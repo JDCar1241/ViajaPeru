@@ -5,6 +5,9 @@ import './ComprobanteCliente.css';
 import VistaComprobante from '../../componentes/VistaComprobante.jsx';
 import Icono from '../../componentes/Icono.jsx';
 
+// Pantalla "VER MI COMPROBANTE" del cliente (#/mi-comprobante/15, botón en el detalle de su reserva).
+// Estilos "cc-*" en ComprobanteCliente.css: enlace "← Volver a mi reserva", franja verde "Comprobante emitido",
+// la boleta/factura dibujada (VistaComprobante.jsx) y el botón "Descargar comprobante PDF".
 const numeroCompleto = (c) => `${c.serie}-${String(c.numero).padStart(8, '0')}`;
 
 export default function ComprobanteCliente({ id }) {
@@ -46,6 +49,7 @@ export default function ComprobanteCliente({ id }) {
     return () => controller.abort();
   }, [id]);
 
+  // Botón "Descargar comprobante PDF": baja el archivo B001-00000008.pdf
   async function descargarPDF() {
     try {
       setDescargando(true);
@@ -74,10 +78,12 @@ export default function ComprobanteCliente({ id }) {
     }
   }
 
+  // Texto "Cargando comprobante..."
   if (cargando) {
     return <main className="cc-contenedor">Cargando comprobante...</main>;
   }
 
+  // "Comprobante no disponible" con el motivo (p. ej. la reserva aún no tiene comprobante)
   if (error) {
     return (
       <main className="cc-contenedor">
@@ -101,7 +107,9 @@ export default function ComprobanteCliente({ id }) {
         ← Volver a mi reserva
       </a>
 
+      {/* Recuadro con el comprobante */}
       <section className="cc-documento">
+        {/* Franja verde con ✓ "Comprobante emitido" */}
         <div className="cc-estado">
           <span><Icono nombre="check" tamano={16} /></span>
           Comprobante emitido
@@ -110,6 +118,7 @@ export default function ComprobanteCliente({ id }) {
         {/* Mismos datos que el PDF: los arma el Backend (representacion-comprobante.js) */}
         <VistaComprobante r={comprobante.representacion} totalSoles={comprobante.total} />
 
+        {/* Botón "Descargar comprobante PDF" ("Descargando...") y su error en rojo */}
         <button
           type="button"
           className="cc-descargar"

@@ -1,4 +1,10 @@
 
+// =====================================================================================
+// Pantalla "MIS RESERVAS" del cliente (#/mis-reservas, menú del usuario). Estilos "mc-*" en MisReservas.css.
+// De arriba hacia abajo: encabezado, tarjeta azul "MI SALDO A FAVOR", franja "Tus próximas aventuras",
+// pastillas de filtro por estado (con contador) y una TARJETA por reserva (foto, código, estado,
+// viajeros, monto, fecha y botones "Comprobante" / "Ver detalle" / "Pagar ahora").
+// =====================================================================================
 import { useCallback, useEffect, useState } from 'react';
 import { pedir } from '../../servicios/api.js';
 import './MisReservas.css';
@@ -26,6 +32,7 @@ const fecha = (valor) => {
   });
 };
 
+// Texto de la pastilla de estado de cada tarjeta ("Pagada", "Pendiente de pago", "Cancelada"...)
 const textoEstado = (estado) => {
   const e = String(estado || '').toLowerCase();
 
@@ -37,6 +44,7 @@ const textoEstado = (estado) => {
   return estado || 'Sin estado';
 };
 
+// Color de esa pastilla (clase CSS: verde, amarilla, roja o gris)
 const claseEstado = (estado) => {
   const e = String(estado || '').toLowerCase();
 
@@ -63,6 +71,7 @@ const nombrePaquete = (r) => {
 //   Activas / Próximas: pendientes o pagadas cuyo viaje todavía no empieza
 //   Finalizadas:        el viaje ya empezó o terminó
 //   Canceladas:         canceladas por el cliente o vencidas sin pagar
+// Pastillas de filtro sobre la lista: [valor interno, texto visible]
 const FILTROS = [
   ['todas', 'Todas'],
   ['activas', 'Activas / Próximas'],
@@ -88,6 +97,7 @@ export default function MisReservas() {
   const [errorSaldo, setErrorSaldo] = useState('');
   const [cargandoSaldo, setCargandoSaldo] = useState(true);
 
+  // Trae la lista de reservas (tarjetas) del servidor
   const cargarReservas = useCallback(async () => {
     setEstado('cargando');
     setError('');
@@ -114,6 +124,7 @@ export default function MisReservas() {
   }, []);
 
   // Consultar saldo a favor del cliente
+  // Trae el monto de la tarjeta "MI SALDO A FAVOR"
   const cargarSaldo = useCallback(async () => {
     setCargandoSaldo(true);
     setErrorSaldo('');
@@ -134,6 +145,7 @@ export default function MisReservas() {
     cargarSaldo();
   }, [cargarReservas, cargarSaldo]);
 
+  // Tarjetas que se ven según la pastilla de filtro elegida
   const visibles = filtro === 'todas'
     ? reservas
     : reservas.filter((r) => categoriaReserva(r) === filtro);
@@ -142,6 +154,7 @@ export default function MisReservas() {
     <main className="mc-pagina">
       <section className="mc-contenedor">
 
+        {/* ENCABEZADO: "MI ESPACIO VIAJERO", título "Mis reservas" y descripción */}
         <header className="mc-encabezado">
           <div>
             <span className="mc-etiqueta">MI ESPACIO VIAJERO</span>
@@ -153,7 +166,7 @@ export default function MisReservas() {
           </div>
         </header>
 
-        {/* SALDO A FAVOR */}
+        {/* TARJETA "MI SALDO A FAVOR": ícono de billetera, monto grande (o "Consultando...") y texto; si falla, botón "Reintentar" */}
         <div className="mc-saldo">
           <div className="mc-saldo-icono"><Icono nombre="billetera" tamano={26} /></div>
 
@@ -188,6 +201,7 @@ export default function MisReservas() {
           </div>
         </div>
 
+        {/* FRANJA "Tus próximas aventuras" con el ícono del globo y el botón "Explorar paquetes →" */}
         <div className="mc-resumen">
           <div className="mc-resumen-texto">
             <span className="mc-resumen-icono"><Icono nombre="globo" tamano={24} /></span>
@@ -202,6 +216,7 @@ export default function MisReservas() {
           </a>
         </div>
 
+        {/* Cargando: círculo que gira y "Cargando tus reservas..." */}
         {estado === 'cargando' && (
           <div className="mc-mensaje">
             <div className="mc-cargando" />
@@ -210,6 +225,7 @@ export default function MisReservas() {
           </div>
         )}
 
+        {/* Error: círculo rojo con "!", mensaje y botón "Intentar nuevamente" */}
         {estado === 'error' && (
           <div className="mc-mensaje mc-mensaje-error">
             <span className="mc-mensaje-icono">!</span>
@@ -226,6 +242,7 @@ export default function MisReservas() {
           </div>
         )}
 
+        {/* Sin reservas (cuenta nueva): ícono de maleta, "Aún no tienes reservas registradas." y botón al catálogo */}
         {estado === 'ok' && reservas.length === 0 && (
           <div className="mc-mensaje mc-vacio">
             <div className="mc-vacio-icono"><Icono nombre="maleta" tamano={32} /></div>
@@ -240,6 +257,7 @@ export default function MisReservas() {
 
         {estado === 'ok' && reservas.length > 0 && (
           <>
+            {/* "Tu historial de viajes" y "N reservas registradas" */}
             <div className="mc-lista-encabezado">
               <div>
                 <h2>Tu historial de viajes</h2>
@@ -252,6 +270,7 @@ export default function MisReservas() {
               </div>
             </div>
 
+            {/* PASTILLAS DE FILTRO: Todas · Activas/Próximas · Finalizadas · Canceladas, cada una con su contador */}
             <div className="mc-filtros" role="tablist" aria-label="Filtrar reservas por estado">
               {FILTROS.map(([valor, texto]) => {
                 const cantidad = valor === 'todas'
@@ -272,6 +291,7 @@ export default function MisReservas() {
               })}
             </div>
 
+            {/* Filtro sin resultados: "No tienes reservas en esta categoría." */}
             {visibles.length === 0 && (
               <p className="mc-filtro-vacio">No tienes reservas en esta categoría.</p>
             )}
@@ -284,7 +304,9 @@ export default function MisReservas() {
                 const foto = r.paquete?.foto_url;
 
                 return (
+                  // TARJETA DE UNA RESERVA
                   <article className="mc-tarjeta" key={r.id}>
+                    {/* Parte superior: foto del paquete, "RESERVA VP-000015", nombre, fecha con calendario y pastilla de estado */}
                     <div className="mc-tarjeta-superior">
 
                       <div className="mc-destino-imagen">
@@ -323,6 +345,7 @@ export default function MisReservas() {
                       </span>
                     </div>
 
+                    {/* Fila de datos: VIAJEROS · MONTO TOTAL · RESERVADA EL */}
                     <div className="mc-tarjeta-detalles">
                       <div className="mc-dato">
                         <span>VIAJEROS</span>
@@ -345,6 +368,7 @@ export default function MisReservas() {
                       </div>
                     </div>
 
+                    {/* Pie de la tarjeta: texto según el estado y los botones */}
                     <div className="mc-tarjeta-pie">
                       <span className="mc-pie-texto">
                         {pendiente
@@ -361,6 +385,7 @@ export default function MisReservas() {
                       </span>
 
                       <div className="mc-botones">
+                        {/* Botón "Comprobante" con ícono de recibo (solo reservas pagadas) */}
                         {String(r.estado || '').toLowerCase() === 'pagada' && (
                           <a
                             className="mc-boton-principal mc-boton-comprobante"
@@ -371,6 +396,7 @@ export default function MisReservas() {
                           </a>
                         )}
 
+                        {/* Botón "Pagar ahora →" (pendientes, resaltado) o "Ver detalle →": abre el detalle de la reserva */}
                         <a
                           className={`mc-boton-principal ${
                             pendiente ? 'mc-boton-pagar' : ''
@@ -389,6 +415,7 @@ export default function MisReservas() {
           </>
         )}
 
+        {/* Enlaces al final: "Mi cuenta · Ver paquetes turísticos" */}
         <footer className="mc-pie-pagina">
           <a href="#/mi-cuenta">Mi cuenta</a>
           <span>·</span>

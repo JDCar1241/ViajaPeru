@@ -3,6 +3,9 @@ import { pedir } from '../../servicios/api.js';
 import { useSesion } from '../../servicios/auth.js';
 import { nombreNacionalidad } from '../../utils/nacionalidades.js';
 
+// Pantalla "MI CUENTA" del cliente (#/mi-cuenta, menú del usuario → "Mi cuenta").
+// Encabezado "MI ESPACIO VIAJERO", recuadro blanco "Información personal" con los datos en dos columnas
+// y tres botones: "Mis reservas" (azul), "Ver paquetes" y "Cambiar contraseña" (blancos).
 // Datos de la cuenta del cliente (solo lectura). Misma estructura que el resto de páginas:
 // cabecera + tarjeta con los datos + acciones.
 const NOMBRES_DOC = { DNI: 'DNI', CE: 'Carné de extranjería', PASAPORTE: 'Pasaporte' };
@@ -40,6 +43,7 @@ export default function MiCuenta() {
     if (sesion) cargarPerfil();
   }, [sesion, cargarPerfil]);
 
+  // Sin sesión: "Inicia sesión para ver tu cuenta" con el botón "Iniciar sesión"
   if (!sesion) {
     return (
       <main>
@@ -56,6 +60,7 @@ export default function MiCuenta() {
     : '';
   const tipo = String(perfil?.tipo_documento || '').toUpperCase();
 
+  // Filas del recuadro "Información personal": [etiqueta gris, valor] ("No registrado" si falta)
   const datos = perfil
     ? [
         ['Nombre completo', nombre],
@@ -69,6 +74,7 @@ export default function MiCuenta() {
 
   return (
     <main>
+      {/* Encabezado */}
       <div className="cabecera">
         <div>
           <span className="etiqueta">Mi espacio viajero</span>
@@ -77,8 +83,10 @@ export default function MiCuenta() {
         </div>
       </div>
 
+      {/* Rectángulo celeste mientras carga */}
       {estado === 'cargando' && <div className="skeleton" style={{ height: 220 }} />}
 
+      {/* Error con el botón "Volver a intentar" */}
       {estado === 'error' && (
         <div className="error" role="alert">
           <strong>{error}</strong>
@@ -88,6 +96,7 @@ export default function MiCuenta() {
 
       {estado === 'ok' && perfil && (
         <>
+          {/* Recuadro "Información personal" y la nota gris "Para corregir tu nombre..." */}
           <section className="tarjeta">
             <h2>Información personal</h2>
             <dl className="datos">
@@ -103,6 +112,7 @@ export default function MiCuenta() {
             </p>
           </section>
 
+          {/* Botones al pie */}
           <div className="acciones">
             <a className="btn" href="#/mis-reservas">Mis reservas</a>
             <a className="btn sec" href="#/paquetes">Ver paquetes</a>

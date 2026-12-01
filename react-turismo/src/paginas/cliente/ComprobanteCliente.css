@@ -1,10 +1,13 @@
 
+/* Pantalla "Ver mi comprobante" del cliente (ComprobanteCliente.jsx) */
+/* Columna central de la pantalla */
 .cc-contenedor {
   max-width: 850px;
   margin: 35px auto;
   padding: 20px;
 }
 
+/* Enlace "← Volver a mi reserva" */
 .cc-volver {
   display: inline-block;
   margin-bottom: 20px;
@@ -13,6 +16,7 @@
   font-weight: 600;
 }
 
+/* Recuadro blanco que contiene el comprobante y el botón de descarga */
 .cc-documento {
   background: white;
   border: 1px solid var(--line);
@@ -21,6 +25,7 @@
   box-shadow: 0 5px 20px rgba(0,0,0,.06);
 }
 
+/* SIN USO: ninguna pantalla usa hoy .cc-cabecera ni .cc-etiqueta (formato anterior del comprobante) */
 .cc-cabecera {
   text-align: center;
   border-bottom: 1px solid var(--line);
@@ -42,6 +47,7 @@
   font-size: 19px;
 }
 
+/* Franja verde con ✓ "Comprobante emitido" */
 .cc-estado {
   display: flex;
   align-items: center;
@@ -57,6 +63,7 @@
   padding: 5px 10px;
 }
 
+/* SIN USO: .cc-datos (formato anterior) */
 .cc-datos {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -75,6 +82,7 @@
   color: var(--muted);
 }
 
+/* SIN USO: .cc-comprador (formato anterior) */
 .cc-comprador {
   padding: 20px 0;
   border-bottom: 1px solid var(--line);
@@ -88,6 +96,7 @@
   margin: 9px 0;
 }
 
+/* SIN USO: .cc-total (formato anterior) */
 .cc-total {
   display: flex;
   justify-content: space-between;
@@ -101,6 +110,7 @@
   font-size: 24px;
 }
 
+/* Botón azul "Descargar comprobante PDF" a todo el ancho */
 .cc-descargar {
   width: 100%;
   min-height: 48px;
@@ -124,6 +134,7 @@
   cursor: wait;
 }
 
+/* Recuadro "Comprobante no disponible" */
 .cc-mensaje {
   padding: 30px;
   background: #fff;
@@ -141,6 +152,7 @@
   }
 }
 
+/* Error en rojo si falló la descarga */
 .cc-error {
   margin: 12px 0 0;
   color: var(--error);
