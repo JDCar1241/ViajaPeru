@@ -5,17 +5,21 @@
 .vp-campo input[type="date"]{font:500 16px "Figtree",sans-serif}
 
 /* Teléfono con código de país: selector + número (componentes/Telefono.jsx) */
+/*   lista de países a la izquierda, casilla del número a la derecha */
 .vp-telefono{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:.5rem}
 .vp-telefono input{min-width:0}
 
-/* Zona MRZ del pasaporte: letra monoespaciada para contar los 44 caracteres */
+/* Zona MRZ del pasaporte (Registro y Reserva con pasaporte): las dos casillas largas de 44 caracteres,
+   en letra de máquina de escribir y mayúsculas para contarlos fácilmente */
 .vp-mrz input{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.04em;text-transform:uppercase}
+/* Fila con el teléfono más ancho que el campo de al lado (una columna en celular) */
 .vp-fila--telefono{grid-template-columns:minmax(0,.7fr) minmax(0,2fr)}
 @media(max-width:640px){.vp-fila--telefono{grid-template-columns:1fr}}
 
 /* Contraseña con botón de ojo (componentes/Campo.jsx) */
 .vp-clave{position:relative;display:grid}
 .vp-clave input{width:100%;box-sizing:border-box;padding-right:48px}
+/* Botón del ojo dentro de la casilla, pegado a la derecha (gris; celeste al pasar el mouse) */
 .vp-clave__ojo{position:absolute;top:50%;right:4px;transform:translateY(-50%);display:grid;place-items:center;width:40px;height:36px;padding:0;border:0;border-radius:var(--radio-s);background:none;color:var(--muted);cursor:pointer}
 .vp-clave__ojo:hover{color:var(--navy);background:var(--sky)}
 .vp-clave__ojo:focus-visible{outline:2px solid var(--blue);outline-offset:1px}

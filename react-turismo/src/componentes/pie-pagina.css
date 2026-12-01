@@ -1,3 +1,6 @@
+/* Pie de página de todas las pantallas (componentes/PiePagina.jsx) */
+
+/* Franja azul oscuro con texto gris azulado */
 .vp-pie {
   padding: 48px 32px 28px;
   background: var(--navy);
@@ -7,6 +10,7 @@
   border-top: 0;
 }
 
+/* Las tres columnas: marca | Información | Contacto */
 .vp-pie__columnas {
   display: grid;
   grid-template-columns: 1.3fr 1fr 1fr;
@@ -15,6 +19,7 @@
   margin: 0 auto;
 }
 
+/* Títulos de columna en blanco y MAYÚSCULAS: "INFORMACIÓN", "CONTACTO" */
 .vp-pie h2 {
   margin: 0 0 14px;
   color: #fff;
@@ -24,6 +29,7 @@
   text-transform: uppercase;
 }
 
+/* Enlaces del pie (blancos y subrayados al pasar el mouse) */
 .vp-pie a {
   color: #C9D6EA;
   text-decoration: none;
@@ -38,18 +44,21 @@
   color: #fff;
 }
 
+/* Frase bajo el logo: "Paquetes y tours de viaje por el Perú..." */
 .vp-pie__marca p {
   max-width: 320px;
   margin: 12px 0 18px;
   line-height: 1.6;
 }
 
+/* Columna "Información": enlaces uno debajo de otro */
 .vp-pie nav {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
+/* Columna "Contacto": teléfono, correo, dirección y horario, cada uno con su ícono amarillo */
 .vp-pie__contacto {
   display: flex;
   flex-direction: column;
@@ -72,7 +81,7 @@
   color: var(--sun, #F5B83D);
 }
 
-/* Acceso al Libro de Reclamaciones: visible, con el ícono del libro */
+/* Recuadro blanco "Libro de Reclamaciones" con el ícono azul del libro (bajo el logo) */
 .vp-pie a.vp-pie__libro {
   display: inline-flex;
   align-items: center;
@@ -96,6 +105,7 @@
   color: var(--blue);
 }
 
+/* Línea final centrada: "© 2026 ... · RUC ... · Pagos procesados de forma segura por Culqi." */
 .vp-pie__legal {
   max-width: 1120px;
   margin: 36px auto 0;
@@ -106,6 +116,7 @@
   text-align: center;
 }
 
+/* En celular: columnas una debajo de otra */
 @media (max-width: 760px) {
   .vp-pie {
     padding: 40px 16px 24px;
@@ -117,11 +128,13 @@
   }
 }
 
+/* Al imprimir (comprobante) no sale el pie */
 @media print {
   .vp-pie {
     display: none;
   }
 }
+/* "Peru" del logo en celeste */
 .vp-pie .logo span { color: #8DB8FF; }
 
 /* El pie queda abajo aunque la página sea corta */
