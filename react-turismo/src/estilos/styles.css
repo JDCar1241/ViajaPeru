@@ -1,3 +1,4 @@
+/* Tipografía "Figtree" de todo el sitio */
 @import url("https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap");
 
 /* =========================================================
@@ -31,33 +32,45 @@
 *{box-sizing:border-box}
 body{margin:0;font-family:"Figtree",system-ui,sans-serif;color:var(--ink);background:#fff;line-height:1.5;-webkit-font-smoothing:antialiased}
 a{color:var(--blue)}
+/* Contorno amarillo al moverse con la tecla Tab por botones y enlaces */
 :focus-visible{outline:3px solid var(--sun);outline-offset:2px}
 
 /* Estructura */
+/* BARRA SUPERIOR blanca fija arriba al hacer scroll (App.jsx): logo a la izquierda, "Paquetes" y menú a la derecha */
 .sitio{position:sticky;top:0;z-index:10;display:flex;justify-content:space-between;align-items:center;padding:14px 32px;background:#fff;border-bottom:1px solid var(--line)}
+/* Logo "ViajaPeru" ("Peru" en azul) */
 .logo{font-size:22px;font-weight:800;letter-spacing:-.02em;color:var(--navy);text-decoration:none}
 .logo span{color:var(--blue)}
 .sitio nav{display:flex;align-items:center;gap:24px}
 .sitio nav a:not(.btn){color:var(--ink);text-decoration:none;font-weight:500;font-size:15px}
 .sitio nav a:not(.btn):hover{color:var(--blue)}
+/* Ancho máximo y márgenes del contenido de cada pantalla */
 main{max-width:1120px;margin:0 auto;padding:56px 32px 96px}
 .wrap{max-width:1120px;margin:0 auto;padding:0 32px}
 footer{padding:32px;text-align:center;font-size:14px;color:var(--muted);border-top:1px solid var(--line)}
+/* Título grande de cada pantalla ("Empleados", "Mis reservas"...) */
 h1{font-size:clamp(30px,5vw,48px);line-height:1.08;letter-spacing:-.03em;font-weight:800;margin:0 0 12px;color:var(--navy)}
 h2{font-size:16px;font-weight:700;margin:0 0 18px;color:var(--navy)}
+/* Texto gris de ayuda */
 .muted{color:var(--muted)}
 
 /* Botones */
+/* Botón principal AZUL en forma de pastilla ("Reservar", "Iniciar sesión", "Nuevo empleado") */
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 26px;background:var(--blue);color:#fff;border:1px solid var(--blue);border-radius:999px;font:600 15px "Figtree",sans-serif;text-decoration:none;cursor:pointer}
 .btn:hover{background:var(--blue-d);border-color:var(--blue-d)}
+/* Botón pequeño ("Editar" en tablas, "Iniciar sesión" de la barra) */
 .btn.sm{min-height:40px;padding:0 20px;font-size:14px}
+/* Botón secundario BLANCO con borde y letras azules ("Cancelar", "Editar", "Reintentar") */
 .btn.sec{background:#fff;color:var(--blue);border-color:#B9C9E6}
 .btn.sec:hover{background:var(--sky)}
+/* Botón blanco sobre fondo azul (franja azul del final del Inicio) */
 .btn.claro{background:#fff;color:var(--navy);border-color:#fff}
 .btn.claro:hover{background:var(--sky)}
+/* Botón deshabilitado: se ve pálido (p. ej. "Guardando…") */
 .btn:disabled{opacity:.4;cursor:not-allowed}
 
 /* Campos */
+/* Casillas de los buscadores y filtros (etiqueta gris pequeña arriba, caja abajo): Catálogo, Empleados, Mis salidas */
 .fld{display:flex;flex-direction:column;gap:4px;flex:1;min-width:150px;font-size:13px;font-weight:600;color:var(--muted)}
 .fld.lg{flex:2;min-width:220px}
 .fld input,.fld select{height:44px;border:1px solid var(--line-d);border-radius:var(--radio-s);padding:0 12px;font:500 16px "Figtree",sans-serif;color:var(--ink);background:#fff}
@@ -65,68 +78,89 @@ h2{font-size:16px;font-weight:700;margin:0 0 18px;color:var(--navy)}
 .fld input::placeholder{color:var(--muted);opacity:.7;font-weight:400}
 
 /* Inicio */
+/* PORTADA: franja azul oscuro con la ilustración de fondo, el título grande blanco y el texto */
 .portada{position:relative;overflow:hidden;background:var(--navy);min-height:540px;padding-top:96px}
 .hero-art{position:absolute;inset:0;width:100%;height:100%}
 .hero-txt{position:relative;z-index:1;max-width:1120px}
 .portada h1{color:#fff;font-size:clamp(36px,6.5vw,68px);max-width:680px}
 .portada p{margin:0;max-width:520px;font-size:19px;color:#C9D8EE}
+/* Recuadro blanco flotante con sombra bajo la portada: buscador de paquetes */
 .buscador{position:relative;z-index:2;display:flex;flex-wrap:wrap;gap:24px;align-items:flex-end;margin-top:-72px;padding:28px;background:#fff;border-radius:20px;box-shadow:0 16px 48px rgba(10,37,64,.18)}
 .sec{margin-top:88px}
 .h2{font-size:28px;letter-spacing:-.02em;font-weight:800;margin-bottom:28px}
+/* Tarjetas de color de los destinos con el nombre grande; suben un poco al pasar el mouse */
 .destinos{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:20px}
 .destino{display:flex;flex-direction:column;justify-content:flex-end;gap:4px;min-height:220px;padding:24px;border-radius:18px;color:#fff;text-decoration:none}
 .destino strong{font-size:26px;font-weight:800;letter-spacing:-.02em}
 .destino span{font-size:15px;color:#DCE7FA}
 .destino:hover{transform:translateY(-4px)}
 .destino{transition:transform .2s}
+/* Fila de ventajas con una línea azul encima de cada una */
 .ventajas{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:40px}
 .ventajas h3{margin:0 0 6px;font-size:18px;color:var(--navy)}
 .ventajas p{margin:0}
 .ventajas>div{padding-top:16px;border-top:3px solid var(--blue)}
+/* Franja AZUL redondeada al final del Inicio con el llamado a reservar */
 .cta{margin-top:88px;padding:56px 32px;border-radius:24px;background:var(--blue);text-align:center}
 .cta h2{font-size:clamp(24px,4vw,34px);font-weight:800;letter-spacing:-.02em;color:#fff;margin:0 0 24px}
 .wrap>.cta{margin-bottom:96px}
 
 /* Login */
+/* Columna angosta centrada de "Iniciar sesión" */
 .auth{max-width:400px;margin:0 auto}
 .auth form{display:flex;flex-direction:column;gap:24px;margin:32px 0 20px}
 
 /* Catálogo */
+/* Barra celeste de filtros del catálogo (lugar, fechas, ordenar, botón "Buscar") */
 .filtros{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-end;margin:36px 0 48px;padding:24px;background:var(--sky);border-radius:16px}
 
+/* Cuadrícula de tarjetas de paquetes */
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:44px 28px}
+/* TARJETA DE PAQUETE: foto, nombre, cupos, precio y enlace "Ver detalle" */
 .card{display:flex;flex-direction:column}
 .card img,.ph{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:16px;background:var(--sky);display:block}
 .card .body{display:flex;flex-direction:column;gap:4px;padding-top:14px;flex:1}
 .card h3{margin:0;font-size:18px;font-weight:700;letter-spacing:-.01em;color:var(--navy)}
+/* Texto azul pequeño de la tarjeta (próxima salida / cupos) */
 .pill{font-size:14px;font-weight:600;color:var(--blue)}
 .pie{display:flex;justify-content:space-between;align-items:center;margin-top:10px}
+/* Precio grande en negrita ("S/ 350.00") */
 .precio{font-size:20px;font-weight:800;color:var(--navy)}
+/* En la tarjeta el botón se ve como enlace subrayado: "Ver detalle" */
 .card .btn{min-height:0;padding:0;background:none;border:0;border-bottom:2px solid var(--blue);border-radius:0;color:var(--blue);font-size:14px}
 .card .btn:hover{background:none;opacity:.7}
+/* "Anterior · Página 1 de 3 · Siguiente" bajo las tarjetas */
 .paginacion{display:flex;justify-content:center;align-items:center;gap:20px;margin-top:64px;font-size:14px;color:var(--muted)}
 
 /* Estados */
+/* Mensaje centrado grande cuando no hay resultados ("Ningún empleado coincide...") o hubo un error */
 .vacio,.error{text-align:center;padding:72px 16px;border-top:1px solid var(--line)}
 .vacio strong,.error strong{font-size:20px;font-weight:700;color:var(--navy)}
+/* Rectángulo celeste que "late" mientras carga una lista */
 .skeleton{height:300px;border-radius:16px;background:var(--sky);animation:pulso 1.4s ease-in-out infinite}
 @keyframes pulso{50%{opacity:.5}}
 @media (prefers-reduced-motion:reduce){.skeleton{animation:none}.destino{transition:none}.destino:hover{transform:none}}
 
 /* Detalle */
+/* Enlace azul "← Volver" arriba de la pantalla */
 .volver{display:inline-block;margin-bottom:24px;font-size:14px;font-weight:600;color:var(--blue);text-decoration:none}
+/* Foto grande del paquete en el detalle */
 .hero{width:100%;height:clamp(220px,40vw,440px);object-fit:cover;border-radius:20px;background:var(--sky);display:block}
+/* Nombre del paquete a la izquierda y precio azul grande a la derecha */
 .titulo{display:flex;justify-content:space-between;align-items:baseline;gap:16px;flex-wrap:wrap;margin:32px 0 48px}
 .titulo strong{font-size:28px!important;font-weight:800;color:var(--blue)}
+/* Dos columnas del detalle: itinerario (izq.) y salidas (der.); una sola en celular */
 .cols{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:64px;align-items:start}
 @media (max-width:860px){.cols{grid-template-columns:1fr;gap:32px}.sitio{padding:12px 16px}main,.wrap{padding-left:16px;padding-right:16px}}
 .panel{padding:24px 0 8px;border-top:1px solid var(--line);margin-bottom:24px}
+/* ITINERARIO como línea de tiempo: línea vertical celeste con un punto azul por actividad y la hora en negrita */
 .timeline{list-style:none;margin:0;padding:0}
 .timeline li{display:flex;gap:20px;padding:0 0 22px 22px;margin-left:5px;border-left:2px solid #B9C9E6;position:relative}
 .timeline li::before{content:"";position:absolute;left:-7px;top:6px;width:12px;height:12px;border-radius:50%;background:var(--blue);border:2px solid #fff}
 .timeline li:last-child{padding-bottom:0}
 .timeline strong{min-width:56px;font-weight:700;color:var(--navy);font-variant-numeric:tabular-nums}
 .scroll{overflow-x:auto}
+/* Tablas generales (salidas del detalle): encabezado gris pequeño y líneas entre filas */
 table{width:100%;border-collapse:collapse;font-size:15px}
 th{text-align:left;font-size:13px;font-weight:600;color:var(--muted);padding:0 0 10px}
 td{padding:14px 0;border-top:1px solid var(--line)}
@@ -137,14 +171,16 @@ td .btn{min-height:38px;font-size:14px}
    COMPONENTES COMUNES
    ========================================================= */
 /* Cabecera de página: etiqueta pequeña + título + descripción */
+/* (título a la izquierda y botón a la derecha) */
 .cabecera{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:16px;margin-bottom:32px}
 .cabecera p{margin:0;color:var(--muted);max-width:640px}
+/* Texto azul pequeño en MAYÚSCULAS sobre el título */
 .etiqueta{display:block;margin-bottom:8px;color:var(--blue);font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
 
 /* Tarjeta (superficie blanca con borde) */
 .tarjeta{background:#fff;border:1px solid var(--line);border-radius:var(--radio);padding:24px}
 
-/* Estado (pastilla) */
+/* Estado (pastilla): verde (ok, "Pagada"), roja (error, "Cancelada"), amarilla (aviso, "Pendiente"), celeste (info) */
 .estado{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:999px;font-size:13px;font-weight:700;white-space:nowrap;background:var(--bg);color:var(--muted)}
 .estado--ok{background:var(--ok-bg);color:var(--ok)}
 .estado--error{background:var(--error-bg);color:var(--error)}
@@ -152,6 +188,7 @@ td .btn{min-height:38px;font-size:14px}
 .estado--info{background:var(--sky);color:var(--blue)}
 
 /* Avisos */
+/* Franja de aviso: celeste (información), verde (éxito) o roja (error) */
 .aviso{padding:12px 16px;border-radius:var(--radio-s);font-size:15px;background:var(--sky);color:var(--navy)}
 .aviso--ok{background:var(--ok-bg);color:var(--ok)}
 .aviso--error{background:var(--error-bg);color:var(--error)}
@@ -160,15 +197,18 @@ td .btn{min-height:38px;font-size:14px}
 .icono{flex:none;vertical-align:-.15em}
 
 /* Lista de datos (etiqueta arriba, valor abajo) en dos columnas */
+/* (p. ej. "Código | Paquete | Fecha" en el detalle de una reserva) */
 .datos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 32px;margin:0}
 .datos dt{font-size:13px;font-weight:600;color:var(--muted)}
 .datos dd{margin:4px 0 0;font-size:16px;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
 .tarjeta h2{margin-bottom:20px}
 .tarjeta .nota{margin:20px 0 0;font-size:14px}
+/* Fila de botones al pie de una tarjeta (en celular, uno por fila) */
 .acciones{display:flex;flex-wrap:wrap;gap:12px;margin-top:24px}
 @media (max-width:640px){.datos{grid-template-columns:1fr}.acciones .btn{flex:1 1 100%}}
 
 /* Texto solo para lectores de pantalla */
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+/* Aviso amarillo centrado "pendiente de pago" y aviso de estado centrado (pantalla de pago) */
 .aviso--pendiente{background:var(--warn-bg);color:var(--warn);width:min(100%,40rem);text-align:center}
 .aviso--estado{width:min(100%,40rem);text-align:center}

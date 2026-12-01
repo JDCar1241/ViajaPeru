@@ -1,66 +1,91 @@
-/* Pantallas de cuenta y reserva. Usan la paleta única de styles.css (las variables --vp-* son alias). */
+/* Pantallas de cuenta y reserva (Login, Registro, Mi cuenta, Reserva, Confirmación) y las CASILLAS
+   de formulario de todo el sitio (componentes/Campo.jsx). Usan la paleta única de styles.css (las variables --vp-* son alias). */
 :root{--vp-marino:var(--navy);--vp-azul:var(--blue);--vp-amarillo:var(--sun);--vp-fondo:var(--bg);--vp-borde:var(--line);--vp-error:var(--error);--vp-ok:var(--ok)}
+/* Contenido centrado vertical y horizontalmente (Login, "Revisa tu correo", "Cuenta confirmada") */
 .vp-centro{min-height:70vh;display:grid;place-content:center;gap:1.25rem;padding:2rem 1rem;justify-items:center}
+/* Recuadro blanco con borde (formulario de Login / Registro, secciones de la Reserva) */
 .vp-panel{background:#fff;border:1px solid var(--vp-borde);border-radius:var(--radio);padding:24px;width:min(100%,30rem);display:grid;gap:.9rem;margin-bottom:1rem}
 .vp-panel h1,.vp-panel h2,.vp-reserva h1{color:var(--vp-marino);margin:0}
 .vp-panel h1{font-size:32px}
+/* Subtítulo gris bajo el título */
 .vp-sub{color:var(--muted);margin:0}
+/* CASILLA DE FORMULARIO: etiqueta gris pequeña arriba y caja de 44px de alto */
 .vp-campo{display:grid;gap:.3rem}
 .vp-campo label{font-weight:600;color:var(--muted);font-size:13px}
 .vp-campo input{height:44px;padding:0 12px;border:1px solid var(--line-d);border-radius:var(--radio-s);font:500 16px "Figtree",sans-serif;color:var(--ink);background:#fff}
 .vp-campo input:focus{outline:0;border-color:var(--blue);box-shadow:0 0 0 3px rgba(20,86,214,.15)}
 .vp-campo input:focus-visible,.vp-btn:focus-visible,.vp-enlace:focus-visible{outline:3px solid var(--vp-amarillo);outline-offset:2px}
+/* Casilla con error: borde rojo */
 .vp-campo--error input{border-color:var(--vp-error)}
+/* Mensaje de error pequeño en rojo bajo una casilla */
 .vp-error{color:var(--vp-error);margin:0;font-size:.85rem}
+/* Recuadro rojo claro con un error general ("Correo o contraseña incorrectos.", "Este empleado ya está registrado...") */
 .vp-alerta{background:var(--error-bg);color:var(--vp-error);padding:12px 16px;border-radius:var(--radio-s);margin:0}
+/* Texto verde de éxito ("Datos completados con RENIEC.") */
 .vp-ok{color:var(--vp-ok);font-weight:600;margin:0}
 /* Mismo botón que .btn de styles.css */
 .vp-btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 26px;background:var(--vp-azul);color:#fff;border:1px solid var(--vp-azul);border-radius:999px;font:600 15px "Figtree",sans-serif;cursor:pointer;text-decoration:none;text-align:center}
 .vp-btn:hover:not(:disabled){background:var(--blue-d);border-color:var(--blue-d)}
 .vp-btn:disabled{opacity:.4;cursor:not-allowed}
+/* Variante blanca con borde (botones secundarios) */
 .vp-btn--borde{background:#fff;color:var(--vp-azul);border-color:var(--line-d)}
 .vp-btn--borde:hover:not(:disabled){background:var(--sky);color:var(--vp-azul);border-color:var(--line-d)}
+/* Variante amarilla (botón sobre la franja azul oscuro de la reserva) */
 .vp-btn--amarillo{background:var(--vp-amarillo);border-color:var(--vp-amarillo);color:var(--vp-marino)}
 .vp-enlace{color:var(--vp-azul);font-weight:600}
 .vp-menu{display:flex;gap:1rem;align-items:center;flex-wrap:wrap}
 .vp-menu__quien small{opacity:.7;margin-left:.3rem}
+/* Lista de requisitos de la contraseña (Registro / Cambiar contraseña): ○ gris = falta, ● verde = cumple */
 .vp-criterios{list-style:none;margin:0;padding:0;font-size:.85rem;color:var(--muted)}
 .vp-criterios li::before{content:"○ "}
 .vp-criterios li.cumple{color:var(--vp-ok)}
 .vp-criterios li.cumple::before{content:"● "}
+/* Columna central de la COMPRA EN LÍNEA (Reserva.jsx) */
 .vp-reserva{max-width:48rem;margin:0 auto;padding:56px 16px 8rem}
 .vp-reserva .vp-panel{width:100%}
+/* Filas de casillas (tipo de documento | número | ...); una columna en celular */
 .vp-fila{display:grid;grid-template-columns:.7fr 1fr 1fr;gap:.8rem}
 .vp-fila--2{grid-template-columns:1.4fr 1fr}
+/* Bloque de cada acompañante en la reserva, separado por una línea */
 .vp-acomp{display:grid;gap:.5rem;padding-bottom:.8rem;border-bottom:1px solid var(--vp-borde)}
 .vp-acomp .vp-btn{justify-self:start}
+/* FRANJA AZUL OSCURO pegada abajo en la reserva: cupos elegidos, total, declaración jurada y botón (roja si excede los cupos) */
 .vp-cupos{position:sticky;bottom:0;background:var(--vp-marino);color:#fff;border-radius:var(--radio) var(--radio) 0 0;padding:1rem 1.25rem;display:grid;gap:.6rem}
 .vp-cupos p{margin:0}
 .vp-cupos--excede{background:var(--vp-error)}
 .vp-cupos .vp-alerta{background:#fff}
+/* Casilla de la declaración jurada con su enlace amarillo */
 .vp-declara{display:grid;gap:.35rem;font-size:.9rem}
 .vp-declara label{display:flex;gap:.6rem;align-items:flex-start;cursor:pointer}
 .vp-declara input{width:1.1rem;height:1.1rem;margin-top:.15rem;flex:none;accent-color:var(--vp-amarillo)}
 .vp-declara a{color:var(--vp-amarillo)}
 .vp-cupos .vp-declara .vp-error{background:#fff;border-radius:var(--radio);padding:.35rem .7rem}
+/* Cuadritos de "asientos" en la franja: amarillos = personas elegidas */
 .vp-asientos{display:flex;gap:4px;flex-wrap:wrap}
 .vp-asientos i{width:14px;height:14px;border-radius:3px 3px 6px 6px;background:rgba(255,255,255,.25)}
 .vp-asientos i.ocupa{background:var(--vp-amarillo)}
+/* TICKET de reserva (Confirmacion.jsx): cuerpo blanco con los datos y TALÓN azul oscuro a la derecha con el código amarillo vertical, separado por una línea punteada */
 .vp-ticket{display:grid;grid-template-columns:1fr auto;background:#fff;border:1px solid var(--vp-borde);border-radius:var(--radio);width:min(100%,40rem);overflow:hidden}
 .vp-ticket__cuerpo{padding:1.5rem;display:grid;gap:.8rem}
 .vp-ticket__cuerpo h1{color:var(--vp-marino);margin:0}
 .vp-ticket dl{display:grid;grid-template-columns:1fr 1fr;gap:.8rem;margin:0}
 .vp-ticket dt{font-size:13px;color:var(--muted)}
 .vp-ticket dd{margin:0;font-weight:600;color:var(--vp-marino)}
+/* Lista de pasajeros dentro del ticket */
 .vp-lista{margin:0;padding-left:1.1rem;color:var(--texto)}
 .vp-ticket__talon{background:var(--vp-marino);color:#fff;padding:1.5rem;display:grid;align-content:center;justify-items:center;gap:.4rem;border-left:3px dashed var(--vp-amarillo)}
 .vp-ticket__talon strong{color:var(--vp-amarillo);font-size:1.4rem;writing-mode:vertical-rl}
+/* Fila de botones bajo el ticket (no se imprime) */
 .vp-fila-botones{display:flex;flex-wrap:wrap;gap:12px}
 @media(max-width:640px){.vp-fila,.vp-fila--2{grid-template-columns:1fr}.vp-ticket{grid-template-columns:1fr}.vp-ticket__talon{border-left:0;border-top:3px dashed var(--vp-amarillo)}.vp-ticket__talon strong{writing-mode:horizontal-tb}}
+/* Al imprimir: sin botones, sin barra superior y sin pie */
 @media print{.vp-fila-botones,.sitio,footer{display:none}}
 
 /* Menú dentro del header */
 .sitio .vp-enlace{color:inherit}
-.sitio .vp-menu{display:flex;gap:1rem;align-items:center}.vp-plazo{margin:0;padding:10px 16px;border-radius:var(--radio-s);background:var(--warn-bg);color:var(--warn);font-size:.95rem}
+.sitio .vp-menu{display:flex;gap:1rem;align-items:center}
+/* Franja amarilla del cronómetro (CuentaRegresiva.jsx): "Tus cupos están apartados hasta las ... · quedan 12:05 min"; roja con menos de 5 min */
+.vp-plazo{margin:0;padding:10px 16px;border-radius:var(--radio-s);background:var(--warn-bg);color:var(--warn);font-size:.95rem}
 .vp-plazo--poco{background:var(--error-bg);color:var(--error)}
+/* Fila de aviso de cupos insuficientes con su botón (Reserva.jsx) */
 .vp-sin-cupos{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-top:8px}
