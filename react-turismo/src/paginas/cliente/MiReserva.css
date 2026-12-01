@@ -1,15 +1,18 @@
 
+/* Pantalla "Detalle de reserva" del cliente (MiReserva.jsx): fondo de toda la página */
 .mr-pagina {
   padding: 56px 32px 96px;
   background: transparent;
   color: var(--ink);
 }
 
+/* Columna central con todo el contenido */
 .mr-contenedor {
   width: min(1120px, 100%);
   margin: auto;
 }
 
+/* Barra superior: enlace "← Volver a mis reservas" y la ruta en gris */
 .mr-regresar {
   display: flex;
   justify-content: space-between;
@@ -31,6 +34,7 @@
   letter-spacing: 1px;
 }
 
+/* ENCABEZADO: etiqueta, título "Detalle de reserva" y pastilla de estado a la derecha */
 .mr-encabezado {
   display: flex;
   flex-wrap: wrap;
@@ -40,6 +44,7 @@
   margin-bottom: 32px;
 }
 
+/* Etiquetas azules pequeñas en mayúsculas ("TU PRÓXIMA AVENTURA", "TU DESTINO", "RESUMEN ECONÓMICO") */
 .mr-etiqueta {
   display: block;
   margin-bottom: 8px;
@@ -64,6 +69,7 @@
   font-size: 16px;
 }
 
+/* PASTILLA DE ESTADO (punto + texto) */
 .mr-estado {
   display: inline-flex;
   align-items: center;
@@ -82,21 +88,25 @@
   background: currentColor;
 }
 
+/* "Pendiente de pago": amarilla */
 .mr-pendiente {
   background: var(--warn-bg);
   color: var(--warn);
 }
 
+/* "Pagada": verde */
 .mr-pagada {
   background: var(--ok-bg);
   color: var(--ok);
 }
 
+/* "Cancelada" / "Vencida": roja */
 .mr-cancelada {
   background: var(--error-bg);
   color: var(--error);
 }
 
+/* FRANJA DEL DESTINO: foto del paquete a la izquierda y nombre + código a la derecha */
 .mr-destino {
   display: flex;
   align-items: center;
@@ -125,6 +135,7 @@
   font-size: 12px;
 }
 
+/* Nombre del paquete */
 .mr-destino-info h2 {
   margin: 5px 0 10px;
   color: var(--navy);
@@ -132,6 +143,7 @@
   font-weight: 850;
 }
 
+/* "Código de reserva: VP-000015" */
 .mr-destino-info p {
   margin: 0;
   color: var(--muted);
@@ -142,6 +154,7 @@
   color: var(--blue);
 }
 
+/* DOS COLUMNAS: datos del viaje (izquierda, más ancha) y panel de pago (derecha) */
 .mr-columnas {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 350px;
@@ -168,18 +181,21 @@
   font-weight: 850;
 }
 
+/* Subtítulo gris de cada sección ("Detalles principales de tu reserva") */
 .mr-titulo-seccion p {
   margin: 6px 0 20px;
   color: var(--muted);
   font-size: 12px;
 }
 
+/* Cuadrícula de los 6 datos de "Información de tu viaje" */
 .mr-info-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px 15px;
 }
 
+/* Cada dato: círculo con ícono + título + valor */
 .mr-info {
   display: flex;
   align-items: center;
@@ -187,6 +203,7 @@
   min-width: 0;
 }
 
+/* Círculo celeste con el ícono (calendario, personas, recibo, tarjeta) */
 .mr-info-icono {
   display: grid;
   place-items: center;
@@ -205,6 +222,7 @@
   min-width: 0;
 }
 
+/* Título gris pequeño del dato ("Fecha y hora de salida") */
 .mr-info-titulo {
   color: var(--muted);
   font-size: 10px;
@@ -218,11 +236,13 @@
   overflow-wrap: anywhere;
 }
 
+/* Lista de "Pasajeros" */
 .mr-acompanantes {
   display: grid;
   gap: 12px;
 }
 
+/* Fila de un pasajero */
 .mr-persona {
   display: flex;
   align-items: center;
@@ -232,6 +252,7 @@
   border-radius: 12px;
 }
 
+/* Círculo con la inicial del pasajero */
 .mr-avatar {
   display: grid;
   place-items: center;
@@ -268,6 +289,7 @@
   margin-bottom: 22px;
 }
 
+/* Filas "Importe total" y "Estado" del panel derecho */
 .mr-total-linea {
   display: flex;
   justify-content: space-between;
@@ -281,6 +303,7 @@
   color: var(--navy);
 }
 
+/* Recuadro "Total de la reserva" con el monto grande */
 .mr-total-destacado {
   display: flex;
   flex-direction: column;
@@ -307,6 +330,7 @@
   font-size: 10px;
 }
 
+/* FORMULARIO DE PAGO "Realiza tu pago" */
 .mr-pago {
   padding-top: 18px;
   border-top: 1px solid var(--line);
@@ -325,6 +349,7 @@
   line-height: 1.6;
 }
 
+/* Títulos de los grupos ("Comprobante", "Medio de pago", "Correo electrónico") */
 .mr-pago label {
   display: block;
   margin: 14px 0 7px;
@@ -334,6 +359,7 @@
 }
 
 .mr-pago select,
+/* Casillas del pago (correo, RUC, razón social) */
 .mr-pago input {
   width: 100%;
   min-height: 43px;
@@ -353,6 +379,7 @@
   box-shadow: 0 0 0 3px rgba(20, 86, 214, .12);
 }
 
+/* Nota del tipo de cambio (pago en dólares) */
 .mr-cambio {
   margin-top: 9px;
   padding: 10px;
@@ -362,6 +389,7 @@
   font-size: 11px;
 }
 
+/* Recuadro "Importe a cobrar" con el monto a la derecha */
 .mr-cobro {
   display: flex;
   justify-content: space-between;
@@ -381,6 +409,7 @@
   font-weight: 850;
 }
 
+/* SIN USO: ninguna pantalla usa hoy .mr-metodos ni .mr-metodo-yape (formato anterior de medios de pago) */
 .mr-metodos {
   margin: 17px 0;
 }
@@ -417,6 +446,7 @@
   color: var(--blue);
 }
 
+/* Botón base de esta pantalla (azul, a todo el ancho) */
 .mr-boton {
   display: inline-flex;
   justify-content: center;
@@ -433,6 +463,7 @@
   cursor: pointer;
 }
 
+/* Botón principal "Pagar con tarjeta →" / "Pagar con mi saldo a favor →" */
 .mr-boton-pagar {
   width: 100%;
   margin-top: 5px;
@@ -448,6 +479,7 @@
   cursor: not-allowed;
 }
 
+/* Texto pequeño con candado "Pago con tarjeta procesado de forma segura mediante Culqi." */
 .mr-seguridad {
   display: block;
   margin-top: 13px;
@@ -456,6 +488,7 @@
   text-align: center;
 }
 
+/* Recuadro "Reserva pagada": círculo verde con ✓, título y texto */
 .mr-pago-completo {
   display: flex;
   flex-direction: column;
@@ -488,6 +521,7 @@
   font-size: 11px;
 }
 
+/* Variante "Reserva cancelada": círculo rojo con ✗ */
 .mr-pago-cancelado {
   background: var(--error-bg);
 }
@@ -505,6 +539,7 @@
   color: var(--muted);
 }
 
+/* Botón rojo con borde "Cancelar reserva" (y "Cancelar" mientras espera la tarjeta) */
 .mr-boton-cancelar {
   width: 100%;
   margin-top: 8px;
@@ -517,6 +552,7 @@
   background: var(--sky);
 }
 
+/* Avisos al final de la pantalla */
 .mr-alerta {
   margin-top: 20px;
   padding: 14px 17px;
@@ -524,22 +560,26 @@
   font-size: 13px;
 }
 
+/* Aviso VERDE ("Pago realizado correctamente...") */
 .mr-alerta-exito {
   background: var(--ok-bg);
   color: var(--ok);
 }
 
+/* Aviso ROJO ("Fondos insuficientes", "Tu tarjeta fue rechazada"...) */
 .mr-alerta-error {
   background: var(--error-bg);
   color: var(--error);
 }
 
+/* Enlace final "← Regresar a mis reservas" */
 .mr-footer {
   margin-top: 25px;
   text-align: center;
   font-size: 13px;
 }
 
+/* Mensajes centrados de cargando / error */
 .mr-mensaje {
   display: flex;
   flex-direction: column;
@@ -559,6 +599,7 @@
   font-size: 13px;
 }
 
+/* Círculo que gira mientras carga */
 .mr-spinner {
   width: 35px;
   height: 35px;
@@ -618,7 +659,7 @@
   }
 }
 
-/* Selectores de medios de pago y moneda */
+/* Selectores de medios de pago y moneda: botones-tarjeta "Boleta de venta" / "Factura", "Tarjeta" / "Yape", "S/ PEN" / "US$ USD" */
 .mr-opciones {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -651,6 +692,7 @@
   outline-offset: 2px;
 }
 
+/* Opción elegida (resaltada) */
 .mr-opcion-activa {
   border: 2px solid var(--blue);
   background: var(--sky);
@@ -694,7 +736,7 @@
   }
 }
 
-/* Opción de usar el saldo a favor al pagar */
+/* Casilla "Usar mi saldo a favor (S/ ...)" con su nota pequeña */
 .mr-pago .mr-saldo-opcion {
   display: flex;
   gap: 10px;
@@ -727,7 +769,7 @@
   font-weight: 500;
 }
 
-/* Nota bajo el botón de cancelar reserva */
+/* Nota gris bajo "Cancelar reserva" ("Puedes cancelar hasta 24 horas antes...") */
 .mr-nota-cancelar {
   display: block;
   margin-top: 8px;
@@ -737,7 +779,7 @@
 }
 
 
-/* HU-006 · Pago con Yape (por Culqi, confirmación al instante) */
+/* HU-006 · Pago con Yape (por Culqi, confirmación al instante): pasos numerados y botón "Pagar con Yape →" */
 .mr-yape-pasos {
   margin: 4px 0 6px;
   padding-left: 20px;
@@ -763,7 +805,7 @@
   }
 }
 
-/* Botón "Ver mi comprobante" (reserva pagada) */
+/* Botón "Ver mi comprobante" con ícono de recibo (reserva pagada) */
 .mr-boton-comprobante {
   gap: 9px;
   width: 100%;
@@ -785,7 +827,7 @@
   outline-offset: 2px;
 }
 
-/* Aviso de aceptación de términos bajo el pago */
+/* Texto pequeño "Al pagar aceptas los Términos y condiciones..." bajo el pago */
 .mr-terminos {
   display: block;
   margin-top: 14px;
@@ -800,7 +842,7 @@
   font-weight: 600;
 }
 
-/* Factura en el pago online */
+/* Factura en el pago online: casilla RUC con el botón "Buscar RUC" al lado, mensajes de la búsqueda */
 .mr-factura {
   margin-top: 4px;
 }
@@ -868,6 +910,7 @@
   font-size: 14px;
 }
 
+/* Hora de la actividad en una pastilla */
 .mr-hora {
   flex: none;
   min-width: 48px;
