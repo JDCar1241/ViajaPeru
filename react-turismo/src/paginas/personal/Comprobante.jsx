@@ -17,6 +17,13 @@ const TIPOS = [
 ];
 const RE_RUC = /^(10|15|16|17|20)\d{9}$/; // 11 dígitos; 10 = persona natural, 20 = empresa
 const limpiar = (v) => v.replace(/\s+/g, '').toUpperCase();
+// =====================================================================================
+// Pantalla "EMITIR COMPROBANTE" de caja (#/comprobante/15; botón "Comprobante" de Cobros o tras cobrar).
+// Dos columnas: IZQUIERDA el formulario (recuadros Boleta simple / Boleta con documento / Factura y sus
+// casillas, botón "Emitir comprobante"); DERECHA "Datos de la compra". Ya emitido: la boleta/factura
+// dibujada (VistaComprobante.jsx) con los botones "Descargar PDF" e "Imprimir".
+// =====================================================================================
+
 // Mismas reglas que el Backend (utils/documentos.js). Aquí el pasaporte se llama 'Pasaporte'.
 const errDoc = (tipo, n) => validarDocumento(String(tipo).toUpperCase(), limpiar(n));
 const numeroCompleto = (c) => `${c.serie}-${String(c.numero).padStart(8, '0')}`;
@@ -62,6 +69,7 @@ export default function Comprobante({ id }) {
   if (carga === 'cargando') return <main><div className="skeleton" /></main>;
   if (carga === 'error') return <main><div className="error"><strong>No pudimos cargar la reserva.</strong><p><button className="btn sec" onClick={cargar}>Reintentar</button></p></div></main>;
 
+  // "Primero hay que cobrar la reserva" (si aún no está pagada)
   if (r.estado !== 'Pagada') return (
     <main className="cb-fin"><h1>Primero hay que cobrar la reserva</h1>
       <p className="muted">{r.codigo} está en estado «{r.estado}».</p>
@@ -72,6 +80,7 @@ export default function Comprobante({ id }) {
   const personas = r.num_personas;
 
   // El PDF se pide con el token; un enlace normal no puede enviarlo.
+  // Botones "Descargar PDF" e "Imprimir"
   async function abrirPdf(modo) {
     setPdfError('');
     const ventana = modo === 'imprimir' ? window.open('', '_blank') : null;
@@ -84,6 +93,8 @@ export default function Comprobante({ id }) {
     } catch { ventana?.close(); setPdfError('No pudimos obtener el PDF. Inténtalo de nuevo.'); }
   }
 
+  // COMPROBANTE YA EMITIDO: "Comprobante emitido", número B001-00000008, la boleta/factura dibujada,
+  // botones "Descargar PDF" / "Imprimir" y enlaces "Volver a reservas · Registrar otra reserva"
   if (comp) return (
     <main className="cb-fin cb-fin--ancho">
       <p className="pill">Comprobante emitido</p>
@@ -123,6 +134,7 @@ export default function Comprobante({ id }) {
     return n;
   }
 
+  // Botón "Emitir comprobante"
   async function emitir(e) {
     e.preventDefault();
     const n = validar(); setErr(n); setFallo('');
@@ -149,6 +161,7 @@ export default function Comprobante({ id }) {
     setFac({ ...fac, ruc: e.target.value.replace(/\D/g, '').slice(0, 11) });
   };
 
+  // Botón "Buscar RUC": completa razón social y dirección con SUNAT
   async function buscarRuc() {
     const ruc = fac.ruc.trim();
     if (!RE_RUC.test(ruc)) return setBusqRuc({ estado: 'error', msg: 'Escribe un RUC de 11 dígitos para buscar.' });
@@ -176,6 +189,7 @@ export default function Comprobante({ id }) {
 
       <div className="cols">
         <form onSubmit={emitir} noValidate>
+          {/* Recuadros para elegir el tipo (el elegido en celeste; "Boleta simple" se apaga si el total supera S/ 700) */}
           <fieldset className="cp-tipos">
             <legend>Tipo de comprobante</legend>
             {TIPOS.map((o) => {
@@ -188,8 +202,10 @@ export default function Comprobante({ id }) {
               );
             })}
           </fieldset>
+          {/* Aviso celeste "El total supera S/ 700: la boleta debe identificar al comprador." */}
           {total > LIMITE && <p className="cp-aviso">El total supera S/ {LIMITE}: la boleta debe identificar al comprador.</p>}
 
+          {/* Boleta con documento: Tipo de documento, Número y Nombre completo */}
           {tipo === 'boleta' && (
             <div className="cp-campos">
               <label className="fld">Tipo de documento
@@ -206,6 +222,7 @@ export default function Comprobante({ id }) {
             </div>
           )}
 
+          {/* Factura: RUC, Razón social, Dirección fiscal y botón "Buscar RUC" */}
           {tipo === 'factura' && (
             <>
               <div className="cp-campos">
@@ -238,6 +255,7 @@ export default function Comprobante({ id }) {
           <p><button className="btn" disabled={enviando}>{enviando ? 'Emitiendo…' : 'Emitir comprobante'}</button></p>
         </form>
 
+        {/* COLUMNA DERECHA "Datos de la compra": código, paquete, inicio, titular, personas, costo individual y total */}
         <aside className="panel">
           <h2>Datos de la compra</h2>
           <dl className="cb-datos">

@@ -1,24 +1,49 @@
+/* Caja (Cobros.jsx, Cobrar.jsx y Comprobante.jsx) */
+
+/* Recuadro de cada línea de pago en "Medios de pago" */
 .cb-linea{display:grid;gap:14px;padding:20px;margin-bottom:16px;border:1px solid var(--line);border-radius:16px}
 .cb-linea .btn{justify-self:start}
+
+/* Casillas de la línea en fila: Método, Monto, Efectivo recibido */
 .cb-campos{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-end}
+
+/* "Vuelto: S/ ..." de la línea */
 .cb-vuelto{margin:0;font-weight:700;color:var(--navy)}
+
+/* Mensajes de error en rojo (y rosado sobre la franja azul) */
 .cb-error{margin:0;font-size:14px;color:var(--error)}
 .cb-error--claro{color:#FFB3AB;margin-bottom:8px;text-align:right}
+
+/* Lista de datos de la columna derecha ("Reserva" / "Datos de la compra") */
 .cb-datos{display:grid;gap:14px;margin:0}
 .cb-datos dt{font-size:13px;color:var(--muted)}
 .cb-datos dd{margin:0;font-weight:600;color:var(--navy)}
+
+/* FRANJA AZUL OSCURO fija abajo con Total · Cobrado · Falta · Vuelto (números grandes) */
 .cb-resumen{position:sticky;bottom:12px;margin-top:40px;display:flex;flex-wrap:wrap;gap:24px;align-items:center;justify-content:space-between;padding:20px 28px;background:var(--navy);color:#fff;border-radius:20px;box-shadow:0 16px 48px rgba(10,37,64,.25)}
 .cb-resumen dl{display:flex;flex-wrap:wrap;gap:32px;margin:0}
 .cb-resumen dt{font-size:13px;color:#C9D8EE}
 .cb-resumen dd{margin:0;font-size:22px;font-weight:800;font-variant-numeric:tabular-nums}
+
+/* "Completo" en amarillo; .cb-mal = "Te pasas por" en rosado */
 .cb-ok{color:var(--sun)}
 .cb-mal{color:#FFB3AB}
+
+/* Pantallas finales centradas ("está pagada", "Comprobante emitido") */
 .cb-fin{max-width:520px;text-align:center}
+
+/* Recuadro celeste con el VUELTO en letras muy grandes */
 .cb-vuelto-grande{display:grid;margin:32px 0;padding:24px;background:var(--sky);border-radius:20px;font-size:56px;font-weight:800;letter-spacing:-.03em;color:var(--navy)}
 .cb-vuelto-grande small{font-size:14px;font-weight:600;letter-spacing:0;color:var(--muted)}
+
+/* Fila de botones centrados de las pantallas finales (no se imprimen) */
 .cb-botones{display:flex;gap:12px;justify-content:center}
 @media print{.sitio,footer,.cb-botones{display:none}}
 .btn.sec{margin-top:0}
+
+/* Pestañas "Pendientes de pago" / "Pagadas" */
 .cb-tabs{align-items:flex-start}
+
+/* Espacio entre columnas de la tabla de Cobros */
 main table th,main table td{padding-right:20px}
 main table th:last-child,main table td:last-child{padding-right:0}

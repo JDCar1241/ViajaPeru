@@ -3,6 +3,9 @@ import './guia.css';
 import { pedir } from '../../servicios/api.js';
 import { useSesion } from '../../servicios/auth.js';
 
+// Pantalla "ASISTENCIA DE PASAJEROS" (#/guia/salida/12; se abre al pulsar una tarjeta de "Mis salidas").
+// Estilos "gu-*" en guia.css: "← Mis salidas", contador Esperados / Abordados / Pendientes con barra de progreso,
+// buscador "DNI o apellido" y la lista de pasajeros con su estado y el botón "Check-in" / "Deshacer".
 // HU-011 · Lista de pasajeros de una salida y check-in en el punto de encuentro.
 // - Contador esperados vs. abordados que cambia al instante al marcar.
 // - Cada marca se guarda en la base en ese momento.
@@ -69,6 +72,7 @@ export default function Asistencia({ id }) {
     return <main><div className="error"><strong>Esta sección es solo para guías turísticos.</strong></div></main>;
   }
 
+  // Botón "Check-in" / "Deshacer" de un pasajero
   async function marcar(p) {
     const clave = claveDe(p);
     if (guardandoRef.current[clave]) return;
@@ -108,10 +112,12 @@ export default function Asistencia({ id }) {
     }
   }
 
+  // Números del CONTADOR de arriba y largo de la barra de progreso
   const esperados = pasajeros.length;
   const abordados = pasajeros.filter((p) => p.asistencia_en).length;
   const porcentaje = esperados ? Math.round((abordados / esperados) * 100) : 0;
 
+  // Pasajeros que se ven según el buscador (documento, apellidos o nombres; sin tildes)
   const q = normal(busqueda.trim());
   const visibles = q
     ? pasajeros.filter((p) =>
@@ -123,6 +129,7 @@ export default function Asistencia({ id }) {
 
   return (
     <main className="gu-pagina">
+      {/* Enlace "← Mis salidas" y título */}
       <a className="volver" href="#/guia">← Mis salidas</a>
       <h1>Asistencia de pasajeros</h1>
 
@@ -137,6 +144,7 @@ export default function Asistencia({ id }) {
 
       {estado === 'listo' && (
         <>
+          {/* CONTADOR: tres cifras grandes (Esperados · Abordados · Pendientes) y la barra de progreso verde */}
           <section className="gu-resumen" aria-live="polite">
             <div className="gu-resumen__cifras">
               <div><strong>{esperados}</strong><span>Esperados</span></div>
@@ -148,6 +156,7 @@ export default function Asistencia({ id }) {
             </div>
           </section>
 
+          {/* Buscador "Buscar pasajero" (DNI o apellido) */}
           <label className="fld gu-buscador">Buscar pasajero
             <input
               type="search"
@@ -159,24 +168,29 @@ export default function Asistencia({ id }) {
             />
           </label>
 
+          {/* Error en rojo si una marca no se guardó */}
           {aviso && <p className="cb-error" role="alert">{aviso}</p>}
 
+          {/* Sin pasajeros: "Esta salida aún no tiene pasajeros con reserva pagada" */}
           {esperados === 0 && (
             <div className="vacio">
               <strong>Esta salida aún no tiene pasajeros con reserva pagada</strong>
             </div>
           )}
 
+          {/* Búsqueda sin resultados: "No hay pasajeros que coincidan con «...»" */}
           {esperados > 0 && visibles.length === 0 && (
             <div className="vacio"><strong>No hay pasajeros que coincidan con «{busqueda}»</strong></div>
           )}
 
+          {/* LISTA DE PASAJEROS: una fila por persona (verde cuando está presente) */}
           <ul className="gu-lista">
             {visibles.map((p) => {
               const clave = claveDe(p);
               const presente = Boolean(p.asistencia_en);
               return (
                 <li key={clave} className={'gu-pasajero' + (presente ? ' gu-pasajero--presente' : '')}>
+                  {/* Izquierda: apellidos y nombres, documento y "Titular" / "Acompañante de ..." · código */}
                   <div className="gu-pasajero__datos">
                     <strong>{p.apellidos} {p.nombres}</strong>
                     <span>{p.tipo_documento} {p.numero_documento}</span>
@@ -186,6 +200,7 @@ export default function Asistencia({ id }) {
                     </span>
                   </div>
 
+                  {/* Derecha: pastilla "Pendiente" / "Presente · 06:05" y botón azul "Check-in" (blanco "Deshacer") */}
                   <div className="gu-pasajero__accion">
                     <span className={'gu-estado' + (presente ? ' gu-estado--presente' : '')}>
                       {presente ? `Presente · ${hora(p.asistencia_en)}` : 'Pendiente'}

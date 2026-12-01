@@ -3,6 +3,9 @@ import './guia.css';
 import { pedir } from '../../servicios/api.js';
 import { useSesion } from '../../servicios/auth.js';
 
+// Pantalla "MIS SALIDAS" del guía / "SALIDAS PROGRAMADAS" del gerente (#/guia; menú del usuario).
+// Estilos "gu-*" en guia.css: título, barra de fechas (Desde, Hasta, "Ver salidas", "Hoy", "Próximos 2 meses")
+// y una TARJETA por salida (fecha, paquete, destino y el contador "3/5 abordados" a la derecha).
 // HU-011 · El Guía ve solo las salidas que tiene asignadas, de hoy o de las fechas elegidas.
 const ROLES = ['Guia', 'Administrador'];
 const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Lima' }); // YYYY-MM-DD
@@ -54,17 +57,20 @@ export default function MisSalidas() {
     return <main><div className="error"><strong>Esta sección es solo para guías turísticos.</strong></div></main>;
   }
 
+  // Botón "Ver salidas"
   const buscar = (e) => {
     e.preventDefault();
     cargar(desde, hasta < desde ? desde : hasta);
   };
 
+  // Botón "Hoy"
   const soloHoy = () => {
     setDesde(hoy());
     setHasta(hoy());
     cargar(hoy(), hoy());
   };
 
+  // Botón "Próximos 2 meses"
   const proximosDosMeses = () => {
     setDesde(hoy());
     setHasta(dentroDeDosMeses());
@@ -80,6 +86,7 @@ export default function MisSalidas() {
           : 'Salidas que tienes asignadas. Elige una para registrar la asistencia.'}
       </p>
 
+      {/* BARRA DE FECHAS: "Desde", "Hasta", botón azul "Ver salidas" y botones blancos "Hoy" / "Próximos 2 meses" */}
       <form className="gu-filtros" onSubmit={buscar}>
         <label className="fld">Desde
           <input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} required />
@@ -92,6 +99,7 @@ export default function MisSalidas() {
         <button className="btn sec" type="button" onClick={proximosDosMeses}>Próximos 2 meses</button>
       </form>
 
+      {/* Cargando (rectángulo celeste) y error con "Reintentar" */}
       {estado === 'cargando' && <div className="skeleton" />}
 
       {estado === 'error' && (
@@ -101,6 +109,7 @@ export default function MisSalidas() {
         </div>
       )}
 
+      {/* Sin salidas en el rango: "No tienes salidas asignadas en estas fechas" */}
       {estado === 'listo' && salidas.length === 0 && (
         <div className="vacio">
           <strong>No tienes salidas asignadas en estas fechas</strong>
@@ -113,6 +122,8 @@ export default function MisSalidas() {
           {salidas.map((s) => {
             const completo = s.esperados > 0 && s.abordados >= s.esperados;
             return (
+              // TARJETA DE UNA SALIDA (se pulsa para ver los pasajeros): fecha y hora azul, paquete, destino,
+              // "Guía: ..." (solo el gerente) y el contador "abordados/esperados" (verde cuando están todos)
               <a key={s.id} className="gu-salida" href={`#/guia/salida/${s.id}`}>
                 <div>
                   <span className="gu-fecha">{fechaHora(s.fecha_inicio_viaje)}</span>

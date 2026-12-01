@@ -8,6 +8,14 @@ import { esCorreo } from '../../utils/validaciones.js';
 import { pedirTokenTarjeta, PAGO_USD } from '../../servicios/culqi-front.js';
 
 const ROLES = ['Recepcionista', 'Administrador'];
+// =====================================================================================
+// Pantalla "COBRAR VP-000015" de caja (#/cobrar/15; botón "Cobrar" de la tabla de Cobros). Estilos "cb-*" / "cp-*".
+// Dos columnas: IZQUIERDA "Medios de pago" (una línea por método con monto, efectivo recibido y vuelto,
+// "Agregar otro método") y "Comprobante" (Boleta / Factura); DERECHA recuadro "Reserva" con los datos.
+// Abajo, FRANJA AZUL OSCURO fija: Total · Cobrado · Falta · Vuelto y el botón blanco "Registrar pago".
+// Al terminar se muestra la pantalla "VP-000015 está pagada" con el vuelto en grande.
+// =====================================================================================
+
 // Medios de cobro en caja: efectivo y tarjeta (por Culqi). Yape/Plin a un número personal se retiraron.
 const METODOS = [['Efectivo', 'Efectivo'], ['Tarjeta', 'Tarjeta']];
 
@@ -52,10 +60,13 @@ export default function Cobrar({ id }) {
   }, [sesion]);
 
   if (!sesion) return null;
+  // Otro rol / cargando / error al cargar
   if (!ROLES.includes(sesion.usuario.rol)) return <main><div className="error"><strong>Tu rol no puede cobrar reservas.</strong></div></main>;
   if (carga === 'cargando') return <main><div className="skeleton" /></main>;
   if (carga === 'error') return <main><div className="error"><strong>No pudimos cargar la reserva.</strong><p><button className="btn sec" onClick={cargar}>Reintentar</button></p></div></main>;
 
+  // PANTALLA FINAL "VP-000015 está pagada": lo cobrado, el VUELTO en un recuadro celeste grande,
+  // aviso verde del comprobante enviado (o rojo si no se emitió) y botones "Ver o imprimir comprobante" / "Cobrar otra reserva"
   if (recibo) return (
     <main className="cb-fin">
       <p className="pill">Pago registrado</p>
@@ -90,6 +101,7 @@ export default function Cobrar({ id }) {
     </main>
   );
 
+  // "Esta reserva no se puede cobrar" (ya pagada o cancelada)
   if (r.estado !== 'Pendiente') return (
     <main className="cb-fin"><h1>Esta reserva no se puede cobrar</h1><p className="muted">Su estado es «{r.estado}».</p><p><a className="btn" href="#/cobros">Ver reservas pendientes</a></p></main>
   );
@@ -128,6 +140,7 @@ export default function Cobrar({ id }) {
     && Object.keys(errFactura).length === 0;
   const setL = (i, k) => (e) => setLineas(lineas.map((l, j) => (j === i ? { ...l, [k]: e.target.value } : l)));
 
+  // Botón blanco "Registrar pago" de la franja azul (abre la ventana de la tarjeta si hay una línea con tarjeta)
   async function cobrar() {
     setFallo('');
     const miIntento = ++intento.current;
@@ -183,10 +196,13 @@ export default function Cobrar({ id }) {
 
   return (
     <main>
+      {/* Enlace "← Reservas pendientes" y título "Cobrar VP-000015" */}
       <a className="volver" href="#/cobros">← Reservas pendientes</a>
       <h1>Cobrar {r.codigo}</h1>
       <div className="cols">
         <section>
+          {/* "MEDIOS DE PAGO": un recuadro por línea con Método, Monto a cobrar, Efectivo recibido (solo efectivo),
+              "Vuelto: S/ ..." en negrita, error en rojo y botón "Quitar" */}
           <h2>Medios de pago</h2>
           {lineas.map((l, i) => {
             const err = errLinea(l); const vl = vueltoDe(l);
@@ -229,14 +245,17 @@ export default function Cobrar({ id }) {
             );
           })}
 
+          {/* Casilla "Correo del cliente" (obligatoria si se paga con tarjeta) */}
           {lineaTarjeta && (
             <label className="fld">Correo del cliente (obligatorio para tarjeta)
               <input type="email" value={correo} onChange={(e) => setCorreo(e.target.value)} placeholder="cliente@correo.com" />
             </label>
           )}
 
+          {/* Botón blanco "Agregar otro método" (pagar con varios medios) */}
           <button type="button" className="btn sec" disabled={falta <= 0} onClick={() => setLineas([...lineas, nueva((falta / 100).toFixed(2))])}>Agregar otro método</button>
 
+          {/* "COMPROBANTE": nota del correo y dos recuadros para elegir Boleta / Factura (el elegido en celeste) */}
           <h2 style={{ marginTop: 40 }}>Comprobante</h2>
           <p className="muted" style={{ marginTop: -8 }}>
             Se emite al registrar el pago y se envía al correo del cliente
@@ -254,6 +273,7 @@ export default function Cobrar({ id }) {
               </label>
             ))}
           </fieldset>
+          {/* Con factura: casillas RUC, Razón social y Dirección fiscal */}
           {tipoComp === 'Factura' && (
             <div className="cp-campos">
               <label className="fld">RUC
@@ -270,6 +290,7 @@ export default function Cobrar({ id }) {
           )}
         </section>
 
+        {/* COLUMNA DERECHA "Reserva": Cliente, documento, Paquete, Salida y Personas */}
         <aside className="panel">
           <h2>Reserva</h2>
           <dl className="cb-datos">
@@ -282,6 +303,8 @@ export default function Cobrar({ id }) {
         </aside>
       </div>
 
+      {/* FRANJA AZUL OSCURO pegada abajo: Total · Cobrado · Falta (amarillo "Completo" / rosado si te pasas) · Vuelto,
+          error en rosado y botón blanco "Registrar pago" ("Esperando la tarjeta…" + "Cancelar") */}
       <div className="cb-resumen" aria-live="polite">
         <dl>
           <div><dt>Total</dt><dd>{soles(total / 100)}{reservaUsd && <small> · paquete en dólares: {totalReservaDetalle(r)}</small>}</dd></div>
