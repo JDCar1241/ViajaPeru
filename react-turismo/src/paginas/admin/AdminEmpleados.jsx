@@ -1,26 +1,41 @@
 import { useCallback, useEffect, useState } from 'react';
 import './admin.css';
-import './empleados.css';
+import './empleados.css'; // estilos propios de esta pantalla (cada clase "em-*" dice qué elemento pinta)
 import { pedir } from '../../servicios/api.js';
 import { useSesion } from '../../servicios/auth.js';
-import Campo from '../../componentes/Campo.jsx';
-import Telefono from '../../componentes/Telefono.jsx';
-import Confirmar from '../../componentes/Confirmar.jsx';
-import { nombreRol } from '../../utils/roles.js';
+import Campo from '../../componentes/Campo.jsx';       // cada casilla del formulario (etiqueta + caja + mensaje de error en rojo)
+import Telefono from '../../componentes/Telefono.jsx'; // casilla "Teléfono" con el selector de país (+51 ...)
+import Confirmar from '../../componentes/Confirmar.jsx'; // ventana emergente "¿Desactivar esta cuenta?" / "¿Activar esta cuenta?"
+import { nombreRol } from '../../utils/roles.js';     // "Administrador" -> "Gerente", "Guia" -> "Guía turístico"
 import { validarDocumento, limpiarDocumento } from '../../utils/documentos.js';
 
-// TUR-57 · Gestionar roles y permisos de los empleados (solo el Gerente).
+// =====================================================================================
+// TUR-57 · Pantalla "Empleados": gestionar roles y permisos de los empleados (solo el Gerente).
 // Todos los gerentes ven a los demás gerentes; solo el principal (la cuenta de gerente más antigua) los edita.
 // Solo empleados peruanos: se registran con DNI (verificado en RENIEC).
+//
+// De arriba hacia abajo, la pantalla muestra:
+//   1. Encabezado: título "Empleados", descripción y botón "Nuevo empleado"
+//   2. Aviso verde/rojo con el resultado de la última acción
+//   3. Formulario "Nuevo empleado" / "Editar empleado" (solo cuando está abierto)
+//   4. Filtros "Todos · Activos · Inactivos" y el buscador
+//   5. Tabla de empleados (o el mensaje "Ningún empleado coincide con el filtro")
+//   6. Ventana de confirmación para activar / desactivar
+// =====================================================================================
+
+// Valores iniciales de las casillas del formulario "Nuevo empleado" (todas vacías, rol Recepcionista)
 const VACIO = {
   nombres: '', apellido_paterno: '', apellido_materno: '', tipo_documento: 'DNI', numero_documento: '',
   correo: '', correo_confirmacion: '', telefono: '', rol: 'Recepcionista',
 };
+// Buscador: compara sin tildes ni mayúsculas ("perez" encuentra "Pérez")
 const sinTildes = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-const RE_CORREO =/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+// Formato de correo que piden las casillas "Correo electrónico" y "Confirmar correo electrónico"
+const RE_CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const normalCorreo = (c) => String(c || '').trim().toLowerCase();
 
-// Alta de empleado: el correo se escribe dos veces (a ese correo llega la contraseña temporal).
+// Mensaje en rojo debajo de la casilla "Confirmar correo electrónico" (solo al crear un empleado).
+// El correo se escribe dos veces porque a ese correo llega la contraseña temporal.
 // Mismos mensajes que el Backend (empleados.routes.js).
 function errorConfirmacion(f) {
   if (f.id || !RE_CORREO.test(f.correo.trim())) return null;
@@ -28,26 +43,29 @@ function errorConfirmacion(f) {
   if (normalCorreo(f.correo_confirmacion) !== normalCorreo(f.correo)) return 'Los correos no coinciden. Revisa que esté bien escrito.';
   return null;
 }
+// Botones-pastilla de filtro sobre la tabla: [valor interno, texto que se ve]
 const FILTROS = [['todos', 'Todos'], ['activos', 'Activos'], ['inactivos', 'Inactivos']];
 
 export default function AdminEmpleados() {
   const sesion = useSesion();
   const esGerente = sesion?.usuario?.rol === 'Administrador';
 
-  const [datos, setDatos] = useState(null); // { es_principal, roles_asignables, yo, empleados }
-  const [estado, setEstado] = useState('cargando');
-  const [error, setError] = useState('');
-  const [filtro, setFiltro] = useState('todos');
-  const [q, setQ] = useState('');
-  const [aviso, setAviso] = useState(null); // { ok, texto }
+  // ---- Lo que la pantalla recuerda mientras está abierta ----
+  const [datos, setDatos] = useState(null);        // lista que llega del servidor: { es_principal, roles_asignables, yo, empleados }
+  const [estado, setEstado] = useState('cargando'); // 'cargando' (barra gris animada) | 'error' (recuadro con "Reintentar") | 'listo' (tabla)
+  const [error, setError] = useState('');           // texto del recuadro de error al cargar
+  const [filtro, setFiltro] = useState('todos');    // pastilla elegida: Todos / Activos / Inactivos
+  const [q, setQ] = useState('');                   // lo escrito en el buscador
+  const [aviso, setAviso] = useState(null);         // aviso verde (ok) o rojo bajo el encabezado: { ok, texto }
 
-  const [form, setForm] = useState(null); // null | { id?: string, ...campos }
-  const [errores, setErrores] = useState({});
-  const [guardando, setGuardando] = useState(false);
-  const [busqDoc, setBusqDoc] = useState({ estado: 'idle', msg: '' }); // consulta a RENIEC / Migraciones
-  const [confirmar, setConfirmar] = useState(null); // empleado a activar / desactivar
-  const [cambiando, setCambiando] = useState(false);
+  const [form, setForm] = useState(null);           // null = formulario cerrado | { id?, ...casillas } = abierto (con id = edición)
+  const [errores, setErrores] = useState({});       // mensajes en rojo bajo cada casilla; "general" = mensaje junto al botón
+  const [guardando, setGuardando] = useState(false); // el botón muestra "Guardando…" y se deshabilita
+  const [busqDoc, setBusqDoc] = useState({ estado: 'idle', msg: '' }); // mensaje bajo la cuadrícula: "Buscando en RENIEC…", "Datos completados con RENIEC."
+  const [confirmar, setConfirmar] = useState(null); // empleado de la ventana "¿Activar / Desactivar esta cuenta?" (null = cerrada)
+  const [cambiando, setCambiando] = useState(false); // el botón "Sí, desactivar" / "Sí, activar" se deshabilita mientras tanto
 
+  // Trae la lista de empleados (al abrir la pantalla, al pulsar "Reintentar" y después de guardar o activar/desactivar)
   const cargar = useCallback(async () => {
     setEstado('cargando');
     setError('');
@@ -60,24 +78,29 @@ export default function AdminEmpleados() {
     }
   }, []);
 
+  // Sin sesión: lleva a la pantalla de inicio de sesión. Con sesión de gerente: carga la tabla.
   useEffect(() => {
     if (!sesion) { window.location.hash = '#/login'; return; }
     if (esGerente) cargar();
   }, [sesion, esGerente, cargar]);
 
   if (!sesion) return null;
+  // Otro rol (Recepcionista, Guía, Cliente): recuadro "Esta sección es solo para el gerente."
   if (!esGerente) {
     return <main><div className="error"><strong>Esta sección es solo para el gerente.</strong></div></main>;
   }
 
   const empleados = datos?.empleados || [];
-  // Filtro por estado + texto (nombre, apellidos, DNI o correo). Sin tildes: "perez" encuentra "Pérez".
+  // Filas que se ven en la tabla: pastilla de estado + texto del buscador (nombre, apellidos, DNI o correo).
+  // Sin tildes: "perez" encuentra "Pérez". Si no queda ninguna, se muestra "Ningún empleado coincide con el filtro".
   const texto = sinTildes(q.trim());
   const visibles = empleados.filter((e) =>
     (filtro === 'todos' || (filtro === 'activos' ? e.activo : !e.activo)) &&
     (!texto || sinTildes(`${e.nombres} ${e.apellido_paterno} ${e.apellido_materno} ${e.numero_documento} ${e.correo}`).includes(texto)));
 
+  // Botón "Nuevo empleado": abre el formulario vacío
   const abrirNuevo = () => { setForm({ ...VACIO }); setErrores({}); setAviso(null); setBusqDoc({ estado: 'idle', msg: '' }); };
+  // Botón "Editar" de una fila: abre el formulario con los datos de ese empleado
   const abrirEdicion = (e) => {
     setForm({
       id: e.id, nombres: e.nombres, apellido_paterno: e.apellido_paterno, apellido_materno: e.apellido_materno,
@@ -88,9 +111,11 @@ export default function AdminEmpleados() {
     setBusqDoc({ estado: 'idle', msg: '' });
     setAviso(null);
   };
+  // Guarda lo que se escribe en una casilla del formulario
   const cambiar = (campo) => (ev) => setForm((f) => ({ ...f, [campo]: ev.target.value }));
 
-  // DNI completo -> nombres y apellidos de RENIEC (el Backend igual los vuelve a verificar al guardar)
+  // Casilla "DNI": al completar los 8 dígitos llena solas las casillas Nombres y Apellidos con RENIEC
+  // y muestra el mensaje bajo la cuadrícula (el Backend igual los vuelve a verificar al guardar)
   async function buscarDocumento(tipo, numero) {
     if (tipo !== 'DNI' || !/^\d{8}$/.test(numero)) return;
     setBusqDoc({ estado: 'buscando', msg: 'Buscando en RENIEC…' });
@@ -113,6 +138,7 @@ export default function AdminEmpleados() {
     }
   }
 
+  // Revisión antes de enviar: cada mensaje aparece en rojo debajo de su casilla
   function revisar(f) {
     const n = {};
     if (f.nombres.trim().length < 2) n.nombres = 'Escribe los nombres.';
@@ -129,6 +155,8 @@ export default function AdminEmpleados() {
     return n;
   }
 
+  // Botón "Crear empleado" / "Guardar cambios": revisa, envía al servidor y muestra el aviso verde
+  // (o los mensajes en rojo: bajo cada casilla y, si el empleado ya existe, junto al botón)
   async function guardar(ev) {
     ev.preventDefault();
     const n = revisar(form);
@@ -153,13 +181,14 @@ export default function AdminEmpleados() {
       await cargar();
     } catch (e) {
       if (!e.errores) setErrores({ general: e.message || 'No pudimos guardar los datos.' });
-      // Empleado repetido (409): además del campo marcado, el mensaje se ve junto al botón
+      // Empleado repetido (409): además del campo marcado, el mensaje "Este empleado ya está registrado..." se ve junto al botón
       else setErrores({ ...e.errores, general: e.estado === 409 ? e.message : undefined });
     } finally {
       setGuardando(false);
     }
   }
 
+  // Botón "Sí, desactivar" / "Sí, activar" de la ventana de confirmación
   async function cambiarEstado() {
     const e = confirmar;
     setCambiando(true);
@@ -176,10 +205,12 @@ export default function AdminEmpleados() {
     }
   }
 
+  // Opciones de la lista desplegable "Rol" (el gerente principal ve además "Gerente")
   const opcionesRol = (datos?.roles_asignables || ['Recepcionista', 'Guia']).map((r) => ({ valor: r, texto: nombreRol(r) }));
 
   return (
     <main className="ad-pagina">
+      {/* ▸ 1. ENCABEZADO: título "Empleados", descripción y botón azul "Nuevo empleado" (se oculta con el formulario abierto) */}
       <div className="ad-cabecera">
         <div>
           <h1>Empleados</h1>
@@ -191,22 +222,30 @@ export default function AdminEmpleados() {
         {!form && <button type="button" className="btn" onClick={abrirNuevo}>Nuevo empleado</button>}
       </div>
 
+      {/* ▸ 2. AVISO bajo el encabezado: verde ("Empleado creado...", "Se activó la cuenta...") o rojo si algo falló */}
       {aviso && <p className={aviso.ok ? 'vp-ok em-aviso' : 'vp-alerta em-aviso'} role="status">{aviso.texto}</p>}
 
+      {/* ▸ 3. FORMULARIO "Nuevo empleado" / "Editar empleado" (recuadro blanco; solo aparece cuando está abierto) */}
       {form && (
         <form className="ad-panel em-form" onSubmit={guardar} noValidate>
+          {/* Título del formulario */}
           <h2>{form.id ? 'Editar empleado' : 'Nuevo empleado'}</h2>
+          {/* Texto gris explicativo (solo al crear) */}
           {!form.id && (
             <p className="muted">
               Le enviaremos un correo con una contraseña temporal e instrucciones para iniciar sesión. Al ingresar, el sistema
               le pedirá crear su propia contraseña.
             </p>
           )}
+
+          {/* Cuadrícula de casillas (cada una muestra su error en rojo debajo) */}
           <div className="em-grid">
+            {/* Casillas "Nombres", "Apellido paterno" y "Apellido materno" */}
             <Campo etiqueta="Nombres" value={form.nombres} onChange={cambiar('nombres')} error={errores.nombres} maxLength={80} />
             <Campo etiqueta="Apellido paterno" value={form.apellido_paterno} onChange={cambiar('apellido_paterno')} error={errores.apellido_paterno} maxLength={60} />
             <Campo etiqueta="Apellido materno"
               value={form.apellido_materno} onChange={cambiar('apellido_materno')} error={errores.apellido_materno} maxLength={60} />
+            {/* Casilla "DNI": solo números (máx. 8); al completarla consulta RENIEC */}
             <Campo etiqueta="DNI" inputMode="numeric" maxLength={8}
               value={form.numero_documento}
               onChange={(ev) => {
@@ -216,7 +255,10 @@ export default function AdminEmpleados() {
                 if (numero !== form.numero_documento) buscarDocumento('DNI', numero);
               }}
               error={errores.numero_documento} />
+            {/* Casilla "Correo electrónico" */}
             <Campo etiqueta="Correo electrónico" type="email" value={form.correo} onChange={cambiar('correo')} error={errores.correo} maxLength={150} />
+            {/* Casilla "Confirmar correo electrónico" (solo al crear): no deja pegar, hay que escribirlo de nuevo.
+                Muestra "Los correos no coinciden..." al salir de la casilla y lo quita en cuanto coinciden. */}
             {!form.id && (
               <Campo etiqueta="Confirmar correo electrónico" type="email" maxLength={150} autoComplete="off"
                 value={form.correo_confirmacion}
@@ -232,29 +274,41 @@ export default function AdminEmpleados() {
                 onPaste={(ev) => ev.preventDefault()} // se escribe de nuevo, no se copia
                 error={errores.correo_confirmacion} />
             )}
+            {/* Casilla "Teléfono" con el selector de país */}
             <Telefono value={form.telefono} onChange={(t) => setForm((f) => ({ ...f, telefono: t }))} error={errores.telefono} />
+            {/* Lista desplegable "Rol" (gris/bloqueada si el gerente se edita a sí mismo) */}
             <Campo etiqueta="Rol" opciones={opcionesRol} value={form.rol} onChange={cambiar('rol')} error={errores.rol}
               disabled={form.id === datos?.yo} />
           </div>
+
+          {/* Mensaje de RENIEC bajo la cuadrícula: verde "Datos completados con RENIEC." o rojo "El DNI no figura..." */}
           {busqDoc.msg && (
             <p className={busqDoc.estado === 'ok' ? 'vp-ok em-aviso' : busqDoc.estado === 'aviso' ? 'vp-alerta em-aviso' : 'muted'} role="status">
               {busqDoc.msg}
             </p>
           )}
+          {/* Nota gris fija */}
           <p className="muted">
             El DNI se verifica en RENIEC: los nombres y apellidos deben coincidir con el documento.
           </p>
+          {/* Mensaje rojo junto a los botones: "Este empleado ya está registrado..." u otro error al guardar */}
           {errores.general && <p className="vp-alerta" role="alert">{errores.general}</p>}
+
+          {/* Botones del formulario */}
           <div className="ad-acciones">
+            {/* "Crear empleado" (ROJO, clase em-btn-crear en empleados.css) / "Guardar cambios" (azul) / "Guardando…" */}
             <button className={'btn' + (form.id ? '' : ' em-btn-crear')} type="submit" disabled={guardando}>
               {guardando ? 'Guardando…' : form.id ? 'Guardar cambios' : 'Crear empleado'}
             </button>
+            {/* "Cancelar" (blanco con borde): cierra el formulario sin guardar */}
             <button className="btn sec" type="button" onClick={() => setForm(null)} disabled={guardando}>Cancelar</button>
           </div>
         </form>
       )}
 
+      {/* ▸ 4. BARRA DE FILTROS sobre la tabla */}
       <div className="em-herramientas">
+        {/* Pastillas "Todos" · "Activos" · "Inactivos" (la elegida se pinta celeste) */}
         <div className="em-filtros" role="tablist" aria-label="Filtrar por estado">
           {FILTROS.map(([v, t]) => (
             <button key={v} type="button" role="tab" aria-selected={filtro === v}
@@ -263,12 +317,16 @@ export default function AdminEmpleados() {
             </button>
           ))}
         </div>
+        {/* Buscador "Buscar" (filtra la tabla mientras se escribe) */}
         <label className="fld ad-buscar">Buscar
           <input type="search" placeholder="Nombre, apellido, DNI o correo" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
       </div>
 
+      {/* ▸ 5. TABLA y sus estados */}
+      {/* Barra gris animada mientras carga la lista */}
       {estado === 'cargando' && <div className="skeleton" />}
+      {/* Recuadro rojo si no se pudo cargar, con el botón "Reintentar" */}
       {estado === 'error' && (
         <div className="error" role="alert">
           <strong>{error}</strong>
@@ -276,6 +334,7 @@ export default function AdminEmpleados() {
         </div>
       )}
 
+      {/* Sin filas que mostrar: "Ningún empleado coincide con el filtro" (o "Aún no hay empleados registrados") */}
       {estado === 'listo' && visibles.length === 0 && (
         <div className="vacio">
           <strong>{empleados.length ? 'Ningún empleado coincide con el filtro' : 'Aún no hay empleados registrados'}</strong>
@@ -283,33 +342,44 @@ export default function AdminEmpleados() {
         </div>
       )}
 
+      {/* Tabla de empleados */}
       {estado === 'listo' && visibles.length > 0 && (
         <div className="em-tabla-envoltura">
           <table className="em-tabla">
+            {/* Encabezado celeste: EMPLEADO | DNI | CONTACTO | ROL | ESTADO | (botones) */}
             <thead>
               <tr><th>Empleado</th><th>DNI</th><th>Contacto</th><th>Rol</th><th>Estado</th><th aria-label="Acciones" /></tr>
             </thead>
             <tbody>
+              {/* Una fila por empleado (en gris si está inactivo) */}
               {visibles.map((e) => {
                 const soyYo = e.id === datos?.yo;
                 return (
                   <tr key={e.id} className={e.activo ? '' : 'em-inactivo'}>
+                    {/* Columna "Empleado": nombre completo + etiquetas celestes "Tú" y "Gerente principal" */}
                     <td>
                       <strong>{e.nombres} {e.apellido_paterno} {e.apellido_materno}</strong>
                       {soyYo && <span className="em-etiqueta">Tú</span>}
                       {e.principal && <span className="em-etiqueta">Gerente principal</span>}
                     </td>
+                    {/* Columna "DNI" */}
                     <td>
                       {e.numero_documento || '—'}
                     </td>
+                    {/* Columna "Contacto": correo y, debajo en gris, el teléfono */}
                     <td><span>{e.correo}</span><br /><span className="muted">{e.telefono}</span></td>
+                    {/* Columna "Rol": Gerente / Recepcionista / Guía turístico */}
                     <td>{nombreRol(e.rol)}</td>
+                    {/* Columna "Estado": pastilla verde "Activo" o roja "Inactivo" */}
                     <td><span className={'em-estado ' + (e.activo ? 'em-estado--activo' : 'em-estado--inactivo')}>{e.activo ? 'Activo' : 'Inactivo'}</span></td>
+                    {/* Última columna: botones de la fila */}
                     <td className="em-acciones">
                       {/* Los gerentes se ven entre sí, pero solo el gerente principal los edita */}
+                      {/* Botón "Editar" (blanco con borde) */}
                       {e.puede_gestionar && (
                         <button type="button" className="btn sec sm" onClick={() => abrirEdicion(e)}>Editar</button>
                       )}
+                      {/* Botón "Desactivar" (blanco con letras rojas) o "Activar" (azul). No aparece en tu propia fila ni en la del gerente principal */}
                       {e.puede_gestionar && !soyYo && !e.principal && (
                         <button type="button" className={'btn sm ' + (e.activo ? 'sec ad-peligro' : '')} onClick={() => setConfirmar(e)}>
                           {e.activo ? 'Desactivar' : 'Activar'}
@@ -324,6 +394,8 @@ export default function AdminEmpleados() {
         </div>
       )}
 
+      {/* ▸ 6. VENTANA EMERGENTE al pulsar "Desactivar" / "Activar":
+            título "¿Desactivar esta cuenta?", texto explicativo y botones "Sí, desactivar" (rojo) / "No, volver" */}
       <Confirmar
         abierto={!!confirmar}
         titulo={confirmar?.activo ? '¿Desactivar esta cuenta?' : '¿Activar esta cuenta?'}
