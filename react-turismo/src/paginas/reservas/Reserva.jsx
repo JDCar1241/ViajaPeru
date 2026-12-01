@@ -31,6 +31,16 @@ const OPCION_DNI = [{ valor: 'DNI', texto: 'DNI' }];
 
 const MSG_TELEFONO = 'La longitud del teléfono no es la adecuada para el país elegido.';
 
+// =====================================================================================
+// Pantalla "RESERVAR PAQUETE" (#/reservar/9/100; botón "Reservar" de una salida en el detalle del paquete).
+// La usan el CLIENTE (compra en línea) y el PERSONAL ("Registrar reserva" presencial).
+// Estilos "vp-*" en estilos/reservas.css. De arriba hacia abajo:
+//   título + "paquete · salida del ..." + franja amarilla del cronómetro de los cupos apartados
+//   recuadro "Titular de la reserva" (botones "Usar mis datos" / "Ingresar otro titular")
+//   recuadro "Acompañantes" (un bloque por acompañante, "Quitar" y "Agregar acompañante")
+//   FRANJA AZUL OSCURO pegada abajo: cupos, total, declaración jurada y botón amarillo "Confirmar reserva"
+// =====================================================================================
+
 // Teléfono con código de país ("+51987654321"). Se acepta el formato antiguo de 9 dígitos.
 const telefonoOk = (t) => telefonoValido(t) || esTelefono(String(t || ''));
 
@@ -117,6 +127,10 @@ const MSG_VACIO = {
 };
 
 
+// BLOQUE DE DATOS DE UNA PERSONA (titular escrito a mano o cada acompañante):
+//   fila "Tipo de documento | Número | (Buscar)", recuadro de la MRZ si es pasaporte,
+//   fila "Apellido paterno | Apellido materno | Nombres", "Fecha de nacimiento", teléfono opcional
+//   y la nota "Menor de edad (N años a la fecha de la salida)".
 function Fila({
   pre,
   p,
@@ -177,6 +191,7 @@ function Fila({
     onCambio(cambios);
   };
 
+  // Botón "Buscar" junto al número de documento: completa nombres y apellidos con RENIEC / Migraciones
   async function buscar() {
     if (!ruta) return;
 
@@ -237,6 +252,7 @@ function Fila({
 
   return (
     <>
+      {/* Fila 1: lista "Tipo de documento" y casilla del número */}
       <div className="vp-fila">
         <Campo
           etiqueta="Tipo de documento"
@@ -289,6 +305,7 @@ function Fila({
         </p>
       )}
 
+      {/* Con pasaporte: explicación y las dos casillas largas de la MRZ, con sus mensajes */}
       {esPasaporte && (
         <div className="vp-mrz">
           <p className="vp-sub">
@@ -343,6 +360,7 @@ function Fila({
         </p>
       )}
 
+      {/* Fila 2: apellidos y nombres (grises y bloqueados con pasaporte: salen de la MRZ) */}
       <div className="vp-fila">
         <Campo
           etiqueta={esPasaporte ? 'Apellidos' : 'Apellido paterno'}
@@ -399,6 +417,7 @@ function Fila({
         )}
       </div>
 
+      {/* Nota gris "Menor de edad (N años a la fecha de la salida)" */}
       {edad !== null && edad >= 0 && edad < 18 && (
         <p className="vp-sub" role="status">
           Menor de edad ({edad} {edad === 1 ? 'año' : 'años'} a la fecha de la salida).
@@ -546,6 +565,7 @@ export default function Reserva({ paqueteId, salidaId }) {
 
   if (!sesion) return null;
 
+  // Rol sin permiso (p. ej. Guía): aviso rojo "Tu rol no puede registrar reservas."
   if (!autorizado) {
     return (
       <main className="vp-centro">
@@ -556,6 +576,7 @@ export default function Reserva({ paqueteId, salidaId }) {
     );
   }
 
+  // Texto centrado "Cargando datos de la reserva…"
   if (carga === 'cargando' || cargaPerfil === 'cargando' || cargaApartado === 'cargando') {
     return (
       <main className="vp-centro">
@@ -564,6 +585,7 @@ export default function Reserva({ paqueteId, salidaId }) {
     );
   }
 
+  // "No pudimos cargar el paquete." con el botón "Reintentar"
   if (carga === 'error') {
     return (
       <main className="vp-centro">
@@ -577,6 +599,7 @@ export default function Reserva({ paqueteId, salidaId }) {
     );
   }
 
+  // Recuadro "No pudimos cargar tu perfil" con el botón "Reintentar"
   if (esCliente && cargaPerfil === 'error') {
     return (
       <main className="vp-centro">
@@ -633,6 +656,7 @@ export default function Reserva({ paqueteId, salidaId }) {
   const restantes = cupos - personas;
   const excede = !conApartado && restantes < 0; // con apartado, los cupos ya están descontados
 
+  // Recuadro "Salida no disponible" (sin cupos, inactiva o pasada) con el botón "Ver otras salidas"
   if (bloqueada) {
     return (
       <main className="vp-centro">
@@ -697,6 +721,7 @@ export default function Reserva({ paqueteId, salidaId }) {
     }
   }
 
+  // Botón "Agregar acompañante" (aparta un cupo más al instante en la compra en línea)
   async function agregarAcompanante() {
     if (conApartado) {
       if (!(await apartarPersonas(personas + 1))) return;
@@ -711,6 +736,7 @@ export default function Reserva({ paqueteId, salidaId }) {
     setAcomp((lista) => [...lista, nuevo]);
   }
 
+  // Botón "Quitar" de un acompañante (devuelve su cupo)
   async function quitarAcompanante(uid) {
     if (conApartado && !(await apartarPersonas(personas - 1))) return;
     setAcomp((lista) => lista.filter((x) => x.uid !== uid));
@@ -719,11 +745,13 @@ export default function Reserva({ paqueteId, salidaId }) {
   }
 
   // Se acabó el tiempo: los cupos se liberan. Los datos escritos se conservan para volver a apartar.
+  // Cuando el cronómetro llega a cero: aviso rojo y botón "Volver a apartar mis cupos"
   function vencioApartado(mensaje) {
     setApartado(null);
     setFallo(mensaje || 'Se acabó el tiempo para completar la reserva y los cupos se liberaron.');
   }
 
+  // Revisión antes de enviar: cada mensaje aparece en rojo bajo su casilla
   function validar() {
     const n = {};
     const vistos = new Set();
@@ -825,6 +853,7 @@ export default function Reserva({ paqueteId, salidaId }) {
     return n;
   }
 
+  // Botón amarillo "Confirmar reserva" / "Registrar reserva": crea la reserva y lleva a la pantalla de pago
   async function enviar(e) {
     e.preventDefault();
 
@@ -908,6 +937,7 @@ export default function Reserva({ paqueteId, salidaId }) {
 
   return (
     <main className="vp-reserva">
+      {/* ENCABEZADO: "Reservar paquete" (cliente) / "Registrar reserva" (personal) y "Paquete · salida del ..." */}
       <header>
         <h1>
           {esCliente ? 'Reservar paquete' : 'Registrar reserva'}
@@ -915,9 +945,11 @@ export default function Reserva({ paqueteId, salidaId }) {
         <p className="vp-sub">
           {paquete.nombre} · salida del {fecha(fechaSalida)}
         </p>
+        {/* Franja amarilla "Tus cupos están apartados hasta las ... · quedan mm:ss min" (roja al final) */}
         {conApartado && (
           <CuentaRegresiva hasta={apartado.expira_en} texto="Tus cupos están apartados" onVencer={vencioApartado} />
         )}
+        {/* Aviso rojo "No tienes cupos apartados..." con el botón "Volver a apartar mis cupos" */}
         {esCliente && !apartado && (
           <div className="vp-alerta vp-sin-cupos" role="alert">
             <span>{fallo || 'No tienes cupos apartados en esta salida.'}</span>
@@ -934,6 +966,7 @@ export default function Reserva({ paqueteId, salidaId }) {
       </header>
 
       <form onSubmit={enviar} noValidate>
+        {/* RECUADRO "TITULAR DE LA RESERVA" (cliente) / "CLIENTE" (personal) */}
         <section className="vp-panel">
           <h2>{esCliente ? 'Titular de la reserva' : 'Cliente'}</h2>
 
@@ -943,6 +976,7 @@ export default function Reserva({ paqueteId, salidaId }) {
                 Selecciona quién será el titular de esta reserva.
               </p>
 
+              {/* Dos botones: "Usar mis datos" / "Ingresar otro titular" (el elegido se pinta AMARILLO) */}
               <div className="vp-fila">
                 <button
                   type="button"
@@ -981,6 +1015,8 @@ export default function Reserva({ paqueteId, salidaId }) {
                 </button>
               </div>
 
+              {/* "Usar mis datos": casillas grises con los datos de la cuenta (solo se edita la fecha de nacimiento)
+                  "Ingresar otro titular": bloque de datos de persona + correo y teléfono del titular */}
               {modoTitular === 'perfil' ? (
                 <>
                   <div className="vp-fila">
@@ -1122,6 +1158,8 @@ export default function Reserva({ paqueteId, salidaId }) {
           )}
         </section>
 
+        {/* RECUADRO "ACOMPAÑANTES": un bloque por acompañante ("Acompañante N", sus datos y botón "Quitar"),
+            el botón "Agregar acompañante" (máx. 20) y las notas grises */}
         <section className="vp-panel">
           <h2>Acompañantes</h2>
 
@@ -1179,6 +1217,8 @@ export default function Reserva({ paqueteId, salidaId }) {
           )}
         </section>
 
+        {/* FRANJA AZUL OSCURO PEGADA ABAJO (roja si se superan los cupos):
+            cuadritos de asientos, "N cupos apartados · Total: S/ ...", declaración jurada, error y botón amarillo */}
         <aside
           className={'vp-cupos' + (excede ? ' vp-cupos--excede' : '')}
           aria-live="polite"
@@ -1214,6 +1254,7 @@ export default function Reserva({ paqueteId, salidaId }) {
           </p>
           )}
 
+          {/* Casilla "Declaro bajo juramento que los datos ... son verdaderos" (solo cliente) */}
           {esCliente && (
             <div className="vp-declara">
               <label>
@@ -1241,6 +1282,7 @@ export default function Reserva({ paqueteId, salidaId }) {
             </p>
           )}
 
+          {/* Botón amarillo "Confirmar reserva" (cliente) / "Registrar reserva" (personal); "Registrando…" mientras espera */}
           <button
             type="submit"
             className="vp-btn vp-btn--amarillo"

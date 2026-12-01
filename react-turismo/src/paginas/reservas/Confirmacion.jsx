@@ -5,6 +5,13 @@ import { useSesion } from '../../servicios/auth.js';
 import { totalReservaDetalle } from '../../utils/moneda.js';
 import CuentaRegresiva from '../../componentes/CuentaRegresiva.jsx';
 
+// =====================================================================================
+// Pantalla "RESERVA REGISTRADA" (#/reserva-confirmada/15), justo después de "Confirmar reserva".
+// Muestra un TICKET (estilos "vp-ticket" en estilos/reservas.css): a la izquierda los datos en blanco
+// y a la derecha el TALÓN azul oscuro con el código amarillo, separado por una línea punteada.
+// Debajo: aviso "pendiente de pago" y los botones "Pagar ahora" / "Cobrar ahora", "Ver mis reservas" e "Imprimir".
+// =====================================================================================
+
 // La salida llega como fecha y hora ISO (en UTC). Cortar los 10 primeros caracteres
 // daba el día UTC, que puede ser el día siguiente al de Lima: se formatea en hora de Lima.
 const fecha = (v) => {
@@ -72,6 +79,7 @@ export default function Confirmacion({ id }) {
 
   const r = enMemoria || cargada;
 
+  // Recuadro "Cargando..." centrado
   if (estado === 'cargando') {
     return (
       <main className="vp-centro">
@@ -82,6 +90,7 @@ export default function Confirmacion({ id }) {
     );
   }
 
+  // Recuadro de reserva no encontrada con su botón
   if (!r) {
     return (
       <main className="vp-centro">
@@ -126,8 +135,11 @@ export default function Confirmacion({ id }) {
 
   return (
     <main className="vp-centro">
+      {/* TICKET */}
       <article className="vp-ticket">
+        {/* Cuerpo blanco del ticket */}
         <div className="vp-ticket__cuerpo">
+          {/* Texto verde "Reserva registrada correctamente" */}
           <p className="vp-ok">
             Reserva registrada correctamente
           </p>
@@ -137,6 +149,7 @@ export default function Confirmacion({ id }) {
             <CuentaRegresiva hasta={r.expira_en} texto="Paga tu reserva" />
           )}
 
+          {/* Nombre del paquete y datos en dos columnas: Salida, Titular, Documento, Personas, Total a pagar */}
           <h1>{r.paquete || 'Reserva de viaje'}</h1>
 
           <dl>
@@ -170,6 +183,7 @@ export default function Confirmacion({ id }) {
             )}
           </dl>
 
+          {/* "Acompañantes": lista con nombre y documento */}
           {acompanantes.length > 0 && (
             <>
               <h2>Acompañantes</h2>
@@ -200,12 +214,14 @@ export default function Confirmacion({ id }) {
           )}
         </div>
 
+        {/* TALÓN azul oscuro: "Código de reserva" y el código grande amarillo (vertical en computadora) */}
         <div className="vp-ticket__talon">
           <span>Código de reserva</span>
           <strong>{codigo}</strong>
         </div>
       </article>
 
+      {/* Aviso amarillo "Tu reserva está pendiente de pago..." o aviso verde/rojo "pagada" / "cancelada" */}
       {pendiente ? (
         <p className="aviso aviso--pendiente">
           Tu reserva está <strong>pendiente de pago</strong>.{' '}
@@ -219,6 +235,8 @@ export default function Confirmacion({ id }) {
         </p>
       )}
 
+      {/* BOTONES (no se imprimen): cliente "Pagar ahora" + "Ver mis reservas"; personal "Cobrar ahora" +
+          "Registrar otra reserva"; si ya no está pendiente, "Ver mi reserva" / "Ir a cobros"; y siempre "Imprimir" */}
       <p className="vp-fila-botones">
         {!pendiente ? (
           <a
