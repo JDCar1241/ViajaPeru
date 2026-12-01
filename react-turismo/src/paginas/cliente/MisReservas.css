@@ -1,19 +1,23 @@
 
+/* Pantalla "Mis reservas" del cliente (MisReservas.jsx): fondo y márgenes de toda la página */
 .mc-pagina {
   padding: 56px 32px 96px;
   background: transparent;
   color: var(--ink);
 }
 
+/* Columna central con todo el contenido */
 .mc-contenedor {
   width: min(1120px, 100%);
   margin: 0 auto;
 }
 
+/* ENCABEZADO: etiqueta, título "Mis reservas" y descripción */
 .mc-encabezado {
   margin-bottom: 32px;
 }
 
+/* "MI ESPACIO VIAJERO" azul pequeño en mayúsculas */
 .mc-etiqueta {
   display: block;
   margin-bottom: 8px;
@@ -35,6 +39,7 @@
   font-size: 16px;
 }
 
+/* FRANJA "Tus próximas aventuras": ícono del globo + texto a la izquierda, botón a la derecha */
 .mc-resumen {
   display: flex;
   align-items: center;
@@ -53,6 +58,7 @@
   gap: 14px;
 }
 
+/* Círculo con el ícono del globo */
 .mc-resumen-icono {
   display: grid;
   place-items: center;
@@ -74,6 +80,7 @@
   font-size: 13px;
 }
 
+/* Botón "Explorar paquetes →" de la franja */
 .mc-boton-secundario {
   display: inline-flex;
   align-items: center;
@@ -93,6 +100,7 @@
   border-color: var(--blue);
 }
 
+/* "Tu historial de viajes" y "N reservas registradas" */
 .mc-lista-encabezado {
   display: flex;
   justify-content: space-between;
@@ -113,11 +121,13 @@
   font-size: 13px;
 }
 
+/* Lista de tarjetas de reservas (una debajo de otra) */
 .mc-lista {
   display: grid;
   gap: 18px;
 }
 
+/* TARJETA DE UNA RESERVA (blanca con borde; sombra al pasar el mouse) */
 .mc-tarjeta {
   padding: 24px 26px 20px;
   border: 1px solid var(--line);
@@ -132,12 +142,14 @@
   box-shadow: 0 10px 26px rgba(10, 37, 64, .08);
 }
 
+/* Parte superior de la tarjeta: foto | código, nombre y fecha | pastilla de estado */
 .mc-tarjeta-superior {
   display: flex;
   align-items: center;
   gap: 17px;
 }
 
+/* SIN USO: ninguna pantalla usa hoy .mc-destino-icono (se reemplazó por la foto) */
 .mc-destino-icono {
   display: grid;
   place-items: center;
@@ -149,11 +161,13 @@
   font-size: 28px;
 }
 
+/* Bloque central: código, nombre del paquete y fecha */
 .mc-destino {
   min-width: 0;
   flex: 1;
 }
 
+/* "RESERVA VP-000015" pequeño en mayúsculas */
 .mc-reserva-numero {
   color: var(--muted);
   font-size: 10px;
@@ -161,6 +175,7 @@
   letter-spacing: 1.1px;
 }
 
+/* Nombre del paquete en negrita */
 .mc-destino h3 {
   margin: 5px 0;
   color: var(--navy);
@@ -169,6 +184,7 @@
   overflow-wrap: anywhere;
 }
 
+/* Fecha del viaje con el ícono de calendario */
 .mc-fecha {
   display: inline-flex;
   align-items: center;
@@ -177,6 +193,7 @@
   font-size: 13px;
 }
 
+/* PASTILLA DE ESTADO a la derecha (punto de color + texto) */
 .mc-estado {
   display: inline-flex;
   align-items: center;
@@ -195,26 +212,31 @@
   background: currentColor;
 }
 
+/* "Pagada": verde */
 .mc-estado-pagada {
   background: var(--ok-bg);
   color: var(--ok);
 }
 
+/* "Pendiente de pago": amarilla */
 .mc-estado-pendiente {
   background: var(--warn-bg);
   color: var(--warn);
 }
 
+/* "Cancelada" / "Vencida": roja */
 .mc-estado-cancelada {
   background: var(--error-bg);
   color: var(--error);
 }
 
+/* Otros estados: gris */
 .mc-estado-otro {
   background: var(--bg);
   color: var(--muted);
 }
 
+/* Fila de datos de la tarjeta: VIAJEROS · MONTO TOTAL · RESERVADA EL */
 .mc-tarjeta-detalles {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -231,6 +253,7 @@
   gap: 8px;
 }
 
+/* Etiqueta gris pequeña en mayúsculas de cada dato */
 .mc-dato > span {
   color: var(--muted);
   font-size: 10px;
@@ -248,11 +271,13 @@
   margin-right: 4px;
 }
 
+/* Monto total destacado */
 .mc-dato .mc-precio {
   color: var(--blue);
   font-size: 18px;
 }
 
+/* Pie de la tarjeta: texto según el estado a la izquierda y botones a la derecha */
 .mc-tarjeta-pie {
   display: flex;
   justify-content: space-between;
@@ -267,6 +292,7 @@
   line-height: 1.5;
 }
 
+/* Botón azul "Ver detalle →" (y base de "Pagar ahora" y "Comprobante") */
 .mc-boton-principal {
   display: inline-flex;
   align-items: center;
@@ -318,6 +344,7 @@
   color: white;
 }
 
+/* Mensajes centrados de cargando / error / sin reservas */
 .mc-mensaje {
   display: flex;
   flex-direction: column;
@@ -345,6 +372,7 @@
   line-height: 1.6;
 }
 
+/* Círculo rojo con "!" del error */
 .mc-mensaje-icono {
   display: grid;
   place-items: center;
@@ -357,10 +385,12 @@
   font-weight: 800;
 }
 
+/* Ícono de maleta del estado vacío (cuenta sin reservas) */
 .mc-vacio-icono {
   font-size: 48px;
 }
 
+/* Círculo que gira mientras carga */
 .mc-cargando {
   width: 35px;
   height: 35px;
@@ -377,6 +407,7 @@
   }
 }
 
+/* Enlaces finales "Mi cuenta · Ver paquetes turísticos" */
 .mc-pie-pagina {
   display: flex;
   justify-content: center;
@@ -449,6 +480,7 @@
   }
 }
 
+/* Foto del paquete en la tarjeta (bordes redondeados) */
 .mc-destino-imagen {
   flex: 0 0 110px;
   width: 110px;
@@ -465,6 +497,7 @@
   object-fit: cover;
 }
 
+/* Recuadro "Sin imagen" cuando el paquete no tiene foto */
 .mc-destino-sin-imagen {
   width: 100%;
   height: 100%;
@@ -481,7 +514,7 @@
     height: 75px;
   }
 }
-/* Botón para pagar reservas pendientes */
+/* Botón azul con sombra "Pagar ahora →" de las reservas pendientes */
 .mc-boton-pagar {
   background: var(--blue);
   color: #fff;
@@ -506,6 +539,7 @@
    SALDO A FAVOR DEL CLIENTE
 ========================================= */
 
+/* TARJETA "MI SALDO A FAVOR": ícono de billetera, monto grande y texto */
 .mc-saldo {
   display: flex;
   align-items: center;
@@ -534,6 +568,7 @@
   min-width: 0;
 }
 
+/* "MI SALDO A FAVOR" pequeño en mayúsculas */
 .mc-saldo-etiqueta {
   display: block;
   margin-bottom: 5px;
@@ -543,6 +578,7 @@
   letter-spacing: 1px;
 }
 
+/* Monto del saldo en grande ("S/ 350.00") */
 .mc-saldo-contenido h2 {
   margin: 0;
   color: var(--blue);
@@ -556,6 +592,7 @@
   font-size: 13px;
 }
 
+/* Mensaje de error del saldo con su botón "Reintentar" */
 .mc-saldo-error {
   display: flex;
   flex-wrap: wrap;
@@ -601,6 +638,7 @@
 }
 
 /* TUR-51: filtros por estado */
+/* Fila de pastillas de filtro */
 .mc-filtros {
   display: flex;
   flex-wrap: wrap;
@@ -608,6 +646,7 @@
   margin: 0 0 18px;
 }
 
+/* Cada pastilla: Todas / Activas / Finalizadas / Canceladas */
 .mc-filtro {
   display: inline-flex;
   align-items: center;
@@ -621,6 +660,7 @@
   cursor: pointer;
 }
 
+/* Contador redondo dentro de la pastilla */
 .mc-filtro span {
   min-width: 22px;
   padding: 1px 7px;
@@ -631,6 +671,7 @@
   text-align: center;
 }
 
+/* Pastilla elegida (resaltada) */
 .mc-filtro-activo {
   border-color: var(--blue);
   background: var(--sky);
@@ -642,6 +683,7 @@
   color: #fff;
 }
 
+/* "No tienes reservas en esta categoría." */
 .mc-filtro-vacio {
   margin: 0 0 16px;
   color: var(--muted);
