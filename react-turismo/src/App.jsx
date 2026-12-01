@@ -1,4 +1,10 @@
-
+// =====================================================================================
+// App: el "marco" de TODAS las pantallas de ViajaPerú.
+//   Arriba: barra superior blanca (logo "ViajaPeru", enlace "Paquetes" y el menú del usuario).
+//   Centro: la pantalla que corresponde a la dirección (lo que va después de "#/" en la barra del navegador).
+//   Abajo:  pie de página azul oscuro (PiePagina.jsx).
+// Para encontrar el archivo de una pantalla, busca su dirección en la lista de "if" de más abajo.
+// =====================================================================================
 import { useEffect, useState } from 'react';
 import Inicio from './paginas/publico/Inicio';
 import Catalogo from './paginas/publico/Catalogo';
@@ -50,6 +56,7 @@ export default function App() {
     return () => window.removeEventListener('hashchange', f);
   }, []);
 
+  // Direcciones con un número (o código) dentro: se separa el número para pasárselo a la pantalla
   const cmp = hash.match(/^#\/comprobante\/(\w+)/);
   const det = hash.match(/^#\/paquete\/(\w+)/);
   const res = hash.match(/^#\/reservar\/(\w+)\/(\w+)/);
@@ -64,77 +71,108 @@ export default function App() {
 
     let vista;
 
+  // ---- Qué pantalla se muestra según la dirección ----
   if (esRetornoDeConfirmacion(hash)) {
-    // Vuelta desde el enlace de confirmación del correo (Supabase)
+    // Vuelta desde el enlace de confirmación del correo (Supabase): "¡Tu cuenta quedó confirmada!"
     vista = <CuentaConfirmada />;
   } else if (adminPaquete) {
+    // #/admin/paquete/nuevo o #/admin/paquete/9 -> Gerente: formulario de un paquete y sus salidas
     vista = <AdminPaquete key={hash} id={adminPaquete[1]} />;
   } else if (hash.startsWith('#/admin/reclamos')) {
+    // #/admin/reclamos -> Gerente: lista del Libro de Reclamaciones
     vista = <AdminReclamos />;
   } else if (hash.startsWith('#/admin/empleados')) {
+    // #/admin/empleados -> Gerente: pantalla "Empleados" (roles y permisos)
     vista = <AdminEmpleados />;
   } else if (hash.startsWith('#/admin/paquetes')) {
+    // #/admin/paquetes -> Gerente: catálogo de paquetes (tarjetas con buscador)
     vista = <AdminPaquetes />;
   } else if (guiaSalida) {
+    // #/guia/salida/12 -> Guía: lista de pasajeros de una salida para marcar asistencia
     vista = <Asistencia key={hash} id={guiaSalida[1]} />;
   } else if (hash.startsWith('#/guia')) {
+    // #/guia -> Guía: "Mis salidas" (filtro por fechas)
     vista = <MisSalidas />;
   } else if (miReserva) {
+    // #/mi-reserva/15 -> Cliente: detalle de una reserva (pagar, cancelar, comprobante). Otros roles: Inicio
     vista = esCliente
       ? <MiReserva key={hash} />
       : <Inicio />;
   } else if (miComprobante) {
+    // #/mi-comprobante/15 -> Cliente: su boleta o factura en pantalla
     vista = esCliente
       ? <ComprobanteCliente key={hash} id={miComprobante[1]} />
       : <Inicio />;
   } else if (hash.startsWith('#/mi-cuenta')) {
+    // #/mi-cuenta -> Cliente: "Mi cuenta" (datos personales)
     vista = esCliente
       ? <MiCuenta />
       : <Inicio />;
   } else if (hash.startsWith('#/mis-reservas')) {
+    // #/mis-reservas -> Cliente: "Mis reservas" (tarjetas con filtros por estado y saldo a favor)
     vista = esCliente
       ? <MisReservas />
       : <Inicio />;
   } else if (det) {
+    // #/paquete/9 -> Público: detalle de un paquete (foto, itinerario y salidas con el botón "Reservar")
     vista = <main><Detalle id={det[1]} /></main>;
   } else if (res) {
+    // #/reservar/9/100 -> Cliente: compra en línea (cuántas personas, titular, acompañantes)
     vista = <Reserva key={hash} paqueteId={res[1]} salidaId={res[2]} />;
   } else if (cob) {
+    // #/cobrar/15 -> Recepcionista: cobrar una reserva en caja
     vista = <Cobrar key={hash} id={cob[1]} />;
   } else if (cmp) {
+    // #/comprobante/15 -> Recepcionista: emitir / ver / imprimir el comprobante
     vista = <Comprobante key={hash} id={cmp[1]} />;
   } else if (hash.startsWith('#/cobros')) {
+    // #/cobros -> Recepcionista: lista de reservas por cobrar
     vista = <Cobros />;
   } else if (hash.startsWith('#/reserva-confirmada')) {
+    // #/reserva-confirmada/15 -> Cliente: pantalla de pago de la reserva recién creada
     vista = <Confirmacion key={hash} id={confirmada?.[1]} />;
   } else if (hash.startsWith('#/cambiar-clave')) {
+    // #/cambiar-clave -> Cualquier usuario: cambiar la contraseña (con código por correo)
     vista = <CambiarClave />;
   } else if (hash.startsWith('#/paquetes')) {
+    // #/paquetes -> Público: catálogo con filtros (lugar, fechas, orden) y paginación
     vista = <main><Catalogo key={hash} /></main>;
   } else if (hash.startsWith('#/terminos')) {
+    // #/terminos -> Público: "Términos y condiciones" (enlace del pie de página)
     vista = <Terminos />;
   } else if (hash.startsWith('#/cancelaciones')) {
+    // #/cancelaciones -> Público: "Política de cancelaciones" (enlace del pie de página)
     vista = <Cancelaciones />;
   } else if (hash.startsWith('#/contacto')) {
+    // #/contacto -> Público: "Contacto" (enlace del pie de página)
     vista = <Contacto />;
   } else if (hash.startsWith('#/libro-reclamaciones')) {
+    // #/libro-reclamaciones -> Público: formulario del Libro de Reclamaciones (ícono del libro en el pie)
     vista = <LibroReclamaciones key={hash} />;
   } else if (hash.startsWith('#/login')) {
+    // #/login -> "Iniciar sesión"
     vista = <Login />;
   } else if (hash.startsWith('#/registro')) {
+    // #/registro -> "Crear cuenta" de cliente
     vista = <Registro />;
   } else if (hash.startsWith('#/verifica-correo')) {
+    // #/verifica-correo -> "Revisa tu correo" (después de crear la cuenta)
     vista = <VerificaCorreo />;
   } else {
+    // #/ (o cualquier otra dirección) -> Inicio: portada con la imagen grande y los paquetes destacados
     vista = <Inicio />;
   }
 
   return (
     <>
+      {/* BARRA SUPERIOR de todas las pantallas (estilos ".sitio" y ".logo" en estilos/styles.css) */}
       <header className="sitio">
+        {/* Logo "ViajaPeru" ("Peru" en otro color): vuelve al Inicio */}
         <a className="logo" href="#/">Viaja<span>Peru</span></a>
         <nav>
+          {/* Enlace "Paquetes" -> catálogo público */}
           <a href="#/paquetes">Paquetes</a>
+          {/* "Iniciar sesión" o el botón con el nombre del usuario y su menú desplegable (MenuUsuario.jsx) */}
           <MenuUsuario />
         </nav>
       </header>
@@ -142,6 +180,7 @@ export default function App() {
       {/* Si la pantalla falla (p. ej. por una extensión del navegador), se muestra un aviso y no una página en blanco */}
       <AtrapaErrores key={hash}>{vista}</AtrapaErrores>
 
+      {/* PIE DE PÁGINA azul oscuro de todas las pantallas (PiePagina.jsx) */}
       <PiePagina />
     </>
   );

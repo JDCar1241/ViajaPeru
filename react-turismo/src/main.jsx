@@ -1,3 +1,5 @@
+// Punto de entrada: dibuja la aplicación (App.jsx) dentro del <div id="root"> de index.html
+// y carga los estilos generales (colores, botones, barra superior) de estilos/styles.css.
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
