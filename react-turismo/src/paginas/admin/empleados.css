@@ -29,7 +29,7 @@
 .em-tabla td{padding:10px 12px;border-top:1px solid var(--line);vertical-align:middle}
 .em-inactivo td{color:var(--muted)}   /* fila de un empleado desactivado: texto en gris */
 /* Etiquetas celestes junto al nombre: "Tú" y "Gerente principal" */
-.em-etiqueta{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;background:var(--sky);color:RGB(0,255,0,0.8);font-size:11px;font-weight:700}
+.em-etiqueta{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;background:var(--sky);color:var(--blue);font-size:11px;font-weight:700}
 /* Columna "Estado": pastilla "Activo" (verde) o "Inactivo" (roja) */
 .em-estado{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700}
 .em-estado--activo{background:var(--ok-bg);color:var(--ok)}
