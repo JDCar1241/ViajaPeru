@@ -2,6 +2,8 @@ import './legal.css';
 import { useEmpresa } from '../../servicios/empresa.js';
 import { ACTUALIZADO, DatosVendedor } from './Terminos.jsx';
 
+// Pantalla "POLÍTICA DE CAMBIOS, CANCELACIONES Y DEVOLUCIONES" (#/cancelaciones, enlace del pie). Estilos en legal.css.
+// Encabezado, tres recuadros de resumen en fila y 5 secciones numeradas en recuadros blancos.
 // Debe coincidir con lo que hace el sistema (portal-cliente.routes.js · cancelar):
 // solo reservas pagadas, hasta 24 h antes, 100% como saldo a favor. Nunca se devuelve dinero.
 export default function Cancelaciones() {
@@ -9,6 +11,7 @@ export default function Cancelaciones() {
 
   return (
     <main className="legal">
+      {/* Encabezado: "INFORMACIÓN LEGAL", título y fecha de actualización */}
       <div className="cabecera">
         <div>
           <span className="etiqueta">Información legal</span>
@@ -17,6 +20,7 @@ export default function Cancelaciones() {
         </div>
       </div>
 
+      {/* RESUMEN: tres recuadros en fila ("Más de 24 horas antes", "24 horas o menos", "Si ViajaPerú cancela") */}
       <div className="legal__resumen">
         <div>
           <strong>Más de 24 horas antes</strong>
@@ -38,6 +42,7 @@ export default function Cancelaciones() {
         esta web.
       </p>
 
+      {/* Secciones 1 a 5 en recuadros blancos (el título de cada una está en su <h2>) */}
       <section className="tarjeta">
         <h2>1. Si cancelas tu reserva</h2>
         <ul>

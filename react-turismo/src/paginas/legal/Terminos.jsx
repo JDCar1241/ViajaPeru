@@ -1,9 +1,17 @@
 import './legal.css';
 import { useEmpresa } from '../../servicios/empresa.js';
 
+// =====================================================================================
+// Pantalla "TÉRMINOS Y CONDICIONES" (#/terminos, enlace del pie de página). Estilos en legal.css.
+// Encabezado, índice de enlaces (pastillas) que bajan a cada sección y 10 recuadros blancos numerados
+// ("1. Quién vende" ... "10. Reclamos y legislación aplicable"). Cada <section> lleva su título en el <h2>.
+// =====================================================================================
+
+// Fecha gris "Última actualización: ..." bajo el título (también en Cancelaciones)
 export const ACTUALIZADO = '29 de noviembre de 2026';
 
-// Quién vende: se muestra en Términos, Cancelaciones y Libro de Reclamaciones.
+// Quién vende: lista con viñetas (Nombre comercial, Titular, RUC, Dirección, Correo, Teléfono).
+// Se muestra en Términos, Cancelaciones y Libro de Reclamaciones.
 export function DatosVendedor() {
   const e = useEmpresa();
   return (
@@ -18,6 +26,7 @@ export function DatosVendedor() {
   );
 }
 
+// Enlaces del índice de arriba: [id de la sección, texto del enlace]
 const SECCIONES = [
   ['vendedor', 'Quién vende'],
   ['servicio', 'Qué vendemos'],
@@ -36,6 +45,7 @@ export default function Terminos() {
 
   return (
     <main className="legal">
+      {/* Encabezado: "INFORMACIÓN LEGAL" (azul pequeño), título y fecha de actualización */}
       <div className="cabecera">
         <div>
           <span className="etiqueta">Información legal</span>
@@ -44,6 +54,7 @@ export default function Terminos() {
         </div>
       </div>
 
+      {/* ÍNDICE: pastillas con el nombre de cada sección; al pulsarlas la página baja suavemente a esa sección */}
       <ul className="legal__indice">
         {SECCIONES.map(([id, t]) => <li key={id}><a href={'#/terminos'} onClick={(ev) => { ev.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }); }}>{t}</a></li>)}
       </ul>
@@ -54,6 +65,7 @@ export default function Terminos() {
         <a href="#/cancelaciones">Política de cambios, cancelaciones y devoluciones</a>.
       </p>
 
+      {/* Secciones 1 a 10: recuadros blancos con borde (clase "tarjeta"), uno debajo de otro */}
       <section id="vendedor" className="tarjeta">
         <h2>1. Quién vende</h2>
         <p>Los paquetes son ofrecidos y vendidos por:</p>

@@ -6,6 +6,10 @@ import { useEmpresa } from '../../servicios/empresa.js';
 import { analizarMrz, limpiarMrz } from '../../utils/mrz.js';
 import { NACIONALIDADES, normalizarNacionalidad } from '../../utils/nacionalidades.js';
 
+// Pantalla "LIBRO DE RECLAMACIONES" (#/libro-reclamaciones, recuadro del libro en el pie de página).
+// Estilos "lr-*" en legal.css. Encabezado con el ícono del libro, franja con los datos del proveedor,
+// formulario en 3 secciones (1. Tus datos · 2. Servicio contratado · 3. Detalle), casilla de declaración
+// y botón "Enviar hoja de reclamación". Al enviar se muestra la pantalla de éxito con el número de hoja.
 // Libro de Reclamaciones virtual: los campos siguen la Hoja de Reclamación de INDECOPI.
 // Al enviarlo, el Backend asigna el número correlativo y envía la copia al correo del consumidor.
 // Con pasaporte se pueden pegar las 2 líneas de la zona MRZ (ICAO 9303, TD3: 2 × 44 caracteres)
@@ -40,6 +44,7 @@ const hoy = () =>
 const fechaCorta = (iso) =>
   new Date(`${iso}T12:00:00Z`).toLocaleDateString('es-PE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
+// Casilla del formulario: etiqueta arriba, la caja y el error en rojo debajo ("ancho" = ocupa toda la fila)
 function Campo({ etiqueta, nombre, errores, ancho, children }) {
   const error = errores[nombre];
   return (
@@ -122,6 +127,8 @@ export default function LibroReclamaciones() {
     }
   }
 
+  // PANTALLA DE ÉXITO tras enviar: círculo verde con ✓, "Registramos tu reclamo", "Hoja N.° ...",
+  // fecha, aviso de la copia por correo y botones "Imprimir" / "Ir al inicio"
   if (hoja) {
     return (
       <main className="legal">
@@ -149,6 +156,7 @@ export default function LibroReclamaciones() {
 
   return (
     <main className="legal">
+      {/* Encabezado: "ATENCIÓN AL CONSUMIDOR", título, texto legal y el ícono grande del libro a la derecha */}
       <div className="cabecera">
         <div>
           <span className="etiqueta">Atención al consumidor</span>
@@ -161,6 +169,7 @@ export default function LibroReclamaciones() {
         <Icono nombre="libro" tamano={56} titulo="Libro de Reclamaciones" style={{ color: 'var(--blue)' }} />
       </div>
 
+      {/* Franja con los datos de la hoja: Proveedor, RUC, Dirección, Fecha y "Hoja N.° Se asigna al enviar" */}
       <dl className="lr-hoja">
         <div><dt>Proveedor</dt><dd>{e.razon_social}</dd></div>
         <div><dt>RUC</dt><dd>{e.ruc || 'En trámite'}</dd></div>
@@ -170,6 +179,7 @@ export default function LibroReclamaciones() {
       </dl>
 
       <form className="lr-form" onSubmit={enviar} noValidate>
+        {/* SECCIÓN 1 "Tus datos": documento, nombres, apellidos, domicilio, teléfono, correo y "Soy menor de edad" */}
         <fieldset>
           <legend>1. Tus datos</legend>
           <div className="lr-filas">
@@ -184,6 +194,7 @@ export default function LibroReclamaciones() {
               <input {...props('numero_documento')} maxLength={12} autoComplete="off" />
             </Campo>
 
+            {/* Con pasaporte: recuadro opcional de la MRZ (dos casillas) que completa los datos solos */}
             {esPasaporte && (
               <div className="lr-ancho lr-mrz">
                 <p className="lr-nota">
@@ -236,6 +247,7 @@ export default function LibroReclamaciones() {
                 Soy menor de edad
               </label>
             </div>
+            {/* Si marca "Soy menor de edad": casilla del padre, madre o apoderado */}
             {f.es_menor && (
               <Campo etiqueta="Nombre del padre, madre o apoderado" nombre="apoderado" errores={errores} ancho>
                 <input {...props('apoderado')} maxLength={150} />
@@ -244,6 +256,7 @@ export default function LibroReclamaciones() {
           </div>
         </fieldset>
 
+        {/* SECCIÓN 2 "Servicio contratado": tipo, código de reserva, paquete y monto reclamado */}
         <fieldset>
           <legend>2. Servicio contratado</legend>
           <div className="lr-filas">
@@ -265,6 +278,7 @@ export default function LibroReclamaciones() {
           </div>
         </fieldset>
 
+        {/* SECCIÓN 3 "Detalle": dos recuadros para elegir "Reclamo" o "Queja" y las cajas "¿Qué pasó?" y "¿Qué solicitas?" */}
         <fieldset>
           <legend>3. Detalle</legend>
           <div className="lr-opciones" role="radiogroup" aria-label="Tipo de hoja">
@@ -294,18 +308,22 @@ export default function LibroReclamaciones() {
           </div>
         </fieldset>
 
+        {/* Casilla de declaración (obligatoria) */}
         <label className="lr-check">
           <input type="checkbox" checked={f.acepta} onChange={cambiar('acepta')} />
           Declaro que los datos consignados son verdaderos y acepto recibir la respuesta en mi correo electrónico.
         </label>
         {errores.acepta && <p className="lr-error">{errores.acepta}</p>}
 
+        {/* Aviso rojo si el envío falló */}
         {error && <p className="aviso aviso--error" role="alert" style={{ marginTop: 16 }}>{error}</p>}
 
+        {/* Botón azul "Enviar hoja de reclamación" */}
         <div className="acciones">
           <button className="btn" disabled={enviando}>{enviando ? 'Enviando…' : 'Enviar hoja de reclamación'}</button>
         </div>
 
+        {/* Nota final gris sobre el plazo de 15 días hábiles e INDECOPI */}
         <p className="lr-nota">
           La respuesta se enviará a tu correo en un plazo no mayor a quince (15) días hábiles improrrogables.
           La formulación del reclamo no impide acudir a otras vías de solución de controversias ni es requisito previo

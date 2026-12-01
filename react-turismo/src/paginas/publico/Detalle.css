@@ -1,8 +1,9 @@
 
 /* =================================
-   VIAJAPERÚ - VISTA DETALLE
+   VIAJAPERÚ - VISTA DETALLE (#/paquete/9, Detalle.jsx)
 ================================= */
 
+/* Contenedor de toda la pantalla de detalle */
 .detalle-page {
   width: 100%;
   max-width: 1120px;
@@ -11,7 +12,7 @@
   color: var(--ink);
 }
 
-/* Volver al catálogo */
+/* Enlace azul "← Volver al catálogo" (azul oscuro al pasar el mouse) */
 
 .detalle-page .volver {
   display: inline-flex;
@@ -29,7 +30,7 @@
   color: var(--navy);
 }
 
-/* Imagen principal */
+/* Imagen principal: foto grande de 420px con bordes redondeados y sombra */
 
 .detalle-portada {
   width: 100%;
@@ -48,6 +49,7 @@
   background: var(--sky);
 }
 
+/* Sin foto: texto gris "Imagen no disponible" centrado sobre fondo celeste */
 .detalle-page .detalle-sin-foto {
   display: flex;
   align-items: center;
@@ -56,7 +58,7 @@
   font-weight: 600;
 }
 
-/* Título y precio */
+/* Título y precio: nombre a la izquierda y recuadro del precio a la derecha */
 
 .detalle-page .detalle-titulo {
   display: flex;
@@ -66,6 +68,7 @@
   margin: 35px 0 42px;
 }
 
+/* "DESCUBRE VIAJAPERÚ" azul pequeño sobre el nombre */
 .detalle-etiqueta {
   display: inline-block;
   margin-bottom: 10px;
@@ -87,6 +90,7 @@
   font-size: 15px;
 }
 
+/* Recuadro gris claro "Precio por persona" con el precio grande en azul */
 .detalle-precio {
   flex-shrink: 0;
   min-width: 190px;
@@ -111,7 +115,7 @@
   font-weight: 800;
 }
 
-/* Distribución de columnas */
+/* Distribución de columnas: (01)+(02) a la izquierda, (03) Salidas a la derecha */
 
 .detalle-page .detalle-cols {
   display: grid;
@@ -120,7 +124,7 @@
   align-items: start;
 }
 
-/* Paneles */
+/* Paneles: cada sección (01), (02), (03) */
 
 .detalle-page .detalle-panel {
   margin-bottom: 28px;
@@ -138,6 +142,7 @@
   margin-bottom: 22px;
 }
 
+/* Número de sección en un recuadro ("01", "02", "03") junto al título */
 .detalle-titulo-seccion > span {
   display: flex;
   width: 34px;
@@ -159,7 +164,7 @@
   font-weight: 800;
 }
 
-/* Itinerario */
+/* Itinerario: línea de tiempo vertical con puntos, hora en negrita y la actividad */
 
 .detalle-page .timeline {
   margin: 0;
@@ -198,7 +203,7 @@
   line-height: 1.65;
 }
 
-/* Aclaraciones */
+/* Aclaraciones: texto de "Información importante" */
 
 .detalle-page .detalle-aclaraciones {
   margin: 0;
@@ -207,7 +212,7 @@
   line-height: 1.8;
 }
 
-/* Salidas */
+/* Salidas: lista de tarjetas (fecha + cupos a la izquierda, botón a la derecha) */
 
 .detalle-page .detalle-descripcion {
   margin: -8px 0 20px;
@@ -221,6 +226,7 @@
   gap: 13px;
 }
 
+/* Tarjeta de una salida (se resalta al pasar el mouse) */
 .detalle-salida {
   display: flex;
   align-items: center;
@@ -255,19 +261,21 @@
   font-size: 15px;
 }
 
+/* "N cupos disponibles" (verde) */
 .detalle-cupos {
   color: var(--ok);
   font-size: 12px;
   font-weight: 700;
 }
 
+/* "Cupos agotados" (rojo) */
 .detalle-agotado {
   color: var(--error);
   font-size: 12px;
   font-weight: 700;
 }
 
-/* Botón reservar */
+/* Botón "Reservar" de cada salida (gris deshabilitado si dice "Cupos agotados") */
 
 .detalle-page .detalle-btn {
   min-height: 40px;
@@ -290,6 +298,7 @@
   cursor: not-allowed;
 }
 
+/* "No hay salidas disponibles por ahora." */
 .detalle-vacio {
   padding: 20px;
   border-radius: 12px;
@@ -362,6 +371,7 @@
   }
 }
 
+/* Precio aproximado en dólares bajo el precio en soles */
 .detalle-precio-usd {
   display: block;
   margin-top: 6px;
@@ -370,6 +380,7 @@
   font-weight: 800;
 }
 
+/* Nota del tipo de cambio usado */
 .detalle-tipo-cambio {
   display: block;
   margin-top: 6px;
@@ -384,7 +395,7 @@
   font-size: 11px;
 }
 
-/* Itinerario agrupado por día */
+/* Itinerario agrupado por día: subtítulo "Día 1", "Día 2"... sobre cada línea de tiempo */
 .detalle-dia + .detalle-dia { margin-top: 18px; }
 .detalle-dia h3 {
   margin: 0 0 8px;

@@ -2,9 +2,12 @@ import './legal.css';
 import Icono from '../../componentes/Icono.jsx';
 import { useEmpresa, enlaceTelefono } from '../../servicios/empresa.js';
 
+// Pantalla "CONTACTO" (#/contacto, enlace del pie). Estilos en legal.css.
+// Encabezado, recuadro blanco con los canales (ícono en círculo + título + dato) y tres botones abajo.
 export default function Contacto() {
   const e = useEmpresa();
 
+  // Filas del recuadro: Teléfono/WhatsApp, Correo, Dirección y Horario (solo las que estén configuradas)
   const canales = [
     e.telefono && { icono: 'telefono', titulo: 'Teléfono / WhatsApp', valor: e.telefono, href: enlaceTelefono(e.telefono) },
     e.correo && { icono: 'correo', titulo: 'Correo', valor: e.correo, href: 'mailto:' + e.correo },
@@ -14,6 +17,7 @@ export default function Contacto() {
 
   return (
     <main className="legal">
+      {/* Encabezado: "ATENCIÓN AL CLIENTE", título "Contacto" y texto */}
       <div className="cabecera">
         <div>
           <span className="etiqueta">Atención al cliente</span>
@@ -22,6 +26,7 @@ export default function Contacto() {
         </div>
       </div>
 
+      {/* Recuadro blanco: nombre de la empresa, lista de canales con íconos y razón social/RUC en gris */}
       <section className="tarjeta">
         <h2>{e.nombre}</h2>
         {canales.length > 0 ? (
@@ -44,6 +49,7 @@ export default function Contacto() {
         </p>
       </section>
 
+      {/* Botones: "Libro de Reclamaciones" (azul con ícono), "Política de cancelaciones" y "Términos y condiciones" (blancos) */}
       <div className="acciones">
         <a className="btn" href="#/libro-reclamaciones">
           <Icono nombre="libro" tamano={18} style={{ marginRight: 8 }} />
