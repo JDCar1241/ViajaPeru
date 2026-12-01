@@ -1,3 +1,5 @@
+// Textos pequeños que se repiten en pantalla: precio ("S/ 350.00"), fecha, "Quedan N cupos" de las tarjetas del catálogo,
+// nombre corto e iniciales del menú del usuario y el código de reserva "VP-000015".
 import { importe } from './moneda.js';
 
 // Formato de importes: una sola implementación (moneda.js). moneda(n) = soles; moneda(n, 'USD') = dólares.

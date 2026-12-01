@@ -1,3 +1,5 @@
+// Lista "Tipo de documento" (DNI / Carné de extranjería / Pasaporte) de Registro y Reserva, y los mensajes rojos
+// de número de documento y fecha de nacimiento inválidos.
 // Tipos de documento y reglas. Mantener iguales a backend-turismo/src/utils/comunes.js (DOCUMENTOS)
 // (las longitudes de CE y pasaporte son supuestos: confírmalas con el equipo)
 export const TIPOS = [

@@ -1,3 +1,5 @@
+// SIN ELEMENTOS VISUALES: guarda la sesión. De ella depende lo que muestra el menú del usuario de la barra superior
+// ("Iniciar sesión" o el nombre con su menú) y "Cerrar sesión" lleva a la pantalla de inicio de sesión.
 import { useEffect, useState } from 'react';
 const KEY = 'vp_sesion';
 const leer = () => { try { return JSON.parse(sessionStorage.getItem(KEY)); } catch { return null; } };

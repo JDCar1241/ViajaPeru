@@ -1,3 +1,5 @@
+// Reglas de las casillas de los formularios (correo, DNI, teléfono, contraseña). criteriosClave son los requisitos
+// de la contraseña que se ponen en verde mientras se escribe (Registro y Cambiar contraseña).
 // Aceptan null/undefined (perfiles incompletos) sin lanzar errores.
 const limpio = (v) => String(v ?? '').trim();
 export const esCorreo = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(limpio(v));

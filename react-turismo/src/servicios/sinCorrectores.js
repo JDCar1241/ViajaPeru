@@ -1,3 +1,4 @@
+// SIN ELEMENTOS VISUALES (ver también AtrapaErrores.jsx, que muestra el aviso "Algo interfirió con esta página").
 // Pide a las extensiones de corrección de texto (Grammarly, LanguageTool y similares) que no se
 // metan en los campos de la app. Algunas modifican el formulario mientras React lo dibuja y dejan
 // la página en blanco. No todas respetan estos atributos (QuillBot no los documenta): por eso

@@ -1,6 +1,8 @@
 import { useId, useRef, useState } from 'react';
 import { pedir } from '../../servicios/api.js';
 
+// BLOQUE "FOTO DEL PAQUETE" del formulario de paquetes (AdminPaquete.jsx): vista previa a la izquierda
+// (o recuadro "Sin foto") y a la derecha los botones "Subir foto" / "Cambiar foto" y "Quitar foto" con la nota gris.
 // HU-009 · Foto del paquete: se elige del dispositivo (o se toma con la cámara del celular),
 // se reduce en el navegador y se sube al Backend, que la guarda en Supabase Storage.
 const TIPOS = ['image/jpeg', 'image/png', 'image/webp'];
@@ -30,6 +32,7 @@ export default function SubirFoto({ url, error, onChange, obligatoria = false })
   const [subiendo, setSubiendo] = useState(false);
   const [aviso, setAviso] = useState('');
 
+  // Al elegir un archivo con "Subir foto": lo reduce, lo sube y muestra la vista previa ("Subiendo…" mientras tanto)
   const elegir = async (e) => {
     const archivo = e.target.files?.[0];
     e.target.value = ''; // permite volver a elegir el mismo archivo
@@ -62,11 +65,13 @@ export default function SubirFoto({ url, error, onChange, obligatoria = false })
     <div className="ad-campo">
       <label htmlFor={id}>Foto del paquete{obligatoria ? ' (obligatoria)' : ''}</label>
 
+      {/* Vista previa de la foto (o recuadro gris "Sin foto") */}
       <div className="ad-foto">
         {url
           ? <img className="ad-vista" src={url} alt="Foto del paquete" />
           : <div className="ad-vista ad-vista--vacia">Sin foto</div>}
 
+        {/* Botones "Subir foto" / "Cambiar foto" (blanco), "Quitar foto" (letras rojas) y la nota de formatos */}
         <div className="ad-foto__acciones">
           <input ref={entrada} id={id} type="file" accept={TIPOS.join(',')} hidden onChange={elegir} />
           <button type="button" className="btn sec sm" disabled={subiendo} onClick={() => entrada.current?.click()}>
@@ -79,6 +84,7 @@ export default function SubirFoto({ url, error, onChange, obligatoria = false })
         </div>
       </div>
 
+      {/* Error en rojo (archivo no válido, foto obligatoria...) */}
       {(aviso || error) && <span className="vp-error" role="alert">{aviso || error}</span>}
     </div>
   );

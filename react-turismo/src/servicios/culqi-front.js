@@ -1,3 +1,5 @@
+// Abre la VENTANA EMERGENTE DE CULQI (formulario de tarjeta / Yape) al pulsar "Pagar con tarjeta →" (MiReserva.jsx)
+// o "Registrar pago" en caja (Cobrar.jsx). PAGO_YAPE y PAGO_USD deciden si se ven los botones "Yape" y "US$ USD".
 // Abre el formulario de Culqi (Custom Checkout) y devuelve el ID del TOKEN.
 // Los datos de la tarjeta / del Yape van del navegador directo a Culqi: nunca pasan por el Backend.
 // Solo usa la llave PÚBLICA (pk_test_... / pk_live_...). La secreta vive solo en el Backend.

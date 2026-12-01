@@ -5,6 +5,9 @@ import { pedir } from '../../servicios/api.js';
 import { useSesion } from '../../servicios/auth.js';
 import { nombreNacionalidad } from '../../utils/nacionalidades.js';
 
+// Pantalla "LIBRO DE RECLAMACIONES" del gerente (#/admin/reclamos; menú → "Libro de reclamaciones").
+// Encabezado, pestañas "Pendientes / Respondidas / Todas" y una TARJETA por hoja que se despliega con
+// "Ver y responder" para leer los datos y escribir la respuesta.
 // Libro de Reclamaciones: hojas recibidas y su respuesta (máximo 15 días hábiles).
 const DOCS = { DNI: 'DNI', CE: 'Carné de extranjería', PASAPORTE: 'Pasaporte' };
 
@@ -20,6 +23,8 @@ function diasRestantes(iso) {
   return Math.round((new Date(`${iso}T00:00:00Z`) - new Date(`${hoy}T00:00:00Z`)) / 864e5);
 }
 
+// Pastilla del plazo de cada hoja: verde "Respondido", roja "Vencido el ...",
+// amarilla "Responder antes del ..." (3 días o menos) o celeste "Pendiente · hasta el ..."
 function Plazo({ r }) {
   if (r.estado === 'Respondido') return <span className="estado estado--ok">Respondido</span>;
   const d = diasRestantes(r.fecha_limite);
@@ -28,6 +33,7 @@ function Plazo({ r }) {
   return <span className="estado estado--info">Pendiente · hasta el {fecha(r.fecha_limite)}</span>;
 }
 
+// TARJETA DE UNA HOJA: "Reclamo N.° ...", consumidor y fecha, pastilla del plazo y botón "Ver y responder" / "Ver" / "Ocultar"
 function Hoja({ r, onRespondido }) {
   const [abierta, setAbierta] = useState(false);
   const [texto, setTexto] = useState('');
@@ -35,6 +41,7 @@ function Hoja({ r, onRespondido }) {
   const [error, setError] = useState('');
   const [aviso, setAviso] = useState('');
 
+  // Botón "Enviar respuesta" (se envía al correo del consumidor)
   async function responder(ev) {
     ev.preventDefault();
     setError('');
@@ -86,6 +93,8 @@ function Hoja({ r, onRespondido }) {
         </div>
       </div>
 
+      {/* Contenido desplegado: datos del consumidor, "Detalle", "Pedido del consumidor" y la respuesta
+          (texto verde si ya se respondió, o la caja de texto con el botón "Enviar respuesta") */}
       {abierta && (
         <div style={{ marginTop: 20 }}>
           <dl className="datos">
@@ -158,6 +167,7 @@ export default function AdminReclamos() {
 
   return (
     <main className="ad-pagina">
+      {/* Encabezado: "ADMINISTRACIÓN", título y la nota del plazo de 15 días hábiles */}
       <div className="cabecera">
         <div>
           <span className="etiqueta">Administración</span>
@@ -166,6 +176,7 @@ export default function AdminReclamos() {
         </div>
       </div>
 
+      {/* Pestañas "Pendientes" · "Respondidas" · "Todas" (la elegida en azul) */}
       <div className="acciones" style={{ marginTop: 0, marginBottom: 24 }} role="tablist">
         {[['Pendiente', 'Pendientes'], ['Respondido', 'Respondidas'], ['', 'Todas']].map(([v, t]) => (
           <button key={t} type="button" role="tab" aria-selected={filtro === v}
@@ -184,6 +195,7 @@ export default function AdminReclamos() {
         </div>
       )}
 
+      {/* Sin hojas: "No hay hojas pendientes" */}
       {estado === 'listo' && hojas.length === 0 && (
         <div className="vacio">
           <strong>{filtro === 'Pendiente' ? 'No hay hojas pendientes' : 'No hay hojas'}</strong>

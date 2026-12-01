@@ -1,3 +1,5 @@
+// Formato de fechas y horas que se ven en las pantallas del gerente ("sáb., 10 mar. 2027, 06:30") y valores
+// iniciales de las casillas de fecha; MAX_CUPOS y MAX_DIAS son los límites de "Cupos (máx. 40)" y "Día 1..30".
 // Utilidades de fecha para las pantallas del Administrador (siempre en hora de Lima, UTC-5).
 
 const LIMA_MS = 5 * 60 * 60 * 1000;

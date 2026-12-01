@@ -1,3 +1,5 @@
+// Datos de la empresa que se ven en el PIE DE PÁGINA, en Contacto, Términos, Cancelaciones y el Libro de Reclamaciones
+// (razón social, RUC, teléfono, correo, dirección, horario).
 import { useEffect, useState } from 'react';
 import { pedir } from './api.js';
 

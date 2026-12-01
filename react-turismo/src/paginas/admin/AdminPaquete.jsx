@@ -11,6 +11,15 @@ import SubirFoto from './SubirFoto.jsx';
 import Confirmar from '../../componentes/Confirmar.jsx';
 import Icono from '../../componentes/Icono.jsx';
 
+// =====================================================================================
+// Pantalla "NUEVO PAQUETE" / "EDITAR PAQUETE" del gerente (#/admin/paquete/nuevo o #/admin/paquete/9;
+// botón "Nuevo paquete" o una fila del catálogo). Estilos "ad-*" en admin.css y "sl-*" en salidas.css.
+// De arriba hacia abajo:
+//   "← Catálogo" y el nombre · recuadro del ESTADO (código, pastilla y botón "Activar/Desactivar paquete")
+//   recuadro "Datos del paquete": Nombre, Destino, Precio, foto, Aclaraciones, ITINERARIO y botones
+//   recuadro "Salidas programadas": formulario Puntual / Recurrente y la lista de salidas (componente Salidas)
+//   ventanas: "¿Activar/Desactivar este paquete?", "¿Eliminar este paquete?", "Itinerario fuera de orden"
+// =====================================================================================
 // HU-009 / TUR-54 · Crear / editar un paquete y gestionar sus salidas.
 // Reglas: código automático; foto e itinerario obligatorios (cada actividad con día, hora y descripción,
 // ordenado cronológicamente); el paquete se activa cuando tiene al menos una salida; cada salida define su
@@ -106,6 +115,7 @@ export default function AdminPaquete({ id }) {
   const cambiarActividad = (k, campo, valor) =>
     setForm({ ...form, itinerario: form.itinerario.map((a, i) => (i === k ? { ...a, [campo]: valor } : a)) });
   // La nueva actividad sigue en el mismo día que la última
+  // Botón "Agregar actividad" del itinerario (y la "X" de cada fila para quitarla)
   const agregarActividad = () => {
     const ultimoDia = form.itinerario.length ? form.itinerario[form.itinerario.length - 1].dia : 1;
     setForm({ ...form, itinerario: [...form.itinerario, { dia: ultimoDia, hora: '', descripcion: '' }] });
@@ -124,6 +134,7 @@ export default function AdminPaquete({ id }) {
 
   // Si las actividades no están en orden cronológico, se avisa antes de guardar:
   // "Aceptar" reordena y guarda; "Cancelar" vuelve al formulario para corregirlo a mano.
+  // Botón "Crear paquete" / "Guardar cambios" (si el itinerario está desordenado abre la ventana "Itinerario fuera de orden")
   const guardar = (e) => {
     e.preventDefault();
     setAviso(null);
@@ -142,6 +153,7 @@ export default function AdminPaquete({ id }) {
     enviarPaquete(form.itinerario);
   };
 
+  // Botón de la ventana "Itinerario fuera de orden": ordena por día y hora y guarda
   const reordenarYGuardar = () => {
     const ordenado = ordenarItinerario(form.itinerario);
     setForm({ ...form, itinerario: ordenado });
@@ -209,9 +221,12 @@ export default function AdminPaquete({ id }) {
 
   return (
     <main className="ad-pagina">
+      {/* Enlace "← Catálogo" y título ("Nuevo paquete" o el nombre del paquete) */}
       <p><a className="vp-enlace" href="#/admin/paquetes">← Catálogo</a></p>
       <h1>{nuevo ? 'Nuevo paquete' : form.nombre || 'Paquete'}</h1>
 
+      {/* RECUADRO DEL ESTADO (solo al editar): código, pastilla "Paquete activo" (verde) / "Paquete inactivo" (gris),
+          explicación y botón "Desactivar paquete" (blanco con letras rojas) / "Activar paquete" (azul) */}
       {!nuevo && (
         <div className="ad-panel sl-estado-paquete">
           <div>
@@ -230,11 +245,14 @@ export default function AdminPaquete({ id }) {
           </button>
         </div>
       )}
+      {/* Aviso verde/rojo con el resultado de activar o desactivar */}
       {avisoEstado && <p className={avisoEstado.ok ? 'vp-ok' : 'vp-alerta'} role="status">{avisoEstado.texto}</p>}
 
+      {/* RECUADRO "DATOS DEL PAQUETE" */}
       <form className="ad-panel" onSubmit={guardar} noValidate>
         <h2>Datos del paquete</h2>
 
+        {/* Casillas Nombre, Destino y Precio por persona (S/) */}
         <div className="ad-grid">
           <Texto etiqueta="Nombre" valor={form.nombre} onChange={cambiar('nombre')} error={errores.nombre} maxLength={120} required />
           <Texto etiqueta="Destino" valor={form.destino} onChange={cambiar('destino')} error={errores.destino} maxLength={80} required />
@@ -244,14 +262,18 @@ export default function AdminPaquete({ id }) {
           {errores.moneda && <p className="vp-error">{errores.moneda}</p>}
         </div>
 
+        {/* Foto del paquete: vista previa y botón para subirla (SubirFoto.jsx) */}
         <SubirFoto url={form.foto_url} error={errores.foto_url} obligatoria
                    onChange={(url) => setForm((f) => ({ ...f, foto_url: url }))} />
 
+        {/* Caja de texto "Aclaraciones / información importante" */}
         <label className="ad-campo">Aclaraciones / información importante
           <textarea rows={4} maxLength={2000} value={form.aclaraciones} onChange={cambiar('aclaraciones')} />
           {errores.aclaraciones && <span className="vp-error">{errores.aclaraciones}</span>}
         </label>
 
+        {/* ITINERARIO: explicación, encabezado "Día | Hora | Actividad", una fila por actividad (lista de días,
+            hora, descripción y botón X) y el botón "Agregar actividad" */}
         <fieldset className="ad-itinerario">
           <legend>Itinerario (obligatorio)</legend>
           <p className="muted ad-nota">
@@ -286,8 +308,10 @@ export default function AdminPaquete({ id }) {
           <button type="button" className="btn sec sm" onClick={agregarActividad}>Agregar actividad</button>
         </fieldset>
 
+        {/* Aviso verde/rojo al guardar */}
         {aviso && <p className={aviso.ok ? 'vp-ok' : 'vp-alerta'} role="status">{aviso.texto}</p>}
 
+        {/* Botones: azul "Crear paquete" / "Guardar cambios" y "Eliminar paquete" (blanco con letras rojas) */}
         <div className="ad-acciones">
           <button className="btn" type="submit" disabled={guardando}>
             {guardando ? 'Guardando…' : nuevo ? 'Crear paquete' : 'Guardar cambios'}
@@ -296,6 +320,7 @@ export default function AdminPaquete({ id }) {
         </div>
       </form>
 
+      {/* RECUADRO "SALIDAS PROGRAMADAS" (solo al editar) */}
       {!nuevo && <Salidas paqueteId={id} salidas={salidas} guias={guias} horaSalida={horaSalida} recargar={cargar} />}
 
       <Confirmar
@@ -353,6 +378,7 @@ export default function AdminPaquete({ id }) {
   );
 }
 
+// Casilla del formulario del paquete: etiqueta, caja y error en rojo
 function Texto({ etiqueta, valor, error, ...props }) {
   return (
     <label className="ad-campo">{etiqueta}
@@ -468,12 +494,14 @@ function Salidas({ paqueteId, salidas, guias, horaSalida, recargar }) {
 
   return (
     <section className="ad-panel">
+      {/* Título y explicación gris */}
       <h2>Salidas programadas</h2>
       <p className="muted ad-nota">
         Cada salida tiene su fecha y hora de inicio, su finalización y su periodo de inscripción. Solo se puede reservar
         entre la apertura y el cierre de la inscripción; al llegar el cierre, la salida deja de venderse sola.
       </p>
 
+      {/* Avisos rojos si falta el itinerario o no hay guías; si no, el FORMULARIO PARA PROGRAMAR SALIDAS */}
       {!horaSalida ? (
         <p className="vp-alerta" role="status">
           Guarda el itinerario del paquete: la hora de inicio de las salidas es la de su primera actividad (Día 1).
@@ -484,6 +512,7 @@ function Salidas({ paqueteId, salidas, guias, horaSalida, recargar }) {
         </p>
       ) : (
         <form className="ad-panel sl-form" onSubmit={programar}>
+          {/* Dos botones-pastilla: "Puntual (una fecha)" / "Recurrente (patrón)" */}
           <div className="sl-tipos" role="radiogroup" aria-label="Tipo de salida">
             {['Puntual', 'Recurrente'].map((t) => (
               <button key={t} type="button" role="radio" aria-checked={tipo === t}
@@ -494,6 +523,8 @@ function Salidas({ paqueteId, salidas, guias, horaSalida, recargar }) {
             ))}
           </div>
 
+          {/* Puntual: apertura y cierre de inscripción, día de inicio y finalización.
+              Recurrente: Repetir (semanal/mensual), días, hora, Desde/Hasta y cuánto antes abre/cierra la inscripción y cuánto dura */}
           {tipo === 'Puntual' ? (
             <div className="sl-grid">
               <label className="ad-campo">Apertura de inscripción
@@ -573,6 +604,7 @@ function Salidas({ paqueteId, salidas, guias, horaSalida, recargar }) {
             </>
           )}
 
+          {/* Casillas comunes: Cupos (máx. 40) y lista "Guía turístico" */}
           <div className="sl-grid">
             <label className="ad-campo">Cupos (máx. {MAX_CUPOS})
               <input type="number" required min="1" max={MAX_CUPOS} step="1" value={comun.cupos_totales}
@@ -586,6 +618,7 @@ function Salidas({ paqueteId, salidas, guias, horaSalida, recargar }) {
             </label>
           </div>
 
+          {/* Vista previa (recurrente): "Se crearán N salida(s)" y la lista de fechas */}
           {tipo === 'Recurrente' && vista && (
             <div className="sl-vista">
               <strong>Se crearán {vista.salidas.length} salida(s)</strong>
@@ -601,6 +634,7 @@ function Salidas({ paqueteId, salidas, guias, horaSalida, recargar }) {
             </div>
           )}
 
+          {/* Botones: "Ver fechas" (recurrente) y azul "Programar salida" / "Crear N salida(s)" */}
           <div className="ad-acciones">
             {tipo === 'Recurrente' && (
               <button className="btn sec" type="button" onClick={previsualizar} disabled={ocupado}>Ver fechas</button>
@@ -615,6 +649,7 @@ function Salidas({ paqueteId, salidas, guias, horaSalida, recargar }) {
 
       {aviso && <p className={aviso.ok ? 'vp-ok' : 'vp-alerta'} role="status">{aviso.texto}</p>}
 
+      {/* LISTA DE SALIDAS del paquete (o el texto "Este paquete no tiene salidas...") */}
       {salidas.length === 0
         ? <p className="muted">Este paquete no tiene salidas. Necesita al menos una para poder activarse y aparecer en el catálogo.</p>
         : (
@@ -628,6 +663,7 @@ function Salidas({ paqueteId, salidas, guias, horaSalida, recargar }) {
   );
 }
 
+// Grupo "La inscripción abre / cierra / El viaje dura": casillas de días y horas con la nota gris
 function Desfase({ etiqueta, sufijo, dias, horas, onDias, onHoras }) {
   return (
     <fieldset className="ad-campo sl-desfase">
@@ -644,7 +680,7 @@ function Desfase({ etiqueta, sufijo, dias, horas, onDias, onHoras }) {
 // "Inscripción cerrada" -> "inscripcioncerrada" (clase CSS)
 const claseEstado = (t) => t.normalize('NFD').replace(/\p{M}|\s/gu, '').toLowerCase();
 
-// Estado visible de una salida
+// Texto de la pastilla de estado de cada salida ("A la venta", "Próximamente", "Inscripción cerrada", "Inactiva"...)
 function estadoSalida(s) {
   const ahora = new Date();
   if (s.estado === 'Cancelada') return 'Cancelada';
@@ -656,6 +692,9 @@ function estadoSalida(s) {
   return 'A la venta';
 }
 
+// TARJETA DE UNA SALIDA en la lista: fecha y hora, fin y guía, pastilla de estado, inscripción, cupos
+// ("Cupos agotados" en rojo), formulario de edición y botones "Editar", "Desactivar/Activar" y "Eliminar".
+// Se ve pálida si no está a la venta.
 function Salida({ s, guias, horaSalida, ocupado, accion }) {
   const [editando, setEditando] = useState(false);
   const [f, setF] = useState(null);
@@ -678,6 +717,7 @@ function Salida({ s, guias, horaSalida, ocupado, accion }) {
     setEditando(true);
   };
 
+  // Botón "Guardar" del formulario de edición de la salida
   const guardar = (e) => {
     e.preventDefault();
     accion(async () => {
@@ -700,6 +740,7 @@ function Salida({ s, guias, horaSalida, ocupado, accion }) {
 
   return (
     <article className={'ad-salida' + (etiqueta === 'A la venta' ? '' : ' ad-salida--apagada')}>
+      {/* Cabeza: fecha y hora en negrita, "Termina ... · Guía: ...", etiqueta "Recurrente" y pastilla de estado */}
       <div className="ad-salida__cabeza">
         <div>
           <strong className="ad-salida__fecha">{fechaHoraLima(s.fecha_inicio_viaje)}</strong>
@@ -719,6 +760,8 @@ function Salida({ s, guias, horaSalida, ocupado, accion }) {
         {s.cupos_disponibles === 0 && etiqueta !== 'Cancelada' && <span className="ad-agotado">Cupos agotados</span>}
       </p>
 
+      {/* Al pulsar "Editar": formulario con inscripción, inicio, fin, cupos, guía y botones "Guardar" / "Cancelar".
+          Si no, los botones "Editar", "Desactivar" / "Activar" y "Eliminar" (solo sin reservas) */}
       {editando ? (
         <form className="ad-nueva sl-grid" onSubmit={guardar}>
           <label className="ad-campo">Apertura de inscripción
@@ -773,6 +816,7 @@ function Salida({ s, guias, horaSalida, ocupado, accion }) {
         </div>
       )}
 
+      {/* Ventana "¿Eliminar esta salida?" */}
       <Confirmar
         abierto={confirmarEliminar}
         titulo="¿Eliminar esta salida?"

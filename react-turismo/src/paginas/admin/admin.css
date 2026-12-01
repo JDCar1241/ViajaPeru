@@ -1,14 +1,18 @@
-/* HU-009 · Pantallas del Administrador (catálogo) */
+/* HU-009 · Pantallas del Administrador / Gerente: Catálogo (AdminPaquetes.jsx), Editar paquete (AdminPaquete.jsx),
+   Empleados (AdminEmpleados.jsx) y Reclamos (AdminReclamos.jsx) */
 
 /* Usa el ancho y los márgenes de <main> (styles.css), igual que el resto de páginas */
 
 .ad-pagina h1 { margin-bottom: 4px; }
+/* Títulos de cada recuadro ("Datos del paquete", "Salidas programadas") */
 .ad-pagina h2 { margin: 0 0 16px; font-size: 20px; color: var(--navy); }
 
+/* Encabezado: título y descripción a la izquierda, botón azul ("Nuevo paquete", "Nuevo empleado") a la derecha */
 .ad-cabecera { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 8px; }
+/* Buscadores "Nombre o destino" / "Nombre, apellido, DNI o correo" */
 .ad-buscar { max-width: 360px; margin: 24px 0; }
 
-/* Listado */
+/* Listado del catálogo: una fila por paquete (foto | datos | precio), borde azul al pasar el mouse */
 .ad-lista { display: grid; gap: 12px; }
 .ad-fila {
   display: grid;
@@ -26,10 +30,12 @@
 .ad-fila img, .ad-sinfoto { width: 88px; height: 66px; border-radius: 10px; object-fit: cover; background: var(--sky); display: block; }
 .ad-fila__datos { display: grid; gap: 2px; min-width: 0; }
 .ad-fila__datos strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Texto azul pequeño: "PAQ-0009 · Activo" y "N salidas a la venta · próxima ..." */
 .ad-meta { font-size: 13px; color: var(--blue); font-weight: 600; text-transform: none; }
+/* Precio a la derecha de la fila */
 .ad-precio { font-weight: 800; color: var(--navy); white-space: nowrap; }
 
-/* Formulario */
+/* Formulario: recuadros blancos con borde ("Datos del paquete", "Salidas programadas", formulario de empleado) */
 .ad-panel {
   display: grid;
   gap: 16px;
@@ -39,7 +45,9 @@
   border-radius: 16px;
   background: #fff;
 }
+/* Casillas en dos columnas (una en celular) */
 .ad-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+/* Casilla con su etiqueta gris pequeña arriba (borde rojo si tiene error) */
 .ad-campo { display: grid; gap: 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .ad-campo input, .ad-campo select, .ad-campo textarea, .ad-actividad input, .ad-actividad select {
   padding: 10px 12px;
@@ -57,20 +65,25 @@
   outline: 2px solid var(--blue);
   outline-offset: 1px;
 }
+/* Vista previa de la foto del paquete (o recuadro celeste "Sin foto") */
 .ad-vista { width: 240px; max-width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12px; display: block; }
 .ad-vista--vacia { display: grid; place-items: center; background: var(--sky); color: var(--muted); font-weight: 600; }
+/* Bloque de la foto: vista previa y botones al lado */
 .ad-foto { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; }
 .ad-foto__acciones { display: grid; gap: 8px; justify-items: start; }
 .ad-foto__acciones small { font-weight: 500; }
 
+/* Recuadro del ITINERARIO con borde punteado */
 .ad-itinerario { display: grid; gap: 10px; margin: 0; padding: 16px; border: 1px dashed var(--line); border-radius: 12px; }
 .ad-itinerario legend { padding: 0 6px; font-weight: 700; color: var(--navy); }
 .ad-itinerario > .btn { justify-self: start; }
 /* Día | Hora | Descripción | Quitar */
 .ad-actividad { display: grid; grid-template-columns: 100px 120px 1fr auto; gap: 8px; align-items: center; }
+/* Encabezado gris en mayúsculas "DÍA | HORA | ACTIVIDAD" */
 .ad-actividad--cabecera { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .ad-campo small { font-weight: 500; }
 .ad-actividad__botones { display: flex; gap: 4px; }
+/* Botón cuadrado pequeño con la X para quitar una actividad */
 .ad-icono {
   width: 36px; height: 36px;
   border: 1px solid var(--line); border-radius: 8px;
@@ -78,26 +91,36 @@
 }
 .ad-icono:disabled { opacity: .35; cursor: not-allowed; }
 
+/* Fila de botones ("Crear paquete", "Eliminar paquete", "Editar"...) */
 .ad-acciones { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+/* Botones de acción peligrosa: letras ROJAS ("Desactivar", "Eliminar paquete", "Quitar foto") */
 .ad-peligro { color: var(--error) !important; border-color: var(--error-bg) !important; }
 .ad-peligro:hover { background: var(--error-bg) !important; }
 
-/* Salidas */
+/* Salidas: tarjetas de la lista de salidas del paquete (pálidas si no están a la venta) */
 .ad-nueva { display: grid; grid-template-columns: 1.4fr .6fr 1fr auto; gap: 12px; align-items: end; }
 .ad-salidas { display: grid; gap: 12px; }
 .ad-salida { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; }
 .ad-salida--apagada { background: var(--bg); }
 .ad-salida__cabeza { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .ad-salida__cabeza > div { display: grid; gap: 2px; }
+/* Fecha y hora de la salida en negrita */
 .ad-salida__fecha { color: var(--navy); text-transform: capitalize; }
+/* Líneas grises "Inscripción: ... → ..." y "N reservados de M · K disponibles" */
 .ad-salida__cupos { margin: 0; color: var(--muted); }
+/* Pastilla roja "Cupos agotados" */
 .ad-agotado { margin-left: 8px; padding: 2px 8px; border-radius: 99px; background: var(--error-bg); color: var(--error); font-size: 12px; font-weight: 700; }
+/* Notas grises pequeñas */
 .ad-nota { grid-column: 1 / -1; margin: 0; font-size: 13px; }
 
+/* PASTILLAS DE ESTADO (gris por defecto) */
 .ad-estado { padding: 4px 10px; border-radius: 99px; font-size: 12px; font-weight: 700; white-space: nowrap; background: var(--bg); color: var(--muted); }
+/* Verde: "A la venta" / "Paquete activo" / "Activo" */
 .ad-estado--alaventa { background: var(--ok-bg); color: var(--ok); }
+/* Roja: "Cancelada" */
 .ad-estado--cancelada { background: var(--error-bg); color: var(--error); }
 
+/* En celular: una columna y fotos más pequeñas */
 @media (max-width: 720px) {
   .ad-grid, .ad-nueva { grid-template-columns: 1fr; }
   .ad-fila { grid-template-columns: 64px 1fr; }

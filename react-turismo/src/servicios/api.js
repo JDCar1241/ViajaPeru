@@ -1,3 +1,6 @@
+// SIN ELEMENTOS VISUALES: comunica la web con el Backend. Sus mensajes de error son los textos que aparecen
+// en los avisos rojos de las pantallas (p. ej. "No pudimos conectar con el servidor...") y, si la sesión venció,
+// lleva a la pantalla "Iniciar sesión".
 
 import { getSesion, cerrarSesion } from './auth.js';
 
