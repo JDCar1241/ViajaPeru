@@ -246,7 +246,7 @@ export default function AdminEmpleados() {
           </p>
           {errores.general && <p className="vp-alerta" role="alert">{errores.general}</p>}
           <div className="ad-acciones">
-            <button className="btn" type="submit" disabled={guardando}>
+            <button className={'btn' + (form.id ? '' : ' em-btn-crear')} type="submit" disabled={guardando}>
               {guardando ? 'Guardando…' : form.id ? 'Guardar cambios' : 'Crear empleado'}
             </button>
             <button className="btn sec" type="button" onClick={() => setForm(null)} disabled={guardando}>Cancelar</button>

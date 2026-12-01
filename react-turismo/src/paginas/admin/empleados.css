@@ -19,3 +19,8 @@
 .em-estado--activo{background:var(--ok-bg);color:var(--ok)}
 .em-estado--inactivo{background:var(--error-bg);color:var(--error)}
 .em-acciones{display:flex;gap:8px;justify-content:flex-end;white-space:nowrap}
+
+/* Botón "Crear empleado" en rojo */
+.em-btn-crear{background:var(--error);border-color:var(--error)}
+.em-btn-crear:hover{background:#8C1D18;border-color:#8C1D18}
+.em-btn-crear:focus-visible{outline:3px solid rgba(179,38,30,.35);outline-offset:2px}
