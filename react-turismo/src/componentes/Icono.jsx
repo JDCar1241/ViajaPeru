@@ -1,3 +1,5 @@
+// ÍCONOS pequeños de toda la web (calendario de las salidas, personas, tarjeta del pago, libro del pie de página,
+// ojo de la contraseña, teléfono/correo del contacto...). Cada clave de TRAZOS es el dibujo de un ícono.
 // Íconos de línea, en lugar de emojis: se ven igual en todos los dispositivos y toman el color
 // del texto (currentColor). Decorativos por defecto (aria-hidden); pasa "titulo" si deben leerse.
 //

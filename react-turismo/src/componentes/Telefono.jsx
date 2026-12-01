@@ -3,6 +3,9 @@ import '../estilos/reservas.css';
 import './documentos.css';
 import { PAISES, paisPorIso, separarTelefono, textoLargo } from '../utils/paises.js';
 
+// CASILLA "Teléfono" de los formularios (Registro, Reserva, Empleados, Mi cuenta...):
+//   a la izquierda la lista de países "Perú (+51)" y a la derecha la casilla del número.
+//   Estilos ".vp-telefono" en componentes/documentos.css.
 // Teléfono con código de país: selector de país + número nacional.
 // value / onChange trabajan con el teléfono completo: "+51987654321" ('' si está vacío).
 // Acepta también el formato antiguo de 9 dígitos sin código (se toma como Perú).
@@ -37,6 +40,7 @@ export default function Telefono({ etiqueta = 'Teléfono', value, onChange, erro
     <div className={'vp-campo' + (error ? ' vp-campo--error' : '')}>
       <label htmlFor={id}>{etiqueta}</label>
       <div className="vp-telefono">
+        {/* Lista desplegable de países con su código */}
         <select
           aria-label={`País de ${etiqueta.toLowerCase()}`}
           value={pais.iso}
@@ -47,6 +51,7 @@ export default function Telefono({ etiqueta = 'Teléfono', value, onChange, erro
             <option key={p.iso} value={p.iso}>{p.nombre} ({p.cod})</option>
           ))}
         </select>
+        {/* Casilla del número (solo dígitos; el ejemplo gris cambia según el país) */}
         <input
           id={id}
           type="tel"
@@ -61,6 +66,7 @@ export default function Telefono({ etiqueta = 'Teléfono', value, onChange, erro
           aria-describedby={error ? id + 'e' : undefined}
         />
       </div>
+      {/* Mensaje de error en rojo debajo */}
       {error && <p id={id + 'e'} className="vp-error" role="alert">{error}</p>}
     </div>
   );

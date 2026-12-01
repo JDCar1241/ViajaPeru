@@ -9,8 +9,11 @@ export default function PiePagina() {
   const e = useEmpresa();
 
   return (
+    // Franja azul oscuro al final de todas las pantallas (estilos en componentes/pie-pagina.css)
     <footer className="vp-pie">
+      {/* Tres columnas (una debajo de otra en celular) */}
       <div className="vp-pie__columnas">
+        {/* Columna 1: logo, frase de lo que vende ViajaPerú y el recuadro "Libro de Reclamaciones" con el ícono del libro */}
         <section className="vp-pie__marca">
           <a className="logo" href="#/">Viaja<span>Peru</span></a>
           <p>Paquetes y tours de viaje por el Perú: reserva en línea y paga con tarjeta.</p>
@@ -20,6 +23,7 @@ export default function PiePagina() {
           </a>
         </section>
 
+        {/* Columna 2 "Información": enlaces a Paquetes, Términos, Cancelaciones, Libro de Reclamaciones y Contacto */}
         <nav aria-label="Información">
           <h2>Información</h2>
           <a href="#/paquetes">Paquetes turísticos</a>
@@ -29,6 +33,7 @@ export default function PiePagina() {
           <a href="#/contacto">Contacto</a>
         </nav>
 
+        {/* Columna 3 "Contacto": teléfono, correo, dirección y horario con sus íconos (solo los configurados) */}
         <section aria-label="Contacto">
           <h2>Contacto</h2>
           <ul className="vp-pie__contacto">
@@ -45,6 +50,7 @@ export default function PiePagina() {
         </section>
       </div>
 
+      {/* Línea final pequeña: "© 2026 Razón social · RUC ... · Pagos procesados de forma segura por Culqi." */}
       <p className="vp-pie__legal">
         © {ANIO} {e.razon_social}
         {e.ruc ? ` · RUC ${e.ruc}` : ''}

@@ -22,6 +22,7 @@ export default class AtrapaErrores extends Component {
   render() {
     if (!this.state.error) return this.props.children;
 
+    // Lo que se ve: recuadro rojo "Algo interfirió con esta página", texto gris y botón azul "Recargar la página"
     return (
       <main>
         <div className="error" role="alert">

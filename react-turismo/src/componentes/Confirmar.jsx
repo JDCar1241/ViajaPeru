@@ -1,6 +1,9 @@
 import { useEffect, useId, useRef } from 'react';
 import './confirmar.css';
 
+// VENTANA EMERGENTE en el centro de la pantalla con el fondo oscurecido (p. ej. "¿Cancelar esta reserva?",
+// "¿Desactivar esta cuenta?"): título, texto y dos botones abajo: "No, volver" (blanco) y el de confirmar
+// (azul, o ROJO si es una acción peligrosa). Estilos en componentes/confirmar.css.
 // Ventana de confirmación propia (reemplaza a window.confirm, cuyos botones "Aceptar/Cancelar" confunden).
 // Usa <dialog>: el navegador bloquea el resto de la página, mantiene el foco dentro y cierra con Esc.
 //
@@ -41,13 +44,19 @@ export default function Confirmar({
       onCancel={cancelar}
       onClick={(e) => { if (e.target === ref.current) cancelar(e); }}
     >
+      {/* Caja blanca de la ventana */}
       <div className="vp-dialogo__caja">
+        {/* Título en negrita */}
         <h2 id={idTitulo}>{titulo}</h2>
+        {/* Texto explicativo (lo pone cada pantalla) */}
         <div className="vp-dialogo__cuerpo">{children}</div>
+        {/* Fila de botones al pie de la ventana */}
         <div className="vp-dialogo__botones">
+          {/* Botón blanco "No, volver": cierra sin hacer nada */}
           <button type="button" className="vp-dialogo__volver" onClick={onCerrar} disabled={ocupado} autoFocus>
             {volver}
           </button>
+          {/* Botón de confirmar: azul, o rojo con "peligro"; dice "Procesando…" mientras trabaja */}
           <button
             type="button"
             className={'vp-dialogo__si' + (peligro ? ' vp-dialogo__si--peligro' : '')}

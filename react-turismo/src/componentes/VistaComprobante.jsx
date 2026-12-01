@@ -1,5 +1,10 @@
 import './vista-comprobante.css';
 
+// BOLETA O FACTURA DIBUJADA EN PANTALLA (hoja blanca con borde), igual que el PDF.
+// Se ve en "Ver mi comprobante" del cliente (ComprobanteCliente.jsx) y en el comprobante de caja (Comprobante.jsx).
+// Estilos "vc-*" en componentes/vista-comprobante.css. De arriba hacia abajo:
+//   cabecera (empresa + recuadro del RUC y número) · datos del cliente · tabla del servicio ·
+//   anticipos · pasajeros y totales · importe en letras · código QR y leyenda.
 // Boleta o factura en pantalla, con el mismo formato que el PDF (representación impresa de SUNAT).
 // Recibe la "representacion" que arma el Backend (servicios/representacion-comprobante.js).
 const SIMBOLO = { PEN: 'S/', USD: 'US$' };
@@ -16,6 +21,7 @@ export default function VistaComprobante({ r, totalSoles }) {
 
   return (
     <article className="vc">
+      {/* CABECERA: a la izquierda los datos de ViajaPerú (nombre, razón social, domicilio, teléfono/correo) */}
       <header className="vc-cabecera">
         <div className="vc-emisor">
           <strong className="vc-marca">{r.emisor.nombre_comercial}</strong>
@@ -32,6 +38,7 @@ export default function VistaComprobante({ r, totalSoles }) {
             </span>
           )}
         </div>
+        {/* A la derecha, el RECUADRO con borde: "R.U.C. N° ...", "BOLETA DE VENTA" / "FACTURA" y "N° B001-00000008" */}
         <div className="vc-recuadro">
           <span>R.U.C. N° {r.emisor.ruc || '—'}</span>
           <strong>{r.titulo}</strong>
@@ -39,10 +46,12 @@ export default function VistaComprobante({ r, totalSoles }) {
         </div>
       </header>
 
+      {/* Aviso amarillo "Falta configurar: RUC..." (si faltan datos de la empresa en el servidor) */}
       {r.faltan_datos_emisor?.length > 0 && (
         <p className="vc-aviso" role="status">Falta configurar: {r.faltan_datos_emisor.join(', ')}.</p>
       )}
 
+      {/* DATOS DEL CLIENTE (izquierda: fecha, señor(es), documento, dirección) y DE LA VENTA (derecha: moneda, forma de pago, código de reserva) */}
       <div className="vc-bloque">
         <dl>
           <div><dt>Fecha de emisión:</dt><dd>{fecha(r.fecha_emision)}</dd></div>
@@ -58,6 +67,7 @@ export default function VistaComprobante({ r, totalSoles }) {
         </dl>
       </div>
 
+      {/* TABLA DEL SERVICIO: Cant. | Unidad | Descripción | V. unitario | P. unitario | Importe / Valor de venta */}
       <div className="vc-tabla-envoltura">
         <table className="vc-tabla">
           <thead>
@@ -81,10 +91,12 @@ export default function VistaComprobante({ r, totalSoles }) {
           </tbody>
         </table>
       </div>
+      {/* Nota pequeña bajo la tabla que explica las columnas */}
       <p className="vc-nota">
         V. unitario: sin IGV · P. unitario: con IGV · {esFactura ? 'Valor de venta: sin IGV.' : 'Importe: con IGV.'}
       </p>
 
+      {/* Tabla "Anticipos deducidos (saldo a favor)": solo si se pagó usando saldo a favor */}
       {r.anticipos?.length > 0 && (
         <div className="vc-tabla-envoltura">
           <table className="vc-tabla vc-anticipos">
@@ -103,6 +115,7 @@ export default function VistaComprobante({ r, totalSoles }) {
         </div>
       )}
 
+      {/* PARTE INFERIOR: a la izquierda "Observaciones" con la lista de pasajeros; a la derecha los totales */}
       <div className="vc-resumen">
         <section className="vc-observaciones">
           <h3>Observaciones</h3>
@@ -113,6 +126,7 @@ export default function VistaComprobante({ r, totalSoles }) {
             ))}
           </ol>
         </section>
+        {/* Totales: Op. gravada, exonerada, inafecta, IGV y "Importe total" (en negrita) */}
         <dl className="vc-totales">
           {t.total_anticipos > 0 && (
             <>
@@ -128,6 +142,7 @@ export default function VistaComprobante({ r, totalSoles }) {
         </dl>
       </div>
 
+      {/* Importe en letras: "SON: CIENTO DIECIOCHO CON 00/100 SOLES" */}
       <p className="vc-letras">{r.importe_letras}</p>
       {r.tipo_cambio && totalSoles != null && (
         <p className="vc-nota">
@@ -135,6 +150,7 @@ export default function VistaComprobante({ r, totalSoles }) {
         </p>
       )}
 
+      {/* PIE: código QR a la izquierda y, a la derecha, la leyenda de SUNAT y quién lo emitió */}
       <footer className="vc-pie">
         {r.qr_png && <img className="vc-qr" src={r.qr_png} alt={`Código QR del comprobante ${r.numero}`} />}
         <div>

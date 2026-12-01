@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import '../estilos/reservas.css';
 
+// FRANJA DEL CRONÓMETRO en la compra en línea y en el pago:
+//   "Tus cupos están apartados hasta las 15:30 · quedan 12:05 min" (amarilla; se pone roja con menos de 5 min).
+//   Al llegar a cero: "Se acabó el tiempo. Los cupos se liberarán en unos minutos."
+//   Estilos ".vp-plazo" y ".vp-plazo--poco" en estilos/reservas.css.
 // Tiempo que queda de un apartado de cupos (compra online, supabase/16-apartar-cupos.sql).
 // <CuentaRegresiva hasta="2026-11-27T15:30:00Z" texto="Tus cupos están apartados" onVencer={…} />
 // onVencer se llama una sola vez, cuando el tiempo llega a cero.
