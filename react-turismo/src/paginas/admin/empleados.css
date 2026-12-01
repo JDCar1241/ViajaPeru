@@ -1,26 +1,44 @@
-/* TUR-57 · Empleados (paleta única de styles.css) */
+/* =====================================================================================
+   TUR-57 · Pantalla "Empleados" (menú del Gerente)  ->  AdminEmpleados.jsx
+   Usa la paleta única de styles.css (--blue, --sky, --navy, --error, --ok, ...).
+   Las clases "btn", "fld", "vacio", "skeleton" vienen de styles.css; "ad-*" de admin.css.
+   ===================================================================================== */
+
+/* Recuadro verde/rojo de avisos: "Empleado creado...", "Se desactivó la cuenta...",
+   y debajo del DNI: "Datos completados con RENIEC." */
 .em-aviso{margin:0 0 16px}
+
+/* Formulario "Nuevo empleado" / "Editar empleado" (se abre al pulsar el botón "Nuevo empleado" o "Editar") */
 .em-form{display:grid;gap:14px;margin-bottom:20px}
-.em-form h2{margin:0}
+.em-form h2{margin:0}                 /* título del formulario: "Nuevo empleado" / "Editar empleado" */
+/* Cuadrícula de campos: Nombres, Apellidos, DNI, Correo, Confirmar correo, Teléfono y Rol
+   (varias columnas en computadora, una sola en celular) */
 .em-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px 18px}
 
+/* Barra sobre la tabla: a la izquierda los filtros de estado, a la derecha el buscador */
 .em-herramientas{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between;margin-bottom:14px}
+/* Botones-pastilla "Todos" · "Activos" · "Inactivos" */
 .em-filtros{display:flex;flex-wrap:wrap;gap:8px}
 .em-filtro{padding:8px 16px;border:1px solid var(--line-d);border-radius:999px;background:#fff;color:var(--navy);font:600 14px "Figtree",sans-serif;cursor:pointer}
-.em-filtro--activo{border-color:var(--blue);background:var(--sky);color:var(--blue)}
+.em-filtro--activo{border-color:var(--blue);background:var(--sky);color:var(--blue)}   /* el filtro elegido (celeste) */
 
-.em-tabla-envoltura{overflow-x:auto;border:1px solid var(--line);border-radius:var(--radio);background:#fff}
+/* Tabla de empleados (columnas: Empleado, DNI, Contacto, Rol, Estado y los botones) */
+.em-tabla-envoltura{overflow-x:auto;border:1px solid var(--line);border-radius:var(--radio);background:#fff} /* marco con bordes redondeados; en celular la tabla se desliza a los lados */
 .em-tabla{width:100%;border-collapse:collapse;font-size:14px}
-.em-tabla th{padding:10px 12px;background:var(--sky);color:var(--navy);font-size:12px;text-align:left;text-transform:uppercase;letter-spacing:.03em}
+.em-tabla th{padding:10px 12px;background:var(--sky);color:var(--navy);font-size:12px;text-align:left;text-transform:uppercase;letter-spacing:.03em} /* encabezado celeste en MAYÚSCULAS */
 .em-tabla td{padding:10px 12px;border-top:1px solid var(--line);vertical-align:middle}
-.em-inactivo td{color:var(--muted)}
+.em-inactivo td{color:var(--muted)}   /* fila de un empleado desactivado: texto en gris */
+/* Etiquetas celestes junto al nombre: "Tú" y "Gerente principal" */
 .em-etiqueta{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;background:var(--sky);color:var(--blue);font-size:11px;font-weight:700}
+/* Columna "Estado": pastilla "Activo" (verde) o "Inactivo" (roja) */
 .em-estado{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700}
 .em-estado--activo{background:var(--ok-bg);color:var(--ok)}
 .em-estado--inactivo{background:var(--error-bg);color:var(--error)}
+/* Última columna: botones "Editar" y "Desactivar" / "Activar", alineados a la derecha */
 .em-acciones{display:flex;gap:8px;justify-content:flex-end;white-space:nowrap}
 
-/* Botón "Crear empleado" en rojo */
-.em-btn-crear{background:var(--error);border-color:var(--error)}
-.em-btn-crear:hover{background:#8C1D18;border-color:#8C1D18}
-.em-btn-crear:focus-visible{outline:3px solid rgba(179,38,30,.35);outline-offset:2px}
+/* Botón "Crear empleado" (abajo del formulario de nuevo empleado) en rojo.
+   Al editar, el botón dice "Guardar cambios" y se queda azul (no lleva esta clase). */
+.em-btn-crear{background:var(--error);border-color:var(--error)}             /* rojo #B3261E */
+.em-btn-crear:hover{background:#8C1D18;border-color:#8C1D18}                 /* rojo más oscuro al pasar el mouse */
+.em-btn-crear:focus-visible{outline:3px solid rgba(179,38,30,.35);outline-offset:2px} /* contorno al llegar con la tecla Tab */
