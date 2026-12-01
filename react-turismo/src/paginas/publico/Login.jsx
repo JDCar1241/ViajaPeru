@@ -5,6 +5,7 @@ import { esCorreo } from '../../utils/validaciones.js';
 import { iniciarSesion } from '../../servicios/api.js';
 import { setSesion } from '../../servicios/auth.js';
 
+// Pantalla "INICIAR SESIÓN" (#/login): recuadro blanco centrado con Correo, Contraseña (con ojo) y botón azul.
 // #/login?motivo=compra&volver=%23%2Freservar%2F3%2F7
 // "volver" solo se acepta si es una ruta interna (empieza con "#/"), nunca una URL externa.
 function leerParametros() {
@@ -24,6 +25,7 @@ export default function Login() {
   const [fallo, setFallo] = useState('');
   const [enviando, setEnviando] = useState(false);
 
+  // Botón "Iniciar sesión": revisa las casillas, entra y lleva a la pantalla que corresponde al rol
   async function enviar(e) {
     e.preventDefault();
     const n = {};
@@ -55,20 +57,26 @@ export default function Login() {
   return (
     <main className="vp-centro">
       <form className="vp-panel" onSubmit={enviar} noValidate>
+        {/* Título y subtítulo gris */}
         <h1>Iniciar sesión</h1>
         <p className="vp-sub">Ingresa con tu cuenta de ViajaPeru.</p>
+        {/* Aviso rojo "Necesitas una cuenta activa para continuar con la compra..." (si vino desde "Reservar" sin sesión) */}
         {motivo === 'compra' && (
           <p className="vp-alerta" role="status">
             Necesitas una cuenta activa para continuar con la compra. Inicia sesión o{' '}
             <a className="vp-enlace" href="#/registro">crea tu cuenta</a>.
           </p>
         )}
+        {/* Aviso rojo "Correo o contraseña incorrectos...", "Tu cuenta está desactivada...", etc. */}
         {fallo && <p className="vp-alerta" role="alert">{fallo}</p>}
+        {/* Casillas "Correo" y "Contraseña" (con botón de ojo) */}
         <Campo etiqueta="Correo" type="email" autoComplete="username" value={correo}
           onChange={(e) => setCorreo(e.target.value)} error={err.correo} />
         <Campo etiqueta="Contraseña" type="password" autoComplete="current-password" value={clave}
           onChange={(e) => setClave(e.target.value)} error={err.clave} />
+        {/* Botón azul "Iniciar sesión" ("Ingresando…" mientras espera) */}
         <button className="vp-btn" disabled={enviando}>{enviando ? 'Ingresando…' : 'Iniciar sesión'}</button>
+        {/* Enlace "¿Eres cliente nuevo? Crear cuenta" */}
         <p className="vp-sub">¿Eres cliente nuevo? <a className="vp-enlace" href="#/registro">Crear cuenta</a></p>
       </form>
     </main>

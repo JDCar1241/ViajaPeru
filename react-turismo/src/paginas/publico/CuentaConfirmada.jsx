@@ -3,6 +3,9 @@ import '../../estilos/reservas.css';
 import { confirmarCuenta } from '../../servicios/api.js';
 import { setSesion } from '../../servicios/auth.js';
 
+// Pantalla que aparece al pulsar el enlace del correo de confirmación. Recuadro blanco centrado con uno de tres estados:
+//   "Confirmando tu cuenta…" -> "¡Bienvenido, Juan!" (verde, botón "Explorar paquetes") o
+//   "No pudimos confirmar tu cuenta" (aviso rojo, botón "Ir a iniciar sesión").
 // Al confirmar el correo, Supabase vuelve a la web con uno de estos fragmentos:
 //   #access_token=...&refresh_token=...&type=signup     -> cuenta confirmada
 //   #error=access_denied&error_code=otp_expired&...      -> enlace vencido o ya usado
@@ -58,6 +61,7 @@ export default function CuentaConfirmada() {
   return (
     <main className="vp-centro">
       <div className="vp-panel">
+        {/* Estado 1: mientras se confirma */}
         {estado === 'confirmando' && (
           <>
             <h1>Confirmando tu cuenta…</h1>
@@ -65,6 +69,7 @@ export default function CuentaConfirmada() {
           </>
         )}
 
+        {/* Estado 2: confirmada y con la sesión iniciada */}
         {estado === 'ok' && (
           <>
             <h1>¡Bienvenido{nombre ? `, ${nombre.split(' ')[0]}` : ''}!</h1>
@@ -74,6 +79,7 @@ export default function CuentaConfirmada() {
           </>
         )}
 
+        {/* Estado 3: enlace vencido o inválido */}
         {estado === 'error' && (
           <>
             <h1>No pudimos confirmar tu cuenta</h1>

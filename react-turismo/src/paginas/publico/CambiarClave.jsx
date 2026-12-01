@@ -7,6 +7,7 @@ import { criteriosClave, claveValida, CLAVE_MAX } from '../../utils/validaciones
 import { pedirCodigoClave, cambiarClave } from '../../servicios/api.js';
 import { useSesion } from '../../servicios/auth.js';
 
+// Pantalla "CAMBIAR CONTRASEÑA" (#/cambiar-clave, opción del menú del usuario). Estilos "cc-*" en cambiar-clave.css.
 // Cambiar contraseña en dos pasos:
 //  1. Contraseña actual + nueva  -> el Backend comprueba la actual y envía un código al correo.
 //  2. Código de 6 dígitos        -> recién ahí se cambia la contraseña.
@@ -39,6 +40,7 @@ export default function CambiarClave() {
 
   const cambia = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
+  // Botón "Enviar código a mi correo" (paso 1) y enlace "Reenviar código" (paso 2)
   async function solicitarCodigo() {
     setEnviando(true);
     setAviso('');
@@ -58,6 +60,7 @@ export default function CambiarClave() {
     }
   }
 
+  // Paso 1: revisa las tres casillas (mensajes en rojo debajo de cada una)
   function enviarDatos(e) {
     e.preventDefault();
     const n = {};
@@ -71,6 +74,7 @@ export default function CambiarClave() {
     solicitarCodigo();
   }
 
+  // Paso 2: botón "Cambiar contraseña" con el código de 6 dígitos
   async function confirmar(e) {
     e.preventDefault();
     setAviso('');
@@ -97,6 +101,7 @@ export default function CambiarClave() {
 
   return (
     <main>
+      {/* Encabezado: "SEGURIDAD DE TU CUENTA" (azul pequeño), título y explicación */}
       <div className="cabecera">
         <div>
           <span className="etiqueta">Seguridad de tu cuenta</span>
@@ -104,6 +109,7 @@ export default function CambiarClave() {
           <p>Por seguridad, te enviaremos un código a tu correo para confirmar el cambio.</p>
         </div>
       </div>
+      {/* Aviso celeste para empleados nuevos que entraron con la contraseña temporal */}
       {primeraVez && (
         <p className="aviso" role="status">
           Ingresaste con la contraseña temporal que te enviamos por correo. Crea ahora tu propia contraseña: escribe la
@@ -112,6 +118,7 @@ export default function CambiarClave() {
       )}
 
       <div className="cc-clave">
+        {/* Indicador de pasos 1 — 2 — 3 */}
         <ol className="cc-pasos" aria-label="Pasos">
           {['Nueva contraseña', 'Código del correo', 'Listo'].map((t, i) => (
             <li key={t} className={paso === i + 1 ? 'actual' : paso > i + 1 ? 'hecho' : ''} aria-current={paso === i + 1 ? 'step' : undefined}>
@@ -120,9 +127,12 @@ export default function CambiarClave() {
           ))}
         </ol>
 
+        {/* Recuadro blanco con el contenido del paso actual */}
         <section className="tarjeta">
+          {/* Aviso rojo con un error del servidor */}
           {aviso && <p className="aviso aviso--error" role="alert">{aviso}</p>}
 
+          {/* PASO 1: Contraseña actual, Contraseña nueva + requisitos, Repite la contraseña y botón "Enviar código a mi correo" */}
           {paso === 1 && (
             <form className="cc-form" onSubmit={enviarDatos} noValidate>
               <Campo etiqueta="Contraseña actual" type="password" autoComplete="current-password"
@@ -147,6 +157,7 @@ export default function CambiarClave() {
             </form>
           )}
 
+          {/* PASO 2: recuadro celeste con el correo, casilla grande del código, botón "Cambiar contraseña" y enlaces "Reenviar código" / "Volver" */}
           {paso === 2 && (
             <form className="cc-form" onSubmit={confirmar} noValidate>
               <p className="cc-explica">
@@ -184,6 +195,7 @@ export default function CambiarClave() {
             </form>
           )}
 
+          {/* PASO 3: círculo verde con ✓, "Contraseña actualizada" y botón "Listo" */}
           {paso === 3 && (
             <div className="cc-listo" role="status">
               <span className="cc-listo__icono"><Icono nombre="check" tamano={28} /></span>

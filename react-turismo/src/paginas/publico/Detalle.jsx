@@ -1,4 +1,9 @@
-
+// =====================================================================================
+// Pantalla DETALLE DE UN PAQUETE (#/paquete/9). Estilos "detalle-*" en paginas/publico/Detalle.css.
+// De arriba hacia abajo: "← Volver al catálogo", foto grande, nombre + recuadro del precio,
+// y dos columnas: (01) Itinerario y (02) Información importante a la izquierda;
+// (03) Salidas programadas con su botón "Reservar" a la derecha.
+// =====================================================================================
 import { useEffect, useState } from 'react';
 import { obtenerPaquete } from '../../servicios/api';
 import { moneda, fecha } from '../../utils/utils';
@@ -39,10 +44,12 @@ export default function Detalle({ id }) {
   }, [id, intento]);
 
 
+  // Rectángulo celeste que "late" mientras carga
   if (estado === 'cargando') {
     return <div className="skeleton" style={{ height: 420 }} />;
   }
 
+  // "No encontramos este paquete" con el enlace "Volver al catálogo"
   if (estado === 'noexiste') {
     return (
       <div className="error" role="alert">
@@ -54,6 +61,7 @@ export default function Detalle({ id }) {
     );
   }
 
+  // "No pudimos cargar el paquete" con el botón "Reintentar"
   if (estado === 'error') {
     return (
       <div className="error" role="alert">
@@ -76,6 +84,7 @@ export default function Detalle({ id }) {
   const salidas = Array.isArray(p.salidas) ? p.salidas : [];
 
 
+  // Botón "Reservar" de una salida: abre la compra en línea de esa salida
   const elegir = (s) => {
     window.location.hash = `#/reservar/${id}/${s.id}`;
   };
@@ -85,10 +94,12 @@ export default function Detalle({ id }) {
 
   return (
     <div className="detalle-page">
+      {/* Enlace azul "← Volver al catálogo" */}
       <a href="#/paquetes" className="volver">
         ← Volver al catálogo
       </a>
 
+      {/* FOTO GRANDE del paquete (o recuadro celeste "Imagen no disponible") */}
       <section className="detalle-portada">
         {p.foto_url ? (
           <img
@@ -103,6 +114,7 @@ export default function Detalle({ id }) {
         )}
       </section>
 
+      {/* "DESCUBRE VIAJAPERÚ" (azul pequeño), nombre del paquete y, a la derecha, recuadro gris "Precio por persona" con el precio en azul */}
       <section className="titulo detalle-titulo">
         <div>
           <span className="detalle-etiqueta">
@@ -125,6 +137,7 @@ export default function Detalle({ id }) {
 
       <div className="cols detalle-cols">
         <div>
+          {/* (01) ITINERARIO DEL VIAJE: un bloque por "Día N" con la línea de tiempo (hora en negrita + actividad) */}
           <section className="panel detalle-panel">
             <div className="detalle-titulo-seccion">
               <span>01</span>
@@ -152,6 +165,7 @@ export default function Detalle({ id }) {
             )}
           </section>
 
+          {/* (02) INFORMACIÓN IMPORTANTE: las aclaraciones del paquete ("Llevar DNI"...) */}
           <section className="panel detalle-panel">
             <div className="detalle-titulo-seccion">
               <span>02</span>
@@ -164,6 +178,7 @@ export default function Detalle({ id }) {
           </section>
         </div>
 
+        {/* (03) SALIDAS PROGRAMADAS: una tarjeta por salida */}
         <section className="panel detalle-panel detalle-salidas">
           <div className="detalle-titulo-seccion">
             <span>03</span>
@@ -184,6 +199,7 @@ export default function Detalle({ id }) {
                     className="detalle-salida"
                     key={s.id ?? k}
                   >
+                    {/* Izquierda: fecha y hora de inicio, fin, cierre de inscripción y "N cupos disponibles" (verde) o "Cupos agotados" (rojo) */}
                     <div className="detalle-salida-info">
                       <small>Fecha y hora de inicio</small>
 
@@ -211,6 +227,7 @@ export default function Detalle({ id }) {
                       </span>
                     </div>
 
+                    {/* Derecha: botón azul "Reservar"; si no hay cupos, gris deshabilitado "Cupos agotados" */}
                     <button
                       className="btn detalle-btn"
                       disabled={!activa}
@@ -224,6 +241,7 @@ export default function Detalle({ id }) {
               })}
             </div>
           ) : (
+            /* Sin salidas: "No hay salidas disponibles por ahora." */
             <p className="muted detalle-vacio">
               No hay salidas disponibles por ahora.
             </p>

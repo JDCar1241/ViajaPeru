@@ -10,6 +10,13 @@ import { TIPOS, validarDocumento, limpiarDocumento, validarNacimiento } from '..
 import { nombreNacionalidad } from '../../utils/nacionalidades.js';
 import { analizarMrz, limpiarMrz } from '../../utils/mrz.js';
 
+// =====================================================================================
+// Pantalla "CREA TU CUENTA" (#/registro). Estilos "rg-*" en paginas/publico/registro.css.
+//   Izquierda: panel azul con el título y la lista de beneficios.
+//   Derecha: formulario en tres secciones numeradas: 1 Tu documento · 2 Contacto · 3 Contraseña,
+//   y el botón "Crear cuenta".
+// =====================================================================================
+
 // Teléfono con código de país: lista en utils/paises.js (idéntica a la del Backend)
 
 // TIPOS viene de documentos.js; se normaliza por si algún elemento no trae las claves valor/texto
@@ -43,6 +50,7 @@ export default function Registro() {
   const dp = mrz?.ok ? mrz.datos : null; // datos del pasaporte leídos de la MRZ
 
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  // Botones "DNI / Carné de extranjería / Pasaporte": cambian las casillas que se muestran y las vacían
   const cambiarTipo = (valor) => {
     setF({ ...f, tipo: valor, numero: '', nombres: '', paterno: '', materno: '', nacimiento: '', mrz1: '', mrz2: '' });
     setErr({}); setFallo('');
@@ -55,6 +63,7 @@ export default function Registro() {
   };
   const cambiarMrz2 = (e) => setF({ ...f, mrz2: limpiarMrz(e.target.value).slice(0, 44) });
 
+  // Revisión antes de enviar: cada mensaje aparece en rojo debajo de su casilla
   function validar() {
     const n = {};
     if (esPasaporte) {
@@ -81,6 +90,7 @@ export default function Registro() {
     return n;
   }
 
+  // Botón "Crear cuenta": envía al servidor y, si todo va bien, lleva a "Revisa tu correo"
   async function enviar(e) {
     e.preventDefault();
     const n = validar(); setErr(n); setFallo('');
@@ -119,6 +129,7 @@ export default function Registro() {
   return (
     <main>
       <div className="rg">
+        {/* PANEL AZUL de la izquierda: "Crea tu cuenta" y la lista con checks */}
         <aside className="rg-lado">
           <h1>Crea tu cuenta</h1>
           <p>Necesitas una cuenta para reservar y pagar tus paquetes en línea.</p>
@@ -129,10 +140,13 @@ export default function Registro() {
           </ul>
         </aside>
 
+        {/* FORMULARIO de la derecha */}
         <form className="rg-form" onSubmit={enviar} noValidate>
+          {/* SECCIÓN 1 "Tu documento" (círculo con el número 1) */}
           <fieldset className="rg-seccion">
             <legend><span className="rg-num">1</span>Tu documento</legend>
 
+            {/* Botones-pastilla para elegir DNI / Carné de extranjería / Pasaporte (el elegido se marca en azul) */}
             <div className="rg-tipos" role="radiogroup" aria-label="Tipo de documento">
               {TIPOS_UI.map((t) => (
                 <label key={t.valor} className={'rg-tipo' + (f.tipo === t.valor ? ' sel' : '')}>
@@ -142,6 +156,7 @@ export default function Registro() {
               ))}
             </div>
 
+            {/* Con DNI o carné: Número de documento, Nombres, Apellidos, Fecha de nacimiento y la nota de RENIEC/Migraciones */}
             {!esPasaporte && (
               <>
                 <div className="rg-grid">
@@ -166,6 +181,7 @@ export default function Registro() {
               </>
             )}
 
+            {/* Con pasaporte: las dos casillas de la MRZ, avisos y los datos que se completan solos (grises, no editables) */}
             {esPasaporte && (
               <>
                 <p className="rg-nota">
@@ -182,6 +198,7 @@ export default function Registro() {
                       maxLength={44} value={f.mrz2} onChange={cambiarMrz2} error={err.mrz} />
                   </div>
                 </div>
+                {/* Ayuda gris "Cada línea debe tener 44 caracteres (llevas N y M)" y errores rojos de la MRZ */}
                 {mrz?.incompleto && (f.mrz1 || f.mrz2) && (
                   <p className="rg-ayuda" role="status">Cada línea debe tener 44 caracteres (llevas {f.mrz1.length} y {f.mrz2.length}).</p>
                 )}
@@ -205,6 +222,7 @@ export default function Registro() {
             )}
           </fieldset>
 
+          {/* SECCIÓN 2 "Contacto": Correo electrónico y Teléfono con país */}
           <fieldset className="rg-seccion">
             <legend><span className="rg-num">2</span>Contacto</legend>
             <div className="rg-grid">
@@ -217,6 +235,7 @@ export default function Registro() {
             </div>
           </fieldset>
 
+          {/* SECCIÓN 3 "Contraseña": Contraseña y Confirmar contraseña (con ojo) */}
           <fieldset className="rg-seccion">
             <legend><span className="rg-num">3</span>Contraseña</legend>
             <div className="rg-grid">
@@ -225,12 +244,15 @@ export default function Registro() {
               <Campo etiqueta="Confirmar contraseña" type="password" autoComplete="new-password" maxLength={CLAVE_MAX}
                 value={f.clave2} onChange={set('clave2')} error={err.clave2} />
             </div>
+            {/* Lista de requisitos de la contraseña: cada uno se pone verde cuando se cumple */}
             <ul className="rg-reglas">
               {criteriosClave.map((c) => <li key={c.texto} className={c.ok(f.clave) ? 'ok' : ''}>{c.texto}</li>)}
             </ul>
           </fieldset>
 
+          {/* Aviso rojo con un error general del servidor */}
           {fallo && <p className="rg-alerta" role="alert">{fallo}</p>}
+          {/* Botón azul "Crear cuenta" ("Creando cuenta…") y enlace "¿Ya tienes cuenta? Inicia sesión" */}
           <button className="btn rg-enviar" disabled={enviando}>{enviando ? 'Creando cuenta…' : 'Crear cuenta'}</button>
           <p className="rg-pie">¿Ya tienes cuenta? <a href="#/login">Inicia sesión</a></p>
         </form>

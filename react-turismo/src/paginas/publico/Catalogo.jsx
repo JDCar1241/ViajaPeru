@@ -2,12 +2,18 @@ import { useEffect, useState } from 'react';
 import { listarPaquetes } from '../../servicios/api';
 import { moneda, cupos } from '../../utils/utils';
 
+// =====================================================================================
+// Pantalla CATÁLOGO (#/paquetes): título "Encuentra tu próximo viaje", barra celeste de filtros,
+// cuadrícula de tarjetas de paquetes y botones "Anterior / Siguiente". Estilos en estilos/styles.css ("Catálogo").
+// =====================================================================================
+
 // Los calendarios no dejan elegir días pasados (HU: fechas pasadas inhabilitadas)
 const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Lima' }); // YYYY-MM-DD
 
 const POR_PAGINA = 9; // se envía como limit; offset = (pagina - 1) * limit
 const INICIAL = { lugar: '', fecha_desde: '', fecha_hasta: '', orden: 'costo|asc' };
 
+// TARJETA de un paquete: foto (o recuadro celeste "Sin foto"), nombre, cupos en azul, precio y "Ver detalle"
 function Tarjeta({ p }) {
   return (
     <article className="card">
@@ -36,6 +42,7 @@ export default function Catalogo() {
   const [error, setError] = useState(false);
   const [intento, setIntento] = useState(0);
 
+  // Pide los paquetes al servidor cada vez que se pulsa "Buscar", se cambia de página o "Reintentar"
   useEffect(() => {
     const ctrl = new AbortController();
     const [ordenar_por, orden] = filtros.orden.split('|');
@@ -55,9 +62,11 @@ export default function Catalogo() {
 
   return (
     <>
+      {/* Título y subtítulo gris */}
       <h1>Encuentra tu próximo viaje</h1>
       <p className="muted" style={{ margin: 0 }}>Solo mostramos salidas activas y futuras.</p>
 
+      {/* BARRA CELESTE DE FILTROS: Lugar, Fecha desde, Fecha hasta, Ordenar por y botón "Buscar" */}
       <form className="filtros" onSubmit={buscar} role="search">
         <label className="fld lg">Lugar
           <input name="lugar" type="text" placeholder="Ej. Tarapoto" value={borrador.lugar} onChange={cambiar} />
@@ -79,6 +88,7 @@ export default function Catalogo() {
       </form>
 
       <div aria-live="polite" style={{ marginTop: 28 }}>
+        {/* Recuadro de error con botón "Reintentar" */}
         {error && (
           <div className="error" role="alert">
             <strong>No pudimos cargar los paquetes</strong>
@@ -87,10 +97,12 @@ export default function Catalogo() {
           </div>
         )}
 
+        {/* Tres rectángulos celestes que "laten" mientras carga */}
         {!error && lista === null && (
           <div className="grid">{[1, 2, 3].map(i => <div key={i} className="skeleton" />)}</div>
         )}
 
+        {/* Sin resultados: "No se encontraron paquetes para esta búsqueda" */}
         {!error && lista && lista.length === 0 && ( // el Back responde [] con 200 OK
           <div className="vacio">
             <strong>No se encontraron paquetes para esta búsqueda</strong>
@@ -98,6 +110,7 @@ export default function Catalogo() {
           </div>
         )}
 
+        {/* Cuadrícula de tarjetas y, debajo, "Anterior · Página N · Siguiente" */}
         {!error && lista && lista.length > 0 && (
           <>
             <div className="grid">{lista.map(p => <Tarjeta key={p.id} p={p} />)}</div>

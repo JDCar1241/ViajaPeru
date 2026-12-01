@@ -1,15 +1,23 @@
+// =====================================================================================
+// Pantalla INICIO (#/): portada azul con montañas, buscador blanco flotante, tarjetas de destinos,
+// ventajas y franja azul final. Estilos en estilos/styles.css (sección "Inicio").
+// =====================================================================================
+
+// Tarjetas de color de "Destinos para empezar": nombre (n), descripción (d) y color de fondo (c)
 const DESTINOS = [
   { n: 'Cusco', d: 'Valle Sagrado y Machu Picchu', c: '#0A2540' },
   { n: 'Tarapoto', d: 'Cataratas y selva alta', c: '#1456D6' },
   { n: 'Arequipa', d: 'Cañón del Colca y centro histórico', c: '#0E6BA8' },
   { n: 'Paracas', d: 'Costa, islas y desierto', c: '#274690' },
 ];
+// Tres columnas de "Viaja tranquilo con ViajaPeru": [título, texto]
 const VENTAJAS = [
   ['Salidas confirmadas', 'Solo mostramos salidas activas y con fecha futura, sin sorpresas.'],
   ['Cupos al día', 'Ves cuántos lugares quedan antes de elegir tu fecha.'],
   ['Reserva en línea', 'Paga desde la web y recibe tu comprobante digital.'],
 ];
 
+// Ilustración de fondo de la portada: sol amarillo, tres capas de montañas y un avión con su ruta punteada
 function Montanas() {
   return (
     <svg className="hero-art" viewBox="0 0 1440 560" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
@@ -27,6 +35,7 @@ function Montanas() {
 const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Lima' }); // YYYY-MM-DD
 
 export default function Inicio() {
+  // Botón "Buscar paquetes": lleva al catálogo con el lugar y las fechas escritos
   function buscar(e) {
     e.preventDefault();
     const f = new FormData(e.target);
@@ -40,6 +49,7 @@ export default function Inicio() {
 
   return (
     <>
+      {/* PORTADA azul oscuro: ilustración + título blanco "Tu próximo destino está en el Perú" */}
       <section className="portada">
         <Montanas />
         <div className="wrap hero-txt">
@@ -49,6 +59,7 @@ export default function Inicio() {
       </section>
 
       <div className="wrap">
+        {/* BUSCADOR blanco flotante: "¿A dónde quieres ir?", "Desde", "Hasta" y botón "Buscar paquetes" */}
         <form className="buscador" onSubmit={buscar} role="search">
           <label className="fld lg">¿A dónde quieres ir?<input name="lugar" type="text" placeholder="Ej. Tarapoto" /></label>
           <label className="fld">Desde<input name="fecha_desde" type="date" min={hoy()} /></label>
@@ -56,6 +67,7 @@ export default function Inicio() {
           <button className="btn" type="submit">Buscar paquetes</button>
         </form>
 
+        {/* "Destinos para empezar": tarjetas de color (Cusco, Tarapoto, Arequipa, Paracas) que abren el catálogo filtrado */}
         <section className="sec">
           <h2 className="h2">Destinos para empezar</h2>
           <div className="destinos">
@@ -68,6 +80,7 @@ export default function Inicio() {
           </div>
         </section>
 
+        {/* "Viaja tranquilo con ViajaPeru": tres ventajas con una línea azul encima */}
         <section className="sec">
           <h2 className="h2">Viaja tranquilo con ViajaPeru</h2>
           <div className="ventajas">
@@ -77,6 +90,7 @@ export default function Inicio() {
           </div>
         </section>
 
+        {/* Franja AZUL final: "¿Listo para elegir tu salida?" y botón blanco "Ver todos los paquetes" */}
         <section className="cta">
           <h2>¿Listo para elegir tu salida?</h2>
           <a className="btn claro" href="#/paquetes">Ver todos los paquetes</a>

@@ -1,6 +1,8 @@
 import '../../estilos/reservas.css';
 import { ultima } from '../../servicios/api.js';
 
+// Pantalla "REVISA TU CORREO" (#/verifica-correo), justo después de crear la cuenta:
+// recuadro blanco centrado con el correo en negrita, la nota gris de las 24 horas y el botón "Ir a iniciar sesión".
 export default function VerificaCorreo() {
   const correo = ultima.correoRegistro;
   return (
