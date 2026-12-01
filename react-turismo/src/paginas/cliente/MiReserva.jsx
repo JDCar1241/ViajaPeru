@@ -10,6 +10,19 @@ import Icono from '../../componentes/Icono.jsx';
 import CuentaRegresiva from '../../componentes/CuentaRegresiva.jsx';
 import { esUsd, totalReserva } from '../../utils/moneda.js';
 
+// =====================================================================================
+// Pantalla "DETALLE DE RESERVA" del cliente (#/mi-reserva/15; botón "Ver detalle" o "Pagar ahora" de Mis reservas).
+// Estilos "mr-*" en MiReserva.css. De arriba hacia abajo:
+//   "← Volver a mis reservas" · encabezado con la pastilla de estado · cronómetro para pagar ·
+//   franja con la foto, el nombre y el código · dos columnas:
+//     IZQUIERDA: "Información de tu viaje" (6 datos con ícono), "Itinerario" y "Pasajeros".
+//     DERECHA (panel "RESUMEN ECONÓMICO"): totales y, según el estado:
+//       pendiente -> formulario de pago (saldo a favor, boleta/factura, tarjeta)
+//       pagada    -> "Reserva pagada", "Ver mi comprobante" y "Cancelar reserva"
+//       cancelada -> "Reserva cancelada"
+//   Avisos verde/rojo al final y la ventana "¿Seguro que quieres cancelar la reserva?".
+// =====================================================================================
+
 const RE_RUC = /^(10|15|16|17|20)\d{9}$/; // 11 dígitos; 10 = persona natural, 20 = empresa
 
 function moneda(valor, tipo = 'PEN') {
@@ -53,6 +66,7 @@ function estadoTexto(estado) {
   return estados[String(estado || '').toLowerCase()] || estado || 'Sin estado';
 }
 
+// Cada uno de los 6 datos de "Información de tu viaje": ícono en un círculo, título gris pequeño y valor
 function Info({ icono, titulo, valor }) {
   return (
     <div className="mr-info">
@@ -74,7 +88,7 @@ function fechaHoraSalida(valor) {
   });
 }
 
-// "Tarjeta" / "Saldo a favor + Tarjeta"
+// Valor del dato "Método de pago": "Tarjeta" / "Saldo a favor + Tarjeta"
 function textoMetodos(metodos) {
   if (!Array.isArray(metodos) || metodos.length === 0) return 'Aún no pagada';
   return [...new Set(metodos.map((m) => m.texto))].join(' + ');
@@ -221,6 +235,7 @@ export default function MiReserva() {
     };
   }, [sesion, reserva?.estado]);
 
+  // Sin sesión: mensaje con el botón "Iniciar sesión"
   if (!sesion) {
     return (
       <main className="mr-pagina">
@@ -272,6 +287,7 @@ export default function MiReserva() {
   const cancelada = estadoActual === 'cancelada';
   const vencidaReserva = estadoActual === 'vencida';
 
+  // Botones "Tarjeta" / "Yape" de "Medio de pago"
   function seleccionarMetodo(metodo) {
     setMetodoPago(metodo);
     setError('');
@@ -283,6 +299,7 @@ export default function MiReserva() {
     }
   }
 
+  // Botones "S/ PEN" / "US$ USD" de "Moneda de pago"
   function seleccionarMoneda(monedaSeleccionada) {
     if (metodoPago !== 'Tarjeta') return;
 
@@ -318,6 +335,7 @@ export default function MiReserva() {
     return '';
   }
 
+  // Botón "Buscar RUC" de la factura: completa "Razón social" y "Dirección fiscal" con SUNAT
   async function buscarRuc() {
     const ruc = fac.ruc.trim();
     if (!RE_RUC.test(ruc)) {
@@ -340,6 +358,8 @@ export default function MiReserva() {
     }
   }
 
+  // Botones "Pagar con tarjeta →", "Pagar con Yape →" y "Pagar con mi saldo a favor →":
+  // abre la ventana de Culqi, cobra y muestra el aviso verde (o el rojo con el error, p. ej. "Fondos insuficientes")
   async function pagar() {
     setError('');
     setMensaje('');
@@ -488,6 +508,7 @@ export default function MiReserva() {
   }
 
   // Si cerró el formulario de Culqi sin pagar, el botón se libera para volver a intentar.
+  // Botón "Cancelar" que aparece mientras se espera la ventana de la tarjeta / Yape
   function cancelarTarjeta() {
     intento.current++;
     setEsperandoTarjeta(false);
@@ -496,12 +517,14 @@ export default function MiReserva() {
 
   // Solo reservas pagadas. El importe vuelve como saldo a favor (no en efectivo).
   // Primero se abre la ventana de confirmación; al confirmar se llama a cancelarReserva().
+  // Botón rojo "Cancelar reserva": abre la ventana de confirmación
   function pedirCancelacion() {
     setError('');
     setMensaje('');
     setConfirmarCancelacion(true);
   }
 
+  // Botón "Sí, cancelar reserva" de la ventana: cancela y acredita el saldo a favor
   async function cancelarReserva() {
     try {
       setCancelando(true);
@@ -538,11 +561,13 @@ export default function MiReserva() {
     <main className="mr-pagina">
       <div className="mr-contenedor">
 
+        {/* Barra superior: enlace "← Volver a mis reservas" y la ruta "VIAJAPERÚ / DETALLE DE RESERVA" */}
         <div className="mr-regresar">
           <a href="#/mis-reservas">← Volver a mis reservas</a>
           <span>VIAJAPERÚ / DETALLE DE RESERVA</span>
         </div>
 
+        {/* Cargando: círculo que gira y "Cargando tu reserva..." */}
         {estado === 'cargando' && (
           <div className="mr-mensaje">
             <div className="mr-spinner" />
@@ -551,6 +576,7 @@ export default function MiReserva() {
           </div>
         )}
 
+        {/* Error al cargar con el botón "Intentar nuevamente" */}
         {estado === 'error' && (
           <div className="mr-mensaje">
             <h2>No pudimos cargar la reserva</h2>
@@ -563,6 +589,7 @@ export default function MiReserva() {
 
         {estado === 'ok' && reserva && (
           <>
+            {/* ENCABEZADO: "TU PRÓXIMA AVENTURA", título "Detalle de reserva" y, a la derecha, la pastilla de estado */}
             <header className="mr-encabezado">
               <div>
                 <span className="mr-etiqueta">TU PRÓXIMA AVENTURA</span>
@@ -570,6 +597,7 @@ export default function MiReserva() {
                 <p>Consulta toda la información de tu experiencia de viaje.</p>
               </div>
 
+              {/* Pastilla de estado: amarilla "Pendiente de pago", verde "Pagada" o roja "Cancelada" */}
               <span className={`mr-estado ${
                 pendiente ? 'mr-pendiente' : pagada ? 'mr-pagada' : 'mr-cancelada'
               }`}>
@@ -578,10 +606,12 @@ export default function MiReserva() {
               </span>
             </header>
 
+            {/* Franja del cronómetro "Tienes tiempo para pagar hasta las ... · quedan mm:ss min" (solo pendientes) */}
             {/* Compra online: plazo para pagar (al vencer, los cupos vuelven a la salida) */}
             {pendiente && reserva.expira_en && (
               <CuentaRegresiva hasta={reserva.expira_en} texto="Tienes tiempo para pagar" onVencer={cargarReserva} />
             )}
+            {/* Aviso rojo cuando venció el plazo para pagar */}
             {vencidaReserva && (
               <p className="vp-alerta" role="status">
                 El plazo para pagar esta reserva venció y sus cupos se liberaron. Si aún quieres viajar,
@@ -589,6 +619,7 @@ export default function MiReserva() {
               </p>
             )}
 
+            {/* FRANJA DEL DESTINO: foto del paquete (o "Imagen no disponible"), "TU DESTINO", nombre y "Código de reserva: VP-000015" */}
             <section className="mr-destino">
               {fotoPaquete ? (
                 <img
@@ -612,9 +643,11 @@ export default function MiReserva() {
               </div>
             </section>
 
+            {/* DOS COLUMNAS: datos del viaje a la izquierda y panel de pago a la derecha */}
             <div className="mr-columnas">
               <div className="mr-columna-principal">
 
+                {/* "INFORMACIÓN DE TU VIAJE": cuadrícula de 6 datos (salida, viajeros, fecha de reserva, fecha de pago, método y monto pagado) */}
                 <section className="mr-seccion">
                   <div className="mr-titulo-seccion">
                     <h2>Información de tu viaje</h2>
@@ -664,6 +697,7 @@ export default function MiReserva() {
                   </div>
                 </section>
 
+                {/* "ITINERARIO": un bloque por "Día N" con la hora en una pastilla y la actividad */}
                 {Array.isArray(reserva.itinerario) && reserva.itinerario.length > 0 && (
                   <section className="mr-seccion">
                     <div className="mr-titulo-seccion">
@@ -688,6 +722,7 @@ export default function MiReserva() {
                   </section>
                 )}
 
+                {/* "PASAJEROS": "N pasajeros registrados" y una fila por persona (círculo con la inicial, nombre y "Titular" / "Acompañante N") */}
                 {(
                     <section className="mr-seccion">
                       <div className="mr-titulo-seccion">
@@ -721,10 +756,12 @@ export default function MiReserva() {
                   )}
               </div>
 
+              {/* PANEL DERECHO "RESUMEN ECONÓMICO" (se queda fijo al hacer scroll en computadora) */}
               <aside className="mr-resumen-pago">
                 <span className="mr-etiqueta">RESUMEN ECONÓMICO</span>
                 <h2>Resumen de tu reserva</h2>
 
+                {/* Filas "Importe total" y "Estado" */}
                 <div className="mr-total-linea">
                   <span>Importe total</span>
                   <strong>{totalReserva(reserva)}</strong>
@@ -735,6 +772,7 @@ export default function MiReserva() {
                   <strong>{estadoTexto(reserva.estado)}</strong>
                 </div>
 
+                {/* Recuadro destacado "Total de la reserva" con el monto grande y la nota de la moneda */}
                 <div className="mr-total-destacado">
                   <span>Total de la reserva</span>
                   <strong>{totalReserva(reserva)}</strong>
@@ -745,11 +783,14 @@ export default function MiReserva() {
                   </small>
                 </div>
 
+                {/* Según el estado: formulario de pago (pendiente) / "Reserva pagada" (pagada) / "Reserva cancelada" */}
                 {pendiente ? (
+                  /* FORMULARIO DE PAGO: "Realiza tu pago" */
                   <div className="mr-pago">
                     <h3>Realiza tu pago</h3>
                     <p>Selecciona tu medio de pago y moneda.</p>
 
+                    {/* Casilla "Usar mi saldo a favor (S/ ...)" con la nota de cuánto se descuenta (solo si tiene saldo) */}
                     {saldo > 0 && (
                       <label className="mr-saldo-opcion">
                         <input
@@ -784,6 +825,7 @@ export default function MiReserva() {
                       </label>
                     )}
 
+                    {/* "Comprobante": dos botones-tarjeta "Boleta de venta" / "Factura" (el elegido se resalta) */}
                     <label>Comprobante</label>
                     <div className="mr-opciones">
                       {[
@@ -804,6 +846,7 @@ export default function MiReserva() {
                       ))}
                     </div>
 
+                    {/* Con factura: casilla RUC + botón "Buscar RUC", mensaje verde/amarillo, "Razón social" y "Dirección fiscal" */}
                     {tipoComp === 'Factura' && (
                       <div className="mr-factura">
                         <label htmlFor="mr-ruc">RUC</label>
@@ -853,6 +896,7 @@ export default function MiReserva() {
                       </div>
                     )}
 
+                    {/* Desglose con saldo: "Precio del paquete", "Saldo a favor descontado" (verde) y "A pagar" en negrita */}
                     {usarSaldo && saldoAplicado > 0 && (
                       <div className="mr-desglose" aria-live="polite">
                         <div><span>Precio del paquete</span><span>{moneda(totalSoles / 100)}</span></div>
@@ -867,6 +911,7 @@ export default function MiReserva() {
                       </div>
                     )}
 
+                    {/* Si el saldo cubre todo: "Importe a cobrar con tarjeta S/ 0.00" y botón "Pagar con mi saldo a favor →" */}
                     {soloSaldo && (
                       <>
                         <div className="mr-cobro">
@@ -888,6 +933,7 @@ export default function MiReserva() {
                     {!soloSaldo && (
                     <>
 
+                    {/* "Medio de pago": botones "Tarjeta" y "Yape" (solo si Yape está activado; hoy está apagado) */}
                     {PAGO_YAPE && (
                     <>
                     <label>Medio de pago</label>
@@ -920,8 +966,10 @@ export default function MiReserva() {
                     </>
                     )}
 
+                    {/* PAGO CON TARJETA */}
                     {metodoPago === 'Tarjeta' && (
                       <>
+                        {/* "Moneda de pago": S/ PEN o US$ USD y el tipo de cambio (solo si el pago en dólares está activado) */}
                         {PAGO_USD && (
                         <>
                         <label>Moneda de pago</label>
@@ -973,11 +1021,13 @@ export default function MiReserva() {
                           </div>
                         )}
 
+                        {/* Recuadro "Importe a cobrar" con el monto */}
                         <div className="mr-cobro">
                           <span>Importe a cobrar</span>
                           <strong>{montoMostrado}</strong>
                         </div>
 
+                        {/* Casilla "Correo electrónico" (para el comprobante y Culqi) */}
                         <label htmlFor="mr-correo">Correo electrónico</label>
                         <input
                           id="mr-correo"
@@ -988,6 +1038,7 @@ export default function MiReserva() {
                           disabled={pagando || esperandoTarjeta}
                         />
 
+                        {/* Botón principal "Pagar con tarjeta →" ("Esperando la tarjeta..." / "Procesando pago...") */}
                         <button
                           type="button"
                           className="mr-boton mr-boton-pagar"
@@ -1022,6 +1073,7 @@ export default function MiReserva() {
                       </>
                     )}
 
+                    {/* PAGO CON YAPE (solo si está activado): importe, pasos numerados, correo y botón "Pagar con Yape →" */}
                     {metodoPago === 'Yape' && (
                       <>
                         <div className="mr-cobro">
@@ -1082,12 +1134,15 @@ export default function MiReserva() {
                     </>
                     )}
 
+                    {/* Texto pequeño "Al pagar aceptas los Términos y condiciones y la Política de cancelaciones" */}
                     <small className="mr-terminos">
                       Al pagar aceptas los <a href="#/terminos">Términos y condiciones</a> y la{' '}
                       <a href="#/cancelaciones">Política de cancelaciones</a>.
                     </small>
                   </div>
                 ) : pagada ? (
+                  /* RESERVA PAGADA: círculo verde con ✓, "Reserva pagada", botón "Ver mi comprobante" y, debajo,
+                     el botón rojo "Cancelar reserva" o la nota de por qué ya no se puede cancelar */
                   <div className="mr-pago-completo">
                     <span><Icono nombre="check" tamano={26} /></span>
                     <strong>Reserva pagada</strong>
@@ -1125,6 +1180,7 @@ export default function MiReserva() {
                     )}
                   </div>
                 ) : (
+                  /* RESERVA CANCELADA (o vencida): círculo rojo con ✗ y la explicación */
                   <div className="mr-pago-completo mr-pago-cancelado">
                     <span><Icono nombre="x" tamano={26} /></span>
                     <strong>
@@ -1140,18 +1196,21 @@ export default function MiReserva() {
               </aside>
             </div>
 
+            {/* Aviso VERDE con el resultado ("Pago realizado correctamente...", "Reserva cancelada...") */}
             {mensaje && (
               <div className="mr-alerta mr-alerta-exito" role="status">
                 {mensaje}
               </div>
             )}
 
+            {/* Aviso ROJO con el error (p. ej. tarjeta rechazada) */}
             {error && (
               <div className="mr-alerta mr-alerta-error" role="alert">
                 {error}
               </div>
             )}
 
+            {/* Enlace final "← Regresar a mis reservas" */}
             <footer className="mr-footer">
               <a href="#/mis-reservas">← Regresar a mis reservas</a>
             </footer>
@@ -1159,6 +1218,7 @@ export default function MiReserva() {
         )}
       </div>
 
+      {/* VENTANA "¿Seguro que quieres cancelar la reserva?" con "No, mantener mi reserva" y el botón rojo "Sí, cancelar reserva" */}
       {reserva && (
         <Confirmar
           abierto={confirmarCancelacion}
