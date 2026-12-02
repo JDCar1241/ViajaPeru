@@ -1,0 +1,2 @@
+# Los hooks de git son scripts de shell: siempre con fin de línea LF (con CRLF fallan en Mac/Linux)
+.githooks/* text eol=lf
