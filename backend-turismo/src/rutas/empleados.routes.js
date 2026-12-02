@@ -6,6 +6,7 @@ import { enviarCorreo } from '../servicios/correo.js';
 import { EMPRESA } from '../config/empresa.js';
 import { esCorreo, telefonoInternacionalValido, txt, DOCUMENTOS } from '../utils/comunes.js';
 import { verificarDocumento, ErrorServicio } from '../servicios/verificacion-documentos.js';
+import { NACIONALIDADES } from '../utils/nacionalidades.js';
 
 // TUR-57 · Gestionar roles y permisos (requiere supabase/20-empleados.sql)
 //
@@ -13,9 +14,13 @@ import { verificarDocumento, ErrorServicio } from '../servicios/verificacion-doc
 //   * Cualquier gerente ve, crea, edita, activa y desactiva Recepcionistas y Guías, y VE a los demás gerentes.
 //   * Solo el gerente PRINCIPAL (la cuenta Administrador más antigua) edita, activa o desactiva a otros
 //     gerentes y puede asignar el rol Gerente.
-//   * Solo empleados peruanos: se registran con DNI (nacionalidad PER) y apellido materno obligatorio.
-//   * El DNI se verifica en RENIEC (igual que el registro de clientes): debe existir y los nombres y
-//     apellidos deben coincidir.
+//   * Peruanos y extranjeros (requiere supabase/23-empleados-extranjeros.sql). Documentos (DOCS_EMPLEADO):
+//       DNI                   peruanos: nacionalidad PER y apellido materno obligatorio; se verifica en RENIEC.
+//       Carné de extranjería  extranjeros residentes; se verifica en Migraciones (igual que el registro de clientes).
+//       Pasaporte / CPP       sin consulta oficial disponible: se revisa el formato y el gerente coteja el documento
+//                             físico. CPP = Carné de Permiso Temporal de Permanencia (permite trabajar).
+//     Con un documento extranjero la nacionalidad es obligatoria y no puede ser peruana (un peruano usa DNI).
+//     DNI y CE verificados: los nombres y apellidos deben coincidir con la fuente oficial.
 //   * Al crear un empleado el correo se confirma escribiéndolo dos veces (correo_confirmacion).
 //   * Nadie puede desactivarse ni cambiarse el rol a sí mismo (para no quedarse sin acceso).
 //   * No se borran cuentas: desactivar revoca el acceso de inmediato y conserva el historial.
@@ -33,7 +38,15 @@ router.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); 
 
 const ROLES_EMPLEADO = ['Recepcionista', 'Guia'];
 const CAMPOS = 'id, nombres, apellido_paterno, apellido_materno, tipo_documento, numero_documento, nacionalidad, correo, telefono, rol, activo, creado_en';
-const TIPOS_DOC = ['DNI']; // solo empleados peruanos
+// Documentos aceptados para el personal. CPP solo existe aquí (los clientes no lo usan: ver DOCUMENTOS en comunes.js).
+// Longitud del CPP: supuesto del equipo, igual que la del carné de extranjería.
+export const DOCS_EMPLEADO = {
+  DNI: DOCUMENTOS.DNI,
+  CE: DOCUMENTOS.CE,
+  PASAPORTE: DOCUMENTOS.PASAPORTE,
+  CPP: { re: /^[A-Z0-9]{9,12}$/, msg: 'debe tener entre 9 y 12 letras o números', nombre: 'CPP' },
+};
+const CODIGOS_NACIONALIDAD = new Set(NACIONALIDADES.map((n) => n.codigo));
 
 // Cuenta Administrador más antigua = gerente principal
 async function idGerentePrincipal() {
@@ -98,7 +111,8 @@ function validar(b, rolesAsignables) {
   const materno = txt(b.apellido_materno);
   const tipo = String(b.tipo_documento || 'DNI').toUpperCase();
   const numero = txt(b.numero_documento ?? b.dni).replace(/\s+/g, '').toUpperCase();
-  const nacionalidad = 'PER';
+  // DNI = peruano. Con documento extranjero se elige la nacionalidad (código de 3 letras: VEN, COL...).
+  const nacionalidad = tipo === 'DNI' ? 'PER' : txt(b.nacionalidad).toUpperCase();
   const correo = txt(b.correo).toLowerCase();
   const telefono = txt(b.telefono);
   const rol = txt(b.rol);
@@ -106,9 +120,15 @@ function validar(b, rolesAsignables) {
   if (nombres.length < 2 || nombres.length > 80) errores.nombres = 'Escribe los nombres.';
   if (paterno.length < 2 || paterno.length > 60) errores.apellido_paterno = 'Escribe el apellido paterno.';
   if (materno.length > 60) errores.apellido_materno = 'El apellido materno es demasiado largo.';
-  if (materno.length < 2) errores.apellido_materno = 'Escribe el apellido materno.';
-  if (!TIPOS_DOC.includes(tipo)) errores.numero_documento = 'Los empleados se registran con DNI.';
-  else if (!DOCUMENTOS[tipo].re.test(numero)) errores.numero_documento = `El ${DOCUMENTOS[tipo].nombre} ${DOCUMENTOS[tipo].msg}.`;
+  // Apellido materno: obligatorio con DNI; muchos extranjeros tienen un solo apellido
+  if (tipo === 'DNI' && materno.length < 2) errores.apellido_materno = 'Escribe el apellido materno.';
+  const doc = DOCS_EMPLEADO[tipo];
+  if (!doc) errores.numero_documento = 'Elige un tipo de documento válido.';
+  else if (!doc.re.test(numero)) errores.numero_documento = `El ${doc.nombre} ${doc.msg}.`;
+  if (tipo !== 'DNI' && doc) {
+    if (!CODIGOS_NACIONALIDAD.has(nacionalidad)) errores.nacionalidad = 'Elige la nacionalidad.';
+    else if (nacionalidad === 'PER') errores.nacionalidad = 'Los empleados peruanos se registran con DNI.';
+  }
   if (!esCorreo(correo) || correo.length > 150) errores.correo = 'Escribe un correo válido.';
   if (!telefonoInternacionalValido(telefono)) errores.telefono = 'Escribe un teléfono válido con código de país.';
   if (!rolesAsignables.includes(rol)) errores.rol = 'Elige un rol permitido.';
@@ -165,9 +185,10 @@ const repetido = (res, errores) => {
 };
 
 // Guía con salidas futuras activas asignadas (no se le puede quitar el rol ni desactivar sin reasignarlas)
-// Verifica el DNI / CE con la fuente oficial. Devuelve null si está bien o { errores } / { servicio }.
+// Verifica el DNI (RENIEC) o el carné de extranjería (Migraciones). Pasaporte y CPP no tienen consulta oficial.
+// Devuelve null si está bien o { errores } / { servicio }.
 async function verificarIdentidad(d) {
-  if (d.tipo_documento !== 'DNI') return null;
+  if (d.tipo_documento !== 'DNI' && d.tipo_documento !== 'CE') return null;
   let v;
   try {
     v = await verificarDocumento(d);
@@ -189,7 +210,7 @@ async function verificarIdentidad(d) {
 function respuestaIdentidad(res, r) {
   if (!r) return false;
   if (r.servicio) {
-    fallo(res, 503, 'No pudimos verificar el DNI en RENIEC en este momento. Inténtalo en unos minutos.');
+    fallo(res, 503, 'No pudimos verificar el documento en RENIEC / Migraciones en este momento. Inténtalo en unos minutos.');
   } else {
     conErrores(res, r.errores);
   }

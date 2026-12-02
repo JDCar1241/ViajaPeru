@@ -7,12 +7,13 @@ import Campo from '../../componentes/Campo.jsx';       // cada casilla del formu
 import Telefono from '../../componentes/Telefono.jsx'; // casilla "Teléfono" con el selector de país (+51 ...)
 import Confirmar from '../../componentes/Confirmar.jsx'; // ventana emergente "¿Desactivar esta cuenta?" / "¿Activar esta cuenta?"
 import { nombreRol } from '../../utils/roles.js';     // "Administrador" -> "Gerente", "Guia" -> "Guía turístico"
-import { validarDocumento, limpiarDocumento } from '../../utils/documentos.js';
+import { NACIONALIDADES, nombreNacionalidad } from '../../utils/nacionalidades.js'; // lista "Nacionalidad" (VEN, COL...)
 
 // =====================================================================================
 // TUR-57 · Pantalla "Empleados": gestionar roles y permisos de los empleados (solo el Gerente).
 // Todos los gerentes ven a los demás gerentes; solo el principal (la cuenta de gerente más antigua) los edita.
-// Solo empleados peruanos: se registran con DNI (verificado en RENIEC).
+// Peruanos con DNI (verificado en RENIEC) y extranjeros con carné de extranjería (verificado en Migraciones),
+// pasaporte o CPP (sin consulta oficial: el gerente coteja el documento físico). Mismas reglas que empleados.routes.js.
 //
 // De arriba hacia abajo, la pantalla muestra:
 //   1. Encabezado: título "Empleados", descripción y botón "Nuevo empleado"
@@ -25,9 +26,26 @@ import { validarDocumento, limpiarDocumento } from '../../utils/documentos.js';
 
 // Valores iniciales de las casillas del formulario "Nuevo empleado" (todas vacías, rol Recepcionista)
 const VACIO = {
-  nombres: '', apellido_paterno: '', apellido_materno: '', tipo_documento: 'DNI', numero_documento: '',
+  nombres: '', apellido_paterno: '', apellido_materno: '', tipo_documento: 'DNI', numero_documento: '', nacionalidad: '',
   correo: '', correo_confirmacion: '', telefono: '', rol: 'Recepcionista',
 };
+
+// Lista "Tipo de documento" del formulario: [valor, texto visible, regla del número, mensaje, nombre corto de la tabla]
+const DOCS = {
+  DNI: { texto: 'DNI (peruanos)', re: /^\d{8}$/, msg: 'El DNI tiene 8 dígitos.', corto: 'DNI' },
+  CE: { texto: 'Carné de extranjería', re: /^[A-Z0-9]{9,12}$/, msg: 'El carné de extranjería tiene entre 9 y 12 letras o números.', corto: 'CE' },
+  PASAPORTE: { texto: 'Pasaporte', re: /^[A-Z0-9]{6,12}$/, msg: 'El pasaporte tiene entre 6 y 12 letras o números.', corto: 'Pasaporte' },
+  CPP: { texto: 'CPP (Carné de Permiso Temporal de Permanencia)', re: /^[A-Z0-9]{9,12}$/, msg: 'El CPP tiene entre 9 y 12 letras o números.', corto: 'CPP' },
+};
+const OPCIONES_DOC = Object.entries(DOCS).map(([valor, d]) => ({ valor, texto: d.texto }));
+// Lista "Nacionalidad" para documentos extranjeros (sin Perú: un peruano se registra con DNI)
+const OPCIONES_NACIONALIDAD = [{ valor: '', texto: 'Elige un país' }]
+  .concat(NACIONALIDADES.filter((n) => n.codigo !== 'PER').map((n) => ({ valor: n.codigo, texto: n.nombre })));
+// Mientras se escribe el número: solo dígitos (DNI) o letras y números en mayúscula (los demás)
+const limpiarNumero = (tipo, v) =>
+  tipo === 'DNI' ? v.replace(/\D/g, '').slice(0, 8) : v.replace(/[^A-Za-z0-9]/g, '').slice(0, 12).toUpperCase();
+// Documentos con consulta oficial: al completar el número se llenan solos nombres y apellidos
+const CONSULTA = { DNI: { ruta: 'dni', fuente: 'RENIEC', largo: /^\d{8}$/ }, CE: { ruta: 'ce', fuente: 'Migraciones', largo: /^[A-Z0-9]{9,12}$/ } };
 // Buscador: compara sin tildes ni mayúsculas ("perez" encuentra "Pérez")
 const sinTildes = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 // Formato de correo que piden las casillas "Correo electrónico" y "Confirmar correo electrónico"
@@ -104,7 +122,8 @@ export default function AdminEmpleados() {
   const abrirEdicion = (e) => {
     setForm({
       id: e.id, nombres: e.nombres, apellido_paterno: e.apellido_paterno, apellido_materno: e.apellido_materno,
-      tipo_documento: 'DNI', numero_documento: e.tipo_documento === 'DNI' ? e.numero_documento : '',
+      tipo_documento: DOCS[e.tipo_documento] ? e.tipo_documento : 'DNI', numero_documento: e.numero_documento || '',
+      nacionalidad: e.tipo_documento === 'DNI' ? '' : e.nacionalidad || '',
       correo: e.correo, telefono: e.telefono, rol: e.rol,
     });
     setErrores({});
@@ -114,13 +133,15 @@ export default function AdminEmpleados() {
   // Guarda lo que se escribe en una casilla del formulario
   const cambiar = (campo) => (ev) => setForm((f) => ({ ...f, [campo]: ev.target.value }));
 
-  // Casilla "DNI": al completar los 8 dígitos llena solas las casillas Nombres y Apellidos con RENIEC
-  // y muestra el mensaje bajo la cuadrícula (el Backend igual los vuelve a verificar al guardar)
+  // Casilla del número con DNI o carné de extranjería: al completarlo llena solas las casillas Nombres y Apellidos
+  // con RENIEC / Migraciones y muestra el mensaje bajo la cuadrícula (el Backend igual los vuelve a verificar al guardar).
+  // Pasaporte y CPP no tienen consulta oficial: no se busca nada.
   async function buscarDocumento(tipo, numero) {
-    if (tipo !== 'DNI' || !/^\d{8}$/.test(numero)) return;
-    setBusqDoc({ estado: 'buscando', msg: 'Buscando en RENIEC…' });
+    const c = CONSULTA[tipo];
+    if (!c || !c.largo.test(numero)) return;
+    setBusqDoc({ estado: 'buscando', msg: `Buscando en ${c.fuente}…` });
     try {
-      const r = await pedir(`/consultas/dni/${numero}`);
+      const r = await pedir(`/consultas/${c.ruta}/${numero}`);
       if (r?.encontrado) {
         setForm((f) => (f && f.numero_documento === numero ? {
           ...f,
@@ -129,12 +150,12 @@ export default function AdminEmpleados() {
           apellido_materno: r.apellido_materno ?? f.apellido_materno,
         } : f));
         setErrores((e) => ({ ...e, nombres: undefined, apellido_paterno: undefined, apellido_materno: undefined, numero_documento: undefined }));
-        setBusqDoc({ estado: 'ok', msg: 'Datos completados con RENIEC.' });
+        setBusqDoc({ estado: 'ok', msg: `Datos completados con ${c.fuente}.` });
       } else {
-        setBusqDoc({ estado: 'aviso', msg: 'El DNI no figura en RENIEC. Verifica el número.' });
+        setBusqDoc({ estado: 'aviso', msg: `El documento no figura en ${c.fuente}. Verifica el número.` });
       }
     } catch {
-      setBusqDoc({ estado: 'aviso', msg: 'No pudimos consultar RENIEC. Escribe los datos tal como figuran en el DNI.' });
+      setBusqDoc({ estado: 'aviso', msg: `No pudimos consultar ${c.fuente}. Escribe los datos tal como figuran en el documento.` });
     }
   }
 
@@ -143,10 +164,14 @@ export default function AdminEmpleados() {
     const n = {};
     if (f.nombres.trim().length < 2) n.nombres = 'Escribe los nombres.';
     if (f.apellido_paterno.trim().length < 2) n.apellido_paterno = 'Escribe el apellido paterno.';
-    // Con DNI (peruanos) el apellido materno es obligatorio
-    if (f.apellido_materno.trim().length < 2) n.apellido_materno = 'Escribe el apellido materno.';
-    const doc = validarDocumento('DNI', f.numero_documento);
-    if (doc) n.numero_documento = doc;
+    // Con DNI (peruanos) el apellido materno es obligatorio; muchos extranjeros tienen un solo apellido
+    const esDni = f.tipo_documento === 'DNI';
+    if (esDni && f.apellido_materno.trim().length < 2) n.apellido_materno = 'Escribe el apellido materno.';
+    const doc = DOCS[f.tipo_documento];
+    if (!doc) n.numero_documento = 'Elige el tipo de documento.';
+    else if (!doc.re.test(f.numero_documento.trim())) n.numero_documento = doc.msg;
+    // Con documento extranjero se elige la nacionalidad
+    if (!esDni && !f.nacionalidad) n.nacionalidad = 'Elige la nacionalidad.';
     if (!RE_CORREO.test(f.correo.trim())) n.correo = 'Escribe un correo válido.';
     const conf = errorConfirmacion(f);
     if (conf) n.correo_confirmacion = conf;
@@ -243,18 +268,35 @@ export default function AdminEmpleados() {
             {/* Casillas "Nombres", "Apellido paterno" y "Apellido materno" */}
             <Campo etiqueta="Nombres" value={form.nombres} onChange={cambiar('nombres')} error={errores.nombres} maxLength={80} />
             <Campo etiqueta="Apellido paterno" value={form.apellido_paterno} onChange={cambiar('apellido_paterno')} error={errores.apellido_paterno} maxLength={60} />
-            <Campo etiqueta="Apellido materno"
+            <Campo etiqueta={form.tipo_documento === 'DNI' ? 'Apellido materno' : 'Apellido materno (si tiene)'}
               value={form.apellido_materno} onChange={cambiar('apellido_materno')} error={errores.apellido_materno} maxLength={60} />
-            {/* Casilla "DNI": solo números (máx. 8); al completarla consulta RENIEC */}
-            <Campo etiqueta="DNI" inputMode="numeric" maxLength={8}
+            {/* Lista "Tipo de documento": DNI (peruanos), Carné de extranjería, Pasaporte o CPP.
+                Al cambiarla se vacían el número y la nacionalidad. */}
+            <Campo etiqueta="Tipo de documento" opciones={OPCIONES_DOC} value={form.tipo_documento}
+              onChange={(ev) => {
+                const tipo = ev.target.value;
+                setForm((f) => ({ ...f, tipo_documento: tipo, numero_documento: '', nacionalidad: '' }));
+                setErrores((e) => ({ ...e, numero_documento: undefined, nacionalidad: undefined, apellido_materno: undefined }));
+                setBusqDoc({ estado: 'idle', msg: '' });
+              }} />
+            {/* Casilla del número: solo dígitos con DNI (máx. 8), letras y números con los demás (máx. 12).
+                Con DNI o carné de extranjería, al completarla consulta RENIEC / Migraciones */}
+            <Campo etiqueta={`Número de ${DOCS[form.tipo_documento]?.corto || 'documento'}`}
+              inputMode={form.tipo_documento === 'DNI' ? 'numeric' : 'text'}
+              maxLength={form.tipo_documento === 'DNI' ? 8 : 12}
               value={form.numero_documento}
               onChange={(ev) => {
-                const numero = limpiarDocumento('DNI', ev.target.value);
+                const numero = limpiarNumero(form.tipo_documento, ev.target.value);
                 setForm((f) => ({ ...f, numero_documento: numero }));
                 setBusqDoc({ estado: 'idle', msg: '' });
-                if (numero !== form.numero_documento) buscarDocumento('DNI', numero);
+                if (numero !== form.numero_documento) buscarDocumento(form.tipo_documento, numero);
               }}
               error={errores.numero_documento} />
+            {/* Lista "Nacionalidad" (solo con documento extranjero; con DNI es Perú) */}
+            {form.tipo_documento !== 'DNI' && (
+              <Campo etiqueta="Nacionalidad" opciones={OPCIONES_NACIONALIDAD} value={form.nacionalidad}
+                onChange={cambiar('nacionalidad')} error={errores.nacionalidad} />
+            )}
             {/* Casilla "Correo electrónico" */}
             <Campo etiqueta="Correo electrónico" type="email" value={form.correo} onChange={cambiar('correo')} error={errores.correo} maxLength={150} />
             {/* Casilla "Confirmar correo electrónico" (solo al crear): no deja pegar, hay que escribirlo de nuevo.
@@ -281,15 +323,19 @@ export default function AdminEmpleados() {
               disabled={form.id === datos?.yo} />
           </div>
 
-          {/* Mensaje de RENIEC bajo la cuadrícula: verde "Datos completados con RENIEC." o rojo "El DNI no figura..." */}
+          {/* Mensaje de la consulta bajo la cuadrícula: verde "Datos completados con RENIEC / Migraciones." o rojo "El documento no figura..." */}
           {busqDoc.msg && (
             <p className={busqDoc.estado === 'ok' ? 'vp-ok em-aviso' : busqDoc.estado === 'aviso' ? 'vp-alerta em-aviso' : 'muted'} role="status">
               {busqDoc.msg}
             </p>
           )}
-          {/* Nota gris fija */}
+          {/* Nota gris que cambia según el tipo de documento elegido */}
           <p className="muted">
-            El DNI se verifica en RENIEC: los nombres y apellidos deben coincidir con el documento.
+            {form.tipo_documento === 'DNI'
+              ? 'El DNI se verifica en RENIEC: los nombres y apellidos deben coincidir con el documento.'
+              : form.tipo_documento === 'CE'
+                ? 'El carné de extranjería se verifica en Migraciones: los nombres y apellidos deben coincidir con el documento.'
+                : 'Este documento no tiene consulta oficial: revisa el documento físico y escribe los datos tal como figuran en él.'}
           </p>
           {/* Mensaje rojo junto a los botones: "Este empleado ya está registrado..." u otro error al guardar */}
           {errores.general && <p className="vp-alerta" role="alert">{errores.general}</p>}
@@ -348,7 +394,7 @@ export default function AdminEmpleados() {
           <table className="em-tabla">
             {/* Encabezado celeste: EMPLEADO | DNI | CONTACTO | ROL | ESTADO | (botones) */}
             <thead>
-              <tr><th>Empleado</th><th>DNI</th><th>Contacto</th><th>Rol</th><th>Estado</th><th aria-label="Acciones" /></tr>
+              <tr><th>Empleado</th><th>Documento</th><th>Contacto</th><th>Rol</th><th>Estado</th><th aria-label="Acciones" /></tr>
             </thead>
             <tbody>
               {/* Una fila por empleado (en gris si está inactivo) */}
@@ -362,9 +408,12 @@ export default function AdminEmpleados() {
                       {soyYo && <span className="em-etiqueta">Tú</span>}
                       {e.principal && <span className="em-etiqueta">Gerente principal</span>}
                     </td>
-                    {/* Columna "DNI" */}
+                    {/* Columna "Documento": tipo y número; con documento extranjero, la nacionalidad debajo en gris */}
                     <td>
-                      {e.numero_documento || '—'}
+                      {e.numero_documento ? `${DOCS[e.tipo_documento]?.corto || e.tipo_documento} ${e.numero_documento}` : '—'}
+                      {e.tipo_documento !== 'DNI' && e.nacionalidad && (
+                        <><br /><span className="muted">{nombreNacionalidad(e.nacionalidad)}</span></>
+                      )}
                     </td>
                     {/* Columna "Contacto": correo y, debajo en gris, el teléfono */}
                     <td><span>{e.correo}</span><br /><span className="muted">{e.telefono}</span></td>
