@@ -109,7 +109,7 @@ export default function AdminEmpleados() {
   }
 
   const empleados = datos?.empleados || [];
-  // Filas que se ven en la tabla: pastilla de estado + texto del buscador (nombre, apellidos, DNI o correo).
+  // Filas que se ven en la tabla: pastilla de estado + texto del buscador (nombre, apellidos, documento o correo).
   // Sin tildes: "perez" encuentra "Pérez". Si no queda ninguna, se muestra "Ningún empleado coincide con el filtro".
   const texto = sinTildes(q.trim());
   const visibles = empleados.filter((e) =>
@@ -365,7 +365,7 @@ export default function AdminEmpleados() {
         </div>
         {/* Buscador "Buscar" (filtra la tabla mientras se escribe) */}
         <label className="fld ad-buscar">Buscar
-          <input type="search" placeholder="Nombre, apellido, DNI o correo" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input type="search" placeholder="Nombre, apellido, documento o correo" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
       </div>
 

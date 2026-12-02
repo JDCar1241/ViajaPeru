@@ -1,7 +1,8 @@
 // HU-010 · Gestionar roles y permisos (TUR-57)
 // Cada rol entra solo a lo suyo (Cliente, Recepcionista, Guía, Gerente). El Gerente crea, edita, activa y
 // desactiva cuentas del personal; solo el gerente principal (la cuenta más antigua) gestiona a otros
-// gerentes. Los empleados son peruanos con DNI verificado en RENIEC. Desactivar revoca el acceso al instante.
+// gerentes. Empleados peruanos (DNI verificado en RENIEC) o extranjeros (carné de extranjería verificado en
+// Migraciones, pasaporte o CPP). Desactivar revoca el acceso al instante.
 
 import { describe, test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,7 +21,11 @@ const { Router } = await import('express');
 const protegida = Router();
 protegida.get('/caja', requiereSesion(['Recepcionista', 'Administrador']), (req, res) => res.json({ rol: req.usuario.rol }));
 
-const RENIEC = { '40000001': { nombres: 'ROSA', apellidos: 'QUISPE MAMANI' } };
+// Fuente oficial simulada: DNI (RENIEC) y carné de extranjería (Migraciones)
+const RENIEC = {
+  '40000001': { nombres: 'ROSA', apellidos: 'QUISPE MAMANI' },
+  'CE0012345': { nombres: 'CARLOS', apellidos: 'RAMIREZ' },
+};
 
 let app;
 let principal; // gerente principal (la cuenta Administrador más antigua)
@@ -200,13 +205,59 @@ describe('HU-010 · Crear empleados', () => {
     assert.ok(claveSegura(clave) && /[a-z]/.test(clave), 'la contraseña temporal cumple la regla');
   });
 
-  test('solo con DNI: apellido materno obligatorio, 8 dígitos y nada de CE o pasaporte', async () => {
+  test('con DNI: apellido materno obligatorio, 8 dígitos y nacionalidad peruana', async () => {
     let r = await crear({ ...NUEVO, apellido_materno: '' });
     assert.equal(r.cuerpo.errores.apellido_materno, 'Escribe el apellido materno.');
     r = await crear({ ...NUEVO, numero_documento: '4000000' });
     assert.equal(r.cuerpo.errores.numero_documento, 'El DNI debe tener 8 dígitos.');
-    r = await crear({ ...NUEVO, tipo_documento: 'CE', numero_documento: 'ABC123456' });
-    assert.equal(r.cuerpo.errores.numero_documento, 'Los empleados se registran con DNI.');
+    r = await crear({ ...NUEVO, tipo_documento: 'LIBRETA' });
+    assert.equal(r.cuerpo.errores.numero_documento, 'Elige un tipo de documento válido.');
+    r = await crear({ ...NUEVO, nacionalidad: 'VEN' }); // con DNI se ignora: siempre PER
+    assert.equal(r.status, 201);
+    assert.equal(personal.at(-1).nacionalidad, 'PER');
+  });
+
+  describe('empleados extranjeros', () => {
+    const EXTRANJERO = {
+      nombres: 'Carlos', apellido_paterno: 'Ramirez', apellido_materno: '', nacionalidad: 'VEN',
+      correo: 'carlos@viajaperu.pe', correo_confirmacion: 'carlos@viajaperu.pe', telefono: '+51911222444', rol: 'Guia',
+    };
+
+    test('con carné de extranjería: se verifica en Migraciones y no exige apellido materno', async () => {
+      const r = await crear({ ...EXTRANJERO, tipo_documento: 'CE', numero_documento: 'ce0012345' });
+      assert.equal(r.status, 201);
+      assert.deepEqual(factiliza.consultarPersona.llamadas[0], ['CE', 'CE0012345']);
+      const nuevo = personal.at(-1);
+      assert.deepEqual([nuevo.tipo_documento, nuevo.numero_documento, nuevo.nacionalidad, nuevo.apellido_materno],
+        ['CE', 'CE0012345', 'VEN', null]);
+    });
+
+    test('carné de extranjería que no figura en Migraciones: no se crea', async () => {
+      const r = await crear({ ...EXTRANJERO, tipo_documento: 'CE', numero_documento: 'CE0099999' });
+      assert.equal(r.status, 400);
+      assert.match(r.cuerpo.errores.numero_documento, /no figura en Migraciones/);
+      assert.equal(personal.length, 3);
+    });
+
+    test('con pasaporte o CPP: sin consulta oficial (el gerente coteja el documento físico)', async () => {
+      let r = await crear({ ...EXTRANJERO, tipo_documento: 'PASAPORTE', numero_documento: 'X1234567' });
+      assert.equal(r.status, 201);
+      r = await crear({ ...EXTRANJERO, correo: 'ana@viajaperu.pe', correo_confirmacion: 'ana@viajaperu.pe', nombres: 'Ana',
+        tipo_documento: 'CPP', numero_documento: '001234567' });
+      assert.equal(r.status, 201);
+      assert.equal(personal.at(-1).tipo_documento, 'CPP');
+      assert.equal(factiliza.consultarPersona.llamadas.length, 0);
+    });
+
+    test('con documento extranjero la nacionalidad es obligatoria y no puede ser peruana', async () => {
+      let r = await crear({ ...EXTRANJERO, tipo_documento: 'CPP', numero_documento: '001234567', nacionalidad: '' });
+      assert.equal(r.cuerpo.errores.nacionalidad, 'Elige la nacionalidad.');
+      r = await crear({ ...EXTRANJERO, tipo_documento: 'CPP', numero_documento: '001234567', nacionalidad: 'PER' });
+      assert.equal(r.cuerpo.errores.nacionalidad, 'Los empleados peruanos se registran con DNI.');
+      r = await crear({ ...EXTRANJERO, tipo_documento: 'CPP', numero_documento: '12' });
+      assert.equal(r.cuerpo.errores.numero_documento, 'El CPP debe tener entre 9 y 12 letras o números.');
+      assert.equal(personal.length, 3);
+    });
   });
 
   test('correo, teléfono con código de país y rol permitido', async () => {
