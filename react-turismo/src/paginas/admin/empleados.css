@@ -39,6 +39,6 @@
 
 /* Botón "Crear empleado" (abajo del formulario de nuevo empleado) en rojo.
    Al editar, el botón dice "Guardar cambios" y se queda azul (no lleva esta clase). */
-.em-btn-crear{background:#e30a0a;border-color:var(--blue)}             /* rojo #B3261E */
+.em-btn-crear{background:#e30a0a;border-color:var #ffffff}             /* rojo #B3261E */
 .em-btn-crear:hover{background:var(--blue-d);border-color:var(--blue-d)}                 /* rojo más oscuro al pasar el mouse */
 .em-btn-crear:focus-visible{outline:3px solid rgba(30, 179, 50, 0.35);outline-offset:2px} /* contorno al llegar con la tecla Tab */
