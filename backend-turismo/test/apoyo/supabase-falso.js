@@ -73,8 +73,7 @@ export function crearSupabaseFalso() {
     consultas(tabla) { return estado.consultas.filter((q) => q.tabla === tabla); },
 
     // Usuario con sesión iniciada. Devuelve el token para la cabecera Authorization.
-    sesion(perfil) {
-      const token = `tok_${perfil.id}_${Math.random().toString(36).slice(2)}`;
+    sesion(perfil, token = `tok_${perfil.id}_${Math.random().toString(36).slice(2)}`) {
       estado.sesiones.set(token, { id: perfil.id, email: perfil.correo || `${perfil.id}@prueba.pe`, perfil });
       return token;
     },
@@ -109,6 +108,8 @@ export function crearSupabaseFalso() {
             apellido_paterno: s.perfil.apellido_paterno || 'Prueba',
             activo: s.perfil.activo !== false,
             debe_cambiar_clave: false,
+            sesion_activa: s.perfil.sesion_activa ?? null, // sesión única (24-sesion-unica.sql)
+            sesion_expira: s.perfil.sesion_expira ?? null,
           });
         }
       }

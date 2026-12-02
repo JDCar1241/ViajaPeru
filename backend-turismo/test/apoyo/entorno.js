@@ -105,11 +105,18 @@ export function reiniciar() {
 let contador = 0;
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
-// Crea un usuario con sesión iniciada. Devuelve { id, token, rol }.
+// Crea un usuario con sesión iniciada. Devuelve { id, token, rol }. Con extra.token se usa ese token.
 export function usuario(rol, extra = {}) {
   const id = extra.id || uuid(++contador + 1000);
-  const perfil = { id, rol, activo: true, ...extra };
-  return { id, rol, token: bd.sesion(perfil), perfil };
+  const { token: propio, ...resto } = extra;
+  const perfil = { id, rol, activo: true, ...resto };
+  return { id, rol, token: bd.sesion(perfil, propio), perfil };
+}
+
+// Token con forma de JWT de Supabase (solo importa el payload: session_id y exp). Para la sesión única.
+export function tokenJwt(sesion, expiraEnSeg = 3600) {
+  const payload = { session_id: sesion, exp: Math.floor(Date.now() / 1000) + expiraEnSeg };
+  return `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.firma`;
 }
 
 // ---- Servidor Express de prueba (igual que src/index.js: JSON, 404 y errores) ----

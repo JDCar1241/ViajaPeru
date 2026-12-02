@@ -68,6 +68,13 @@ export default function Login() {
           </p>
         )}
         {/* Aviso rojo "Correo o contraseña incorrectos...", "Tu cuenta está desactivada...", etc. */}
+        {/* Aviso rojo cuando la sesión se cerró porque la cuenta entró desde otro dispositivo (sesión única) */}
+        {motivo === 'otra-sesion' && !fallo && (
+          <p className="vp-alerta" role="status">
+            Tu sesión se cerró porque se inició sesión con tu cuenta en otro dispositivo. Si no fuiste tú, inicia
+            sesión y cambia tu contraseña.
+          </p>
+        )}
         {fallo && <p className="vp-alerta" role="alert">{fallo}</p>}
         {/* Casillas "Correo" y "Contraseña" (con botón de ojo) */}
         <Campo etiqueta="Correo" type="email" autoComplete="username" value={correo}

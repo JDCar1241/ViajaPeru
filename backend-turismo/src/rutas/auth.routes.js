@@ -1,7 +1,7 @@
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import { supabase, clienteAnon } from '../config/supabase.js';
-import { requiereSesion, fallo, obtenerPerfil, MSG_DESACTIVADA } from '../middlewares/auth.middleware.js';
+import { requiereSesion, fallo, obtenerPerfil, MSG_DESACTIVADA, registrarSesion, liberarSesion } from '../middlewares/auth.middleware.js';
 import { esCorreo, claveSegura, MSG_CLAVE } from '../utils/comunes.js';
 import { crearLimitador } from '../middlewares/limitar.js';
 import { enviarCorreo } from '../servicios/correo.js';
@@ -46,6 +46,7 @@ router.post('/confirmado', limitarConfirmado, async (req, res, next) => {
 
     const perfil = await obtenerPerfil(usuario.id);
     if (!perfil) return fallo(res, 403, 'Tu usuario no tiene un rol asignado.');
+    await registrarSesion(usuario.id, token, perfil); // sesión única: esta es la sesión válida de la cuenta
 
     let bienvenida = false;
     const meta = usuario.user_metadata || {};
@@ -110,6 +111,11 @@ router.post('/login', limitarLogin, async (req, res, next) => {
     if (!perfil) return fallo(res, 403, 'Tu usuario no tiene un rol asignado.');
     if (perfil.activo === false) return fallo(res, 403, MSG_DESACTIVADA);
 
+    // Sesión única ("la última gana"): esta pasa a ser la única válida; si otra seguía abierta, se cierra
+    // y se avisa al dueño por correo (sin esperar: el aviso no retrasa el ingreso)
+    const { otraActiva } = await registrarSesion(data.user.id, data.session.access_token, perfil);
+    if (otraActiva) avisarNuevoInicio(data.user.email, perfil);
+
     res.json({
       token: data.session.access_token,
       usuario: {
@@ -121,6 +127,32 @@ router.post('/login', limitarLogin, async (req, res, next) => {
       // TUR-57: entró con la contraseña temporal del correo de bienvenida -> debe cambiarla
       debe_cambiar_clave: perfil.debe_cambiar_clave === true,
     });
+  } catch (e) { next(e); }
+});
+
+// Correo al dueño de la cuenta cuando un nuevo inicio de sesión cerró otra sesión abierta
+function avisarNuevoInicio(correo, perfil) {
+  const cuando = new Date().toLocaleString('es-PE', { dateStyle: 'long', timeStyle: 'short', timeZone: 'America/Lima' });
+  enviarCorreo({
+    destinatario: correo,
+    asunto: 'Se inició sesión en tu cuenta de ViajaPerú',
+    html: `
+      <div style="font-family:Arial,sans-serif;color:#243247;max-width:600px;margin:auto">
+        <h2 style="color:#0A2540">Nuevo inicio de sesión en tu cuenta</h2>
+        <p>Hola ${escapar(perfil.nombres || perfil.nombre || '')}, el <strong>${escapar(cuando)}</strong> se inició sesión en tu
+           cuenta de ViajaPerú desde otro dispositivo. Por seguridad, cerramos la sesión que tenías abierta.</p>
+        <p><strong>¿No fuiste tú?</strong> Inicia sesión y cambia tu contraseña desde el menú de tu cuenta,
+           en "Cambiar contraseña". Así se cerrará la sesión de la otra persona.</p>
+      </div>`,
+  }).catch((e) => console.error('No se pudo enviar el aviso de nuevo inicio de sesión:', e.message || e));
+}
+
+// POST /api/auth/logout -> libera la cuenta (botón "Cerrar sesión" del menú del usuario)
+router.post('/logout', requiereSesion(), async (req, res, next) => {
+  try {
+    const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+    await liberarSesion(req.usuario.id, token);
+    res.status(204).end();
   } catch (e) { next(e); }
 });
 

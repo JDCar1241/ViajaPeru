@@ -85,12 +85,14 @@ export async function pedir(ruta, { signal, ...opciones } = {}) {
     e.errores = datos.errores; // errores por campo, si el Backend los envía
 
     // No cerrar sesión por credenciales incorrectas al iniciar sesión.
+    // Sesión única: si la cuenta inició sesión en otro dispositivo, "Iniciar sesión" muestra el aviso rojo.
     if (
       r.status === 401 &&
       s &&
-      !ruta.startsWith('/auth/login')
+      !ruta.startsWith('/auth/login') &&
+      !ruta.startsWith('/auth/logout')
     ) {
-      cerrarSesion();
+      cerrarSesion(datos.codigo === 'SESION_REEMPLAZADA' ? 'otra-sesion' : '');
     }
 
     throw e;
@@ -149,6 +151,11 @@ const post = (ruta, cuerpo) =>
 
 export const iniciarSesion = (correo, clave) =>
   post('/auth/login', { correo, clave });
+
+// Botón "Cerrar sesión": avisa al Backend para liberar la cuenta (sesión única). Si falla no importa:
+// la sesión de este navegador se borra igual.
+export const avisarCierreSesion = () =>
+  pedir('/auth/logout', { method: 'POST' }).catch(() => {});
 
 // El cliente vuelve del enlace de confirmación con un token: inicia sesión y recibe la bienvenida.
 export const confirmarCuenta = (token) =>

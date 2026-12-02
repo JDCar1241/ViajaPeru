@@ -4,14 +4,68 @@ import { supabase } from '../config/supabase.js';
 export const fallo = (res, estado, texto) => res.status(estado).json({ error: texto, mensaje: texto });
 
 // Un solo lugar para leer el perfil (antes estaba copiado en el middleware y en el login)
+const CAMPOS_PERFIL = 'nombre, rol, nombres, apellido_paterno, activo, debe_cambiar_clave';
+// Sesión única (supabase/24-sesion-unica.sql). Si la base aún no tiene esas columnas, se sigue sin la regla.
+let conSesionUnica = true;
+const faltaColumnaSesion = (e) => e?.code === '42703' || /sesion_(activa|expira)/.test(e?.message || '');
+
 export async function obtenerPerfil(id) {
-  const { data, error } = await supabase
-    .from('perfiles')
-    .select('nombre, rol, nombres, apellido_paterno, activo, debe_cambiar_clave')
-    .eq('id', id)
-    .maybeSingle();
+  const leer = (campos) => supabase.from('perfiles').select(campos).eq('id', id).maybeSingle();
+  let { data, error } = await leer(conSesionUnica ? `${CAMPOS_PERFIL}, sesion_activa, sesion_expira` : CAMPOS_PERFIL);
+  if (error && conSesionUnica && faltaColumnaSesion(error)) {
+    console.warn('Falta ejecutar supabase/24-sesion-unica.sql: se permiten varias sesiones por cuenta.');
+    conSesionUnica = false;
+    ({ data, error } = await leer(CAMPOS_PERFIL));
+  }
   if (error) throw error;
   return data;
+}
+
+// =============================================
+// SESIÓN ÚNICA: "la última sesión gana"
+// Cada inicio de sesión guarda su session_id en perfiles.sesion_activa; un token de otra sesión de la misma
+// cuenta se rechaza con 401 y código SESION_REEMPLAZADA (el Front muestra el aviso en "Iniciar sesión").
+// =============================================
+export const MSG_OTRA_SESION =
+  'Tu sesión se cerró porque se inició sesión con tu cuenta en otro dispositivo. Si no fuiste tú, inicia sesión y cambia tu contraseña.';
+
+// session_id y vencimiento del token de Supabase (JWT). El token ya lo validó Supabase: aquí solo se lee.
+export function datosToken(token) {
+  try {
+    const p = JSON.parse(Buffer.from(String(token).split('.')[1], 'base64url').toString('utf8'));
+    return { sesion: typeof p.session_id === 'string' ? p.session_id : null, expira: Number(p.exp) || null };
+  } catch {
+    return { sesion: null, expira: null };
+  }
+}
+
+// Al iniciar sesión: esta pasa a ser la única válida. Devuelve { otraActiva: true } si se cerró
+// otra sesión que seguía vigente (para avisar al dueño por correo).
+export async function registrarSesion(usuarioId, token, perfil) {
+  const { sesion, expira } = datosToken(token);
+  if (!conSesionUnica || !sesion) return { otraActiva: false };
+  const otraActiva = Boolean(perfil?.sesion_activa) && perfil.sesion_activa !== sesion &&
+    Boolean(perfil.sesion_expira) && new Date(perfil.sesion_expira) > new Date();
+  const { error } = await supabase.from('perfiles').update({
+    sesion_activa: sesion,
+    sesion_expira: expira ? new Date(expira * 1000).toISOString() : null,
+  }).eq('id', usuarioId);
+  if (error) {
+    if (faltaColumnaSesion(error)) { conSesionUnica = false; return { otraActiva: false }; }
+    throw error;
+  }
+  olvidarSesiones(); // la sesión anterior deja de servir de inmediato (no espera los 60 s recordados)
+  return { otraActiva };
+}
+
+// "Cerrar sesión": libera la cuenta (solo si quien sale es la sesión activa)
+export async function liberarSesion(usuarioId, token) {
+  const { sesion } = datosToken(token);
+  if (!conSesionUnica || !sesion) return;
+  const { error } = await supabase.from('perfiles').update({ sesion_activa: null, sesion_expira: null })
+    .eq('id', usuarioId).eq('sesion_activa', sesion);
+  if (error && !faltaColumnaSesion(error)) throw error;
+  olvidarSesiones();
 }
 
 // Sesiones ya validadas: token -> { usuario, expira }. Validar un token cuesta 2 consultas a Supabase
@@ -53,6 +107,11 @@ export const requiereSesion = (rolesPermitidos = null) => async (req, res, next)
       if (!perfil) return fallo(res, 403, 'Tu usuario no tiene un rol asignado.');
       // TUR-57: una cuenta desactivada pierde el acceso de inmediato (al desactivarla se borran las sesiones recordadas)
       if (perfil.activo === false) return fallo(res, 403, MSG_DESACTIVADA);
+      // Sesión única: si la cuenta inició sesión en otro dispositivo, este token ya no sirve
+      const { sesion } = datosToken(token);
+      if (perfil.sesion_activa && sesion && sesion !== perfil.sesion_activa) {
+        return res.status(401).json({ error: MSG_OTRA_SESION, mensaje: MSG_OTRA_SESION, codigo: 'SESION_REEMPLAZADA' });
+      }
 
       usuario = { id: data.user.id, correo: data.user.email, nombre: perfil.nombre, rol: perfil.rol };
       recordarSesion(token, usuario);

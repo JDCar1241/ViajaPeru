@@ -14,7 +14,12 @@ export function setSesion(s) {
   } catch { /* sin almacenamiento disponible: la sesión vive solo en memoria */ }
   window.dispatchEvent(new Event('vp-sesion'));
 }
-export function cerrarSesion() { setSesion(null); window.location.hash = '#/login'; }
+// Borra la sesión de este navegador y lleva a "Iniciar sesión". Con motivo (p. ej. 'otra-sesion') esa pantalla
+// muestra el aviso correspondiente.
+export function cerrarSesion(motivo = '') {
+  setSesion(null);
+  window.location.hash = '#/login' + (motivo ? '?motivo=' + motivo : '');
+}
 export function useSesion() {
   const [s, setS] = useState(sesion);
   useEffect(() => {

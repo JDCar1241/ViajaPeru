@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { nombreRol } from '../utils/roles.js';
 import './menu-usuario.css';
 import { useSesion, cerrarSesion } from '../servicios/auth.js';
+import { avisarCierreSesion } from '../servicios/api.js';
 import { nombreCorto } from '../utils/utils.js';
 
 const PUEDEN_RESERVAR = ['Recepcionista', 'Administrador'];
@@ -65,8 +66,10 @@ export default function MenuUsuario() {
 
   const cerrar = () => setAbierto(false);
 
+  // Opción "Cerrar sesión": libera la cuenta en el Backend (sesión única) y borra la sesión de este navegador
   const salir = () => {
     cerrar();
+    avisarCierreSesion(); // lee el token antes de que cerrarSesion lo borre
     cerrarSesion();
   };
 
