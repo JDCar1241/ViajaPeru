@@ -1,0 +1,34 @@
+#!/bin/sh
+# Antes de cada push (también los automáticos de GitDoc) corre las pruebas unitarias del backend.
+# Si alguna falla, el push se cancela: los commits se quedan en tu PC y suben en el siguiente push,
+# cuando todas las pruebas pasen.
+#
+# Se activa una sola vez por cada PC con:   git config core.hooksPath .githooks
+# Saltarlo (solo en una emergencia):        git push --no-verify
+
+raiz="$(git rev-parse --show-toplevel)" || exit 1
+cd "$raiz/backend-turismo" || { echo "pre-push: no se encontró la carpeta backend-turismo"; exit 1; }
+
+if ! command -v npm >/dev/null 2>&1; then
+  echo "pre-push: no se encontró npm (Node.js). Instálalo para poder subir cambios."
+  exit 1
+fi
+
+if [ ! -d node_modules ]; then
+  echo "pre-push: instalando dependencias del backend (npm ci)..."
+  npm ci --no-audit --no-fund || { echo "pre-push: no se pudieron instalar las dependencias. Push cancelado."; exit 1; }
+fi
+
+echo "pre-push: ejecutando las pruebas unitarias del backend..."
+if npm test --silent; then
+  echo "pre-push: todas las pruebas pasaron. Subiendo cambios."
+  exit 0
+fi
+
+echo ""
+echo "================================================================"
+echo " PUSH CANCELADO: hay pruebas unitarias que fallan."
+echo " Corrige el código (o la prueba) y vuelve a subir."
+echo " Para ver el detalle:  cd backend-turismo && npm test"
+echo "================================================================"
+exit 1
