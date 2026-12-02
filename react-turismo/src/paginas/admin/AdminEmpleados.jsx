@@ -121,10 +121,11 @@ export default function AdminEmpleados() {
   // Botón "Editar" de una fila: abre el formulario con los datos de ese empleado
   const abrirEdicion = (e) => {
     setForm({
-      id: e.id, nombres: e.nombres, apellido_paterno: e.apellido_paterno, apellido_materno: e.apellido_materno,
+      // "|| ''": una cuenta sin datos personales trae null y revisar() haría null.trim()
+      id: e.id, nombres: e.nombres || '', apellido_paterno: e.apellido_paterno || '', apellido_materno: e.apellido_materno || '',
       tipo_documento: DOCS[e.tipo_documento] ? e.tipo_documento : 'DNI', numero_documento: e.numero_documento || '',
       nacionalidad: e.tipo_documento === 'DNI' ? '' : e.nacionalidad || '',
-      correo: e.correo, telefono: e.telefono, rol: e.rol,
+      correo: e.correo || '', telefono: e.telefono || '', rol: e.rol,
     });
     setErrores({});
     setBusqDoc({ estado: 'idle', msg: '' });
@@ -404,7 +405,10 @@ export default function AdminEmpleados() {
                   <tr key={e.id} className={e.activo ? '' : 'em-inactivo'}>
                     {/* Columna "Empleado": nombre completo + etiquetas celestes "Tú" y "Gerente principal" */}
                     <td>
-                      <strong>{e.nombres} {e.apellido_paterno} {e.apellido_materno}</strong>
+                      {/* Cuenta creada sin datos personales (p. ej. directo en la base): aviso gris en lugar de una celda vacía */}
+                      {[e.nombres, e.apellido_paterno, e.apellido_materno].some(Boolean)
+                        ? <strong>{[e.nombres, e.apellido_paterno, e.apellido_materno].filter(Boolean).join(' ')}</strong>
+                        : <span className="muted" title='Usa "Editar" para completar sus datos'>Sin datos personales</span>}
                       {soyYo && <span className="em-etiqueta">Tú</span>}
                       {e.principal && <span className="em-etiqueta">Gerente principal</span>}
                     </td>
@@ -422,7 +426,8 @@ export default function AdminEmpleados() {
                     {/* Columna "Estado": pastilla verde "Activo" o roja "Inactivo" */}
                     <td><span className={'em-estado ' + (e.activo ? 'em-estado--activo' : 'em-estado--inactivo')}>{e.activo ? 'Activo' : 'Inactivo'}</span></td>
                     {/* Última columna: botones de la fila */}
-                    <td className="em-acciones">
+                    {/* El flex va en un <div> interno: con display:flex en el <td> la celda deja de ser celda de tabla y sus bordes se desalinean */}
+                    <td><div className="em-acciones">
                       {/* Los gerentes se ven entre sí, pero solo el gerente principal los edita */}
                       {/* Botón "Editar" (blanco con borde) */}
                       {e.puede_gestionar && (
@@ -434,7 +439,7 @@ export default function AdminEmpleados() {
                           {e.activo ? 'Desactivar' : 'Activar'}
                         </button>
                       )}
-                    </td>
+                    </div></td>
                   </tr>
                 );
               })}
