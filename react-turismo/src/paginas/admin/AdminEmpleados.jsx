@@ -7,6 +7,8 @@ import Campo from '../../componentes/Campo.jsx';       // cada casilla del formu
 import Telefono from '../../componentes/Telefono.jsx'; // casilla "Teléfono" con el selector de país (+51 ...)
 import Confirmar from '../../componentes/Confirmar.jsx'; // ventana emergente "¿Desactivar esta cuenta?" / "¿Activar esta cuenta?"
 import { nombreRol } from '../../utils/roles.js';     // "Administrador" -> "Gerente", "Guia" -> "Guía turístico"
+// Filtro de la tabla, mensaje sin resultados y regla de confirmación del rol Gerente (probados en hu-010: CP-01, CP-02, CP-07)
+import { filtrarEmpleados, mensajeSinResultados, tocaGerente } from '../../utils/empleados.js';
 import { NACIONALIDADES, nombreNacionalidad } from '../../utils/nacionalidades.js'; // lista "Nacionalidad" (VEN, COL...)
 
 // =====================================================================================
@@ -46,8 +48,6 @@ const limpiarNumero = (tipo, v) =>
   tipo === 'DNI' ? v.replace(/\D/g, '').slice(0, 8) : v.replace(/[^A-Za-z0-9]/g, '').slice(0, 12).toUpperCase();
 // Documentos con consulta oficial: al completar el número se llenan solos nombres y apellidos
 const CONSULTA = { DNI: { ruta: 'dni', fuente: 'RENIEC', largo: /^\d{8}$/ }, CE: { ruta: 'ce', fuente: 'Migraciones', largo: /^[A-Z0-9]{9,12}$/ } };
-// Buscador: compara sin tildes ni mayúsculas ("perez" encuentra "Pérez")
-const sinTildes = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 // Formato de correo que piden las casillas "Correo electrónico" y "Confirmar correo electrónico"
 const RE_CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const normalCorreo = (c) => String(c || '').trim().toLowerCase();
@@ -128,10 +128,7 @@ export default function AdminEmpleados() {
   const empleados = datos?.empleados || [];
   // Filas que se ven en la tabla: pastilla de estado + texto del buscador (nombre, apellidos, documento o correo).
   // Sin tildes: "perez" encuentra "Pérez". Si no queda ninguna, se muestra "Ningún empleado coincide con el filtro".
-  const texto = sinTildes(q.trim());
-  const visibles = empleados.filter((e) =>
-    (filtro === 'todos' || (filtro === 'activos' ? e.activo : !e.activo)) &&
-    (!texto || sinTildes(`${e.nombres} ${e.apellido_paterno} ${e.apellido_materno} ${e.numero_documento} ${e.correo}`).includes(texto)));
+  const visibles = filtrarEmpleados(empleados, filtro, q);
 
   // Botón "Nuevo empleado": abre el formulario vacío
   const abrirNuevo = () => { setForm({ ...VACIO }); setErrores({}); setAviso(null); setBusqDoc({ estado: 'idle', msg: '' }); };
@@ -206,9 +203,6 @@ export default function AdminEmpleados() {
   // Botón "Crear empleado" / "Guardar cambios": revisa, envía al servidor y muestra el aviso verde
   // (o los mensajes en rojo: bajo cada casilla y, si el empleado ya existe, junto al botón)
   // E2: dar o quitar el rol de Gerente (acceso total) se confirma en una ventana antes de guardar
-  const tocaGerente = (f) => (f.id
-    ? f.rol !== f.rol_original && (f.rol === 'Administrador' || f.rol_original === 'Administrador')
-    : f.rol === 'Administrador');
 
   async function guardar(ev) {
     ev?.preventDefault();
@@ -575,7 +569,7 @@ export default function AdminEmpleados() {
       {/* Sin filas que mostrar: "Ningún empleado coincide con el filtro" (o "Aún no hay empleados registrados") */}
       {estado === 'listo' && visibles.length === 0 && (
         <div className="vacio">
-          <strong>{empleados.length ? 'Ningún empleado coincide con el filtro' : 'Aún no hay empleados registrados'}</strong>
+          <strong>{mensajeSinResultados(empleados)}</strong>
           {!empleados.length && <p className="muted">Crea el primero con "Nuevo empleado".</p>}
         </div>
       )}
