@@ -105,6 +105,12 @@ describe('HU-004 · Crear cuenta (POST /api/clientes/registro)', () => {
     assert.equal(r.cuerpo.mensaje, 'El correo electrónico ya se encuentra registrado por otro usuario.');
   });
 
+  test('un empleado también puede crear su cuenta de cliente: el documento solo se compara con otros clientes (HU-010 D1)', async () => {
+    await registrar(NUEVA);
+    const q = bd.consultas('perfiles').find((x) => x.valorEq('numero_documento') === '45678912');
+    assert.equal(q.valorEq('rol'), 'Cliente');
+  });
+
   test('no puede iniciar sesión hasta confirmar el correo', async () => {
     bd.estado.auth.signInWithPassword = async () => ({
       data: { user: null, session: null }, error: { message: 'Email not confirmed', code: 'email_not_confirmed' },

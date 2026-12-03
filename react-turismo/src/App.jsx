@@ -11,6 +11,7 @@ import Catalogo from './paginas/publico/Catalogo';
 import Detalle from './paginas/publico/Detalle';
 import Login from './paginas/publico/Login';
 import CambiarClave from './paginas/publico/CambiarClave.jsx';
+import RecuperarClave from './paginas/publico/RecuperarClave.jsx';
 import Reserva from './paginas/reservas/Reserva.jsx';
 import Confirmacion from './paginas/reservas/Confirmacion.jsx';
 import MenuUsuario from './componentes/MenuUsuario.jsx';
@@ -131,6 +132,9 @@ export default function App() {
   } else if (hash.startsWith('#/reserva-confirmada')) {
     // #/reserva-confirmada/15 -> Cliente: pantalla de pago de la reserva recién creada
     vista = <Confirmacion key={hash} id={confirmada?.[1]} />;
+  } else if (hash.startsWith('#/recuperar-clave')) {
+    // #/recuperar-clave -> "¿Olvidaste tu contraseña?": código al correo y contraseña nueva (enlace del login)
+    vista = <RecuperarClave />;
   } else if (hash.startsWith('#/cambiar-clave')) {
     // #/cambiar-clave -> Cualquier usuario: cambiar la contraseña (con código por correo)
     vista = <CambiarClave />;

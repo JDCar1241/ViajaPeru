@@ -69,6 +69,13 @@ export default function Login() {
         )}
         {/* Aviso rojo "Correo o contraseña incorrectos...", "Tu cuenta está desactivada...", etc. */}
         {/* Aviso rojo cuando la sesión se cerró porque la cuenta entró desde otro dispositivo (sesión única) */}
+        {/* Aviso rojo cuando el gerente desactivó la cuenta o le cambió el rol con la sesión abierta (HU-010 B1/B2) */}
+        {motivo === 'desactivada' && !fallo && (
+          <p className="vp-alerta" role="status">Tu cuenta fue desactivada. Comunícate con el gerente de ViajaPerú.</p>
+        )}
+        {motivo === 'rol-cambiado' && !fallo && (
+          <p className="vp-alerta" role="status">Tus permisos cambiaron. Inicia sesión de nuevo para ver tus nuevas opciones.</p>
+        )}
         {motivo === 'otra-sesion' && !fallo && (
           <p className="vp-alerta" role="status">
             Tu sesión se cerró porque se inició sesión con tu cuenta en otro dispositivo. Si no fuiste tú, inicia
@@ -83,6 +90,8 @@ export default function Login() {
           onChange={(e) => setClave(e.target.value)} error={err.clave} />
         {/* Botón azul "Iniciar sesión" ("Ingresando…" mientras espera) */}
         <button className="vp-btn" disabled={enviando}>{enviando ? 'Ingresando…' : 'Iniciar sesión'}</button>
+        {/* Enlace "¿Olvidaste tu contraseña?" -> pantalla para restablecerla con un código al correo (HU-010 A1) */}
+        <p className="vp-sub"><a className="vp-enlace" href="#/recuperar-clave">¿Olvidaste tu contraseña?</a></p>
         {/* Enlace "¿Eres cliente nuevo? Crear cuenta" */}
         <p className="vp-sub">¿Eres cliente nuevo? <a className="vp-enlace" href="#/registro">Crear cuenta</a></p>
       </form>

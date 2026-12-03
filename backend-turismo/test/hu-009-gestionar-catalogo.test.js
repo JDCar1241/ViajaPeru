@@ -318,6 +318,14 @@ describe('HU-009 · Salidas', () => {
     assert.equal(r.cuerpo.mensaje, 'Ya pasó el cierre de inscripción de esta salida: no se pueden cambiar sus cupos ni volver a activarla.');
   });
 
+  test('reactivar una salida cuyo guía está desactivado: 409 (HU-010 C2)', async () => {
+    bd.tabla('salidas', ok({ id: 50, paquete_id: 9, cupos_totales: 20 }));
+    bd.rpc('admin_editar_salida', err('GUIA_INACTIVO'));
+    const r = await pedir('PUT', '/salidas/50', { estado: 'Activa' });
+    assert.equal(r.status, 409);
+    assert.equal(r.cuerpo.mensaje, 'El guía de esta salida está desactivado: asígnale otro guía antes de activarla.');
+  });
+
   test('editar una salida: estado distinto de Activa/Inactiva: 400', async () => {
     bd.tabla('salidas', ok({ id: 50, paquete_id: 9, cupos_totales: 20 }));
     const r = await pedir('PUT', '/salidas/50', { estado: 'Cancelada' });

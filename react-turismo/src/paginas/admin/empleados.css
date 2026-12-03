@@ -42,3 +42,22 @@
 .em-btn-crear{background:var(--sun);border-color:var(--blue)}             /* azul #B3261E */
 .em-btn-crear:hover{background:var(--blue-d);border-color:var(--blue-d)}                 /* rojo más oscuro al pasar el mouse */
 .em-btn-crear:focus-visible{outline:3px solid rgba(255, 181, 71, 1);outline-offset:2px} /* contorno al llegar con la tecla Tab */
+
+/* Los botones de cada fila pueden pasar a una segunda línea si no caben (Editar, Desactivar, Salidas, Restablecer clave...) */
+.em-acciones{flex-wrap:wrap}
+
+/* Recuadro amarillo con la contraseña temporal cuando el correo no salió (A1/A2) */
+.em-clave{background:var(--warn-bg);border-color:var(--warn)}
+.em-clave__valor{display:inline-block;justify-self:start;padding:8px 14px;border-radius:var(--radio-s);background:#fff;font:700 20px ui-monospace,Consolas,monospace;letter-spacing:.08em;color:var(--navy)}
+
+/* Panel "Salidas pendientes de <guía>" (C3): cabecera con "Cerrar", lista con casillas y fila para reasignar */
+.em-salidas__cabeza{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.em-salidas__cabeza h2{margin:0}
+.em-salidas__lista{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.em-salidas__lista li{padding:10px 12px;border:1px solid var(--line);border-radius:var(--radio-s)}
+.em-salidas__lista label{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
+.em-salidas__lista input{margin-top:4px}
+.em-salidas__accion{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+.em-salidas__accion .vp-campo{min-width:240px}
+/* Etiqueta "En curso" (viaje que ya empezó): amarilla */
+.em-etiqueta--curso{background:var(--warn-bg);color:var(--warn)}

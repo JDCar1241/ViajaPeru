@@ -48,6 +48,8 @@ export async function pedir(ruta, { signal, ...opciones } = {}) {
           ? { 'Content-Type': 'application/json' }
           : {}),
         ...(s ? { Authorization: 'Bearer ' + s.token } : {}),
+        // B2 (HU-010): rol con el que se inició sesión; si el gerente lo cambió, el servidor pide entrar de nuevo
+        ...(s?.usuario?.rol ? { 'X-Rol': s.usuario.rol } : {}),
         ...opciones.headers,
       },
     });
@@ -83,16 +85,22 @@ export async function pedir(ruta, { signal, ...opciones } = {}) {
 
     e.estado = r.status;
     e.errores = datos.errores; // errores por campo, si el Backend los envía
+    e.codigo = datos.codigo;   // p. ej. CONFLICTO, GUIA_CON_SALIDAS: la pantalla decide qué hacer
+    e.datos = datos;           // respuesta completa (p. ej. la lista de salidas pendientes de un guía)
 
-    // No cerrar sesión por credenciales incorrectas al iniciar sesión.
-    // Sesión única: si la cuenta inició sesión en otro dispositivo, "Iniciar sesión" muestra el aviso rojo.
-    if (
-      r.status === 401 &&
-      s &&
-      !ruta.startsWith('/auth/login') &&
-      !ruta.startsWith('/auth/logout')
-    ) {
-      cerrarSesion(datos.codigo === 'SESION_REEMPLAZADA' ? 'otra-sesion' : '');
+    // Cierres de sesión forzados: "Iniciar sesión" muestra el aviso rojo según el motivo.
+    //   401 SESION_REEMPLAZADA -> la cuenta entró desde otro dispositivo (sesión única)
+    //   401 ROL_CAMBIADO       -> el gerente le cambió el rol (B2)
+    //   403 CUENTA_DESACTIVADA -> el gerente desactivó la cuenta (B1)
+    // No se cierra la sesión por credenciales incorrectas al iniciar sesión.
+    const MOTIVOS = { SESION_REEMPLAZADA: 'otra-sesion', ROL_CAMBIADO: 'rol-cambiado', CUENTA_DESACTIVADA: 'desactivada' };
+    if (s && !ruta.startsWith('/auth/login') && !ruta.startsWith('/auth/logout')) {
+      if (r.status === 401 || datos.codigo === 'CUENTA_DESACTIVADA') {
+        cerrarSesion(MOTIVOS[datos.codigo] || '');
+      } else if (datos.codigo === 'DEBE_CAMBIAR_CLAVE') {
+        // A3: con la contraseña temporal solo puede crear la suya
+        window.location.hash = '#/cambiar-clave?primera=1';
+      }
     }
 
     throw e;
@@ -151,6 +159,10 @@ const post = (ruta, cuerpo) =>
 
 export const iniciarSesion = (correo, clave) =>
   post('/auth/login', { correo, clave });
+
+// A1 · "¿Olvidaste tu contraseña?": 1) pedir el código al correo  2) crear la nueva con ese código
+export const olvideClave = (correo) => post('/auth/olvide-clave', { correo });
+export const restablecerClave = (correo, codigo, nueva) => post('/auth/restablecer-clave', { correo, codigo, nueva });
 
 // Botón "Cerrar sesión": avisa al Backend para liberar la cuenta (sesión única). Si falla no importa:
 // la sesión de este navegador se borra igual.

@@ -52,11 +52,17 @@ const sinTildes = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, ''
 const RE_CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const normalCorreo = (c) => String(c || '').trim().toLowerCase();
 
-// Mensaje en rojo debajo de la casilla "Confirmar correo electrónico" (solo al crear un empleado).
-// El correo se escribe dos veces porque a ese correo llega la contraseña temporal.
+// D5: nombres y apellidos con letras (tildes, ñ), espacios, apóstrofos, puntos y guiones. Igual que el Backend.
+const RE_NOMBRE = /^\p{L}[\p{L}\p{M} '’.-]*$/u;
+// ¿Cambió el correo al editar? (D2: entonces también se escribe dos veces)
+const cambioCorreo = (f) => Boolean(f.id) && normalCorreo(f.correo) !== normalCorreo(f.correo_original);
+const fechaCorta = (v) => (v ? new Date(v).toLocaleString('es-PE', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Lima' }) : '—');
+
+// Mensaje en rojo debajo de la casilla "Confirmar correo electrónico": al crear un empleado y al CAMBIAR su correo
+// (D2). El correo se escribe dos veces porque es su usuario de acceso y ahí llegan las credenciales.
 // Mismos mensajes que el Backend (empleados.routes.js).
 function errorConfirmacion(f) {
-  if (f.id || !RE_CORREO.test(f.correo.trim())) return null;
+  if ((f.id && !cambioCorreo(f)) || !RE_CORREO.test(f.correo.trim())) return null;
   if (!f.correo_confirmacion.trim()) return 'Vuelve a escribir el correo para confirmarlo.';
   if (normalCorreo(f.correo_confirmacion) !== normalCorreo(f.correo)) return 'Los correos no coinciden. Revisa que esté bien escrito.';
   return null;
@@ -82,6 +88,11 @@ export default function AdminEmpleados() {
   const [busqDoc, setBusqDoc] = useState({ estado: 'idle', msg: '' }); // mensaje bajo la cuadrícula: "Buscando en RENIEC…", "Datos completados con RENIEC."
   const [confirmar, setConfirmar] = useState(null); // empleado de la ventana "¿Activar / Desactivar esta cuenta?" (null = cerrada)
   const [cambiando, setCambiando] = useState(false); // el botón "Sí, desactivar" / "Sí, activar" se deshabilita mientras tanto
+  const [confirmarRol, setConfirmarRol] = useState(false);    // E2: ventana "¿Dar acceso de Gerente?" antes de guardar
+  const [confirmarClave, setConfirmarClave] = useState(null); // A1: ventana "¿Restablecer la contraseña de …?"
+  const [confirmarPrincipal, setConfirmarPrincipal] = useState(null); // A5: ventana "¿Transferir el rol de principal?"
+  const [claveMostrada, setClaveMostrada] = useState(null);   // { nombre, correo, clave }: contraseña temporal si el correo falló
+  const [panelSalidas, setPanelSalidas] = useState(null);     // C3: { guia, salidas, guias, elegidas, destino, cargando, motivo }
 
   // Trae la lista de empleados (al abrir la pantalla, al pulsar "Reintentar" y después de guardar o activar/desactivar)
   const cargar = useCallback(async () => {
@@ -126,6 +137,8 @@ export default function AdminEmpleados() {
       tipo_documento: DOCS[e.tipo_documento] ? e.tipo_documento : 'DNI', numero_documento: e.numero_documento || '',
       nacionalidad: e.tipo_documento === 'DNI' ? '' : e.nacionalidad || '',
       correo: e.correo || '', telefono: e.telefono || '', rol: e.rol,
+      // D2 / E2 / E4: valores originales (correo y rol) y la versión leída, para detectar cambios y conflictos
+      correo_original: e.correo || '', correo_confirmacion: '', rol_original: e.rol, version: e.version,
     });
     setErrores({});
     setBusqDoc({ estado: 'idle', msg: '' });
@@ -164,7 +177,10 @@ export default function AdminEmpleados() {
   function revisar(f) {
     const n = {};
     if (f.nombres.trim().length < 2) n.nombres = 'Escribe los nombres.';
+    else if (!RE_NOMBRE.test(f.nombres.trim())) n.nombres = 'Los nombres solo pueden tener letras, espacios, apóstrofos y guiones.';
     if (f.apellido_paterno.trim().length < 2) n.apellido_paterno = 'Escribe el apellido paterno.';
+    else if (!RE_NOMBRE.test(f.apellido_paterno.trim())) n.apellido_paterno = 'El apellido solo puede tener letras, espacios, apóstrofos y guiones.';
+    if (f.apellido_materno.trim() && !RE_NOMBRE.test(f.apellido_materno.trim())) n.apellido_materno = 'El apellido solo puede tener letras, espacios, apóstrofos y guiones.';
     // Con DNI (peruanos) el apellido materno es obligatorio; muchos extranjeros tienen un solo apellido
     const esDni = f.tipo_documento === 'DNI';
     if (esDni && f.apellido_materno.trim().length < 2) n.apellido_materno = 'Escribe el apellido materno.';
@@ -183,14 +199,21 @@ export default function AdminEmpleados() {
 
   // Botón "Crear empleado" / "Guardar cambios": revisa, envía al servidor y muestra el aviso verde
   // (o los mensajes en rojo: bajo cada casilla y, si el empleado ya existe, junto al botón)
+  // E2: dar o quitar el rol de Gerente (acceso total) se confirma en una ventana antes de guardar
+  const tocaGerente = (f) => (f.id
+    ? f.rol !== f.rol_original && (f.rol === 'Administrador' || f.rol_original === 'Administrador')
+    : f.rol === 'Administrador');
+
   async function guardar(ev) {
-    ev.preventDefault();
+    ev?.preventDefault();
     const n = revisar(form);
     setErrores(n);
     if (Object.keys(n).length) return;
+    if (tocaGerente(form) && !confirmarRol) { setConfirmarRol(true); return; }
+    setConfirmarRol(false);
     setGuardando(true);
     try {
-      const { id, ...cuerpo } = form;
+      const { id, correo_original: _c, rol_original: _r, ...cuerpo } = form;
       const r = await pedir(id ? `/empleados/${id}` : '/empleados', {
         method: id ? 'PUT' : 'POST',
         body: JSON.stringify(cuerpo),
@@ -199,18 +222,89 @@ export default function AdminEmpleados() {
       setAviso({
         ok: true,
         texto: id
-          ? 'Datos del empleado actualizados.'
+          ? 'Datos del empleado actualizados.' + (cambioCorreo(form) ? ' Le avisamos del cambio al correo anterior y al nuevo.' : '')
           : r.correo_enviado
             ? `Empleado creado. Le enviamos sus credenciales temporales a ${r.empleado.correo}.`
-            : `Empleado creado, pero no pudimos enviar el correo a ${r.empleado.correo}. Revisa la configuración del correo.`,
+            : `Empleado creado, pero no pudimos enviar el correo a ${r.empleado.correo}.`,
       });
+      // A1/A2: si el correo no salió, la contraseña temporal se muestra UNA vez para entregarla en persona
+      if (r.clave_temporal) setClaveMostrada({ nombre: form.nombres, correo: r.empleado.correo, clave: r.clave_temporal });
       await cargar();
     } catch (e) {
-      if (!e.errores) setErrores({ general: e.message || 'No pudimos guardar los datos.' });
+      if (e.codigo === 'CONFLICTO') {
+        // E4: otro gerente guardó antes; se cierra el formulario y se recarga la lista con sus datos
+        setForm(null);
+        setAviso({ ok: false, texto: e.message });
+        await cargar();
+      } else if (e.codigo === 'GUIA_CON_SALIDAS') {
+        // C3: guía con salidas pendientes: se abre el panel para reasignarlas
+        setErrores({ general: e.message });
+        abrirSalidas({ id: form.id, nombres: form.nombres, apellido_paterno: form.apellido_paterno }, e.message);
+      } else if (!e.errores) setErrores({ general: e.message || 'No pudimos guardar los datos.' });
       // Empleado repetido (409): además del campo marcado, el mensaje "Este empleado ya está registrado..." se ve junto al botón
       else setErrores({ ...e.errores, general: e.estado === 409 ? e.message : undefined });
     } finally {
       setGuardando(false);
+    }
+  }
+
+  // A1: botón "Restablecer clave" -> nueva contraseña temporal por correo (o en pantalla si el correo falla)
+  async function restablecerClave() {
+    const e = confirmarClave;
+    setCambiando(true);
+    try {
+      const r = await pedir(`/empleados/${e.id}/restablecer-clave`, { method: 'POST' });
+      setAviso({ ok: r.correo_enviado, texto: r.mensaje });
+      if (r.clave_temporal) setClaveMostrada({ nombre: e.nombres, correo: r.correo, clave: r.clave_temporal });
+    } catch (ex) {
+      setAviso({ ok: false, texto: ex.message || 'No pudimos restablecer la contraseña.' });
+    } finally {
+      setConfirmarClave(null);
+      setCambiando(false);
+    }
+  }
+
+  // A5: botón "Hacer principal" (solo lo ve el gerente principal, en las filas de otros gerentes activos)
+  async function transferirPrincipal() {
+    const e = confirmarPrincipal;
+    setCambiando(true);
+    try {
+      const r = await pedir(`/empleados/${e.id}/transferir-principal`, { method: 'POST' });
+      setAviso({ ok: true, texto: r.mensaje });
+      await cargar();
+    } catch (ex) {
+      setAviso({ ok: false, texto: ex.message || 'No pudimos transferir el rol de principal.' });
+    } finally {
+      setConfirmarPrincipal(null);
+      setCambiando(false);
+    }
+  }
+
+  // C3: botón "Salidas" de un guía (o automático si no se pudo desactivar / cambiarle el rol)
+  async function abrirSalidas(guia, motivo = '') {
+    setPanelSalidas({ guia, salidas: [], guias: [], elegidas: [], destino: '', cargando: true, motivo });
+    try {
+      const r = await pedir(`/empleados/${guia.id}/salidas`);
+      setPanelSalidas({ guia, salidas: r.salidas, guias: r.guias, elegidas: r.salidas.map((s) => s.id), destino: '', cargando: false, motivo });
+    } catch (ex) {
+      setPanelSalidas((p) => p && { ...p, cargando: false, error: ex.message || 'No pudimos cargar sus salidas.' });
+    }
+  }
+
+  // C3: botón "Reasignar" del panel: pasa las salidas marcadas al guía elegido
+  async function reasignar() {
+    const p = panelSalidas;
+    if (!p.destino) { setPanelSalidas({ ...p, error: 'Elige el guía que recibirá las salidas.' }); return; }
+    if (!p.elegidas.length) { setPanelSalidas({ ...p, error: 'Marca al menos una salida.' }); return; }
+    setPanelSalidas({ ...p, cargando: true, error: '' });
+    try {
+      const r = await pedir(`/empleados/${p.guia.id}/reasignar`, {
+        method: 'POST', body: JSON.stringify({ guia_id: p.destino, salidas: p.elegidas }),
+      });
+      setAviso({ ok: true, texto: `${r.mensaje}${r.quedan ? ` Le quedan ${r.quedan}.` : ' Ya no tiene salidas pendientes.'}` });
+      await abrirSalidas(p.guia, r.quedan ? '' : 'Listo: ya puedes desactivarlo o cambiarle el rol.');
+    } catch (ex) {
+      setPanelSalidas({ ...p, cargando: false, error: ex.message || 'No pudimos reasignar las salidas.' });
     }
   }
 
@@ -219,13 +313,17 @@ export default function AdminEmpleados() {
     const e = confirmar;
     setCambiando(true);
     try {
-      await pedir(`/empleados/${e.id}/${e.activo ? 'desactivar' : 'activar'}`, { method: 'POST' });
+      await pedir(`/empleados/${e.id}/${e.activo ? 'desactivar' : 'activar'}`, {
+        method: 'POST', body: JSON.stringify({ version: e.version }), // E4: versión leída
+      });
       setAviso({ ok: true, texto: e.activo ? `Se desactivó la cuenta de ${e.nombres}. Ya no puede ingresar al sistema.` : `Se activó la cuenta de ${e.nombres}.` });
       setConfirmar(null);
       await cargar();
     } catch (ex) {
       setAviso({ ok: false, texto: ex.message || 'No pudimos cambiar el estado de la cuenta.' });
       setConfirmar(null);
+      if (ex.codigo === 'GUIA_CON_SALIDAS') abrirSalidas(e, ex.message); // C3: reasignar sus salidas
+      if (ex.codigo === 'CONFLICTO') await cargar();                      // E4: ver los datos actuales
     } finally {
       setCambiando(false);
     }
@@ -250,6 +348,68 @@ export default function AdminEmpleados() {
 
       {/* ▸ 2. AVISO bajo el encabezado: verde ("Empleado creado...", "Se activó la cuenta...") o rojo si algo falló */}
       {aviso && <p className={aviso.ok ? 'vp-ok em-aviso' : 'vp-alerta em-aviso'} role="status">{aviso.texto}</p>}
+
+      {/* RECUADRO AMARILLO con la contraseña temporal (A1/A2): solo cuando el correo no salió; se muestra UNA vez */}
+      {claveMostrada && (
+        <div className="ad-panel em-clave" role="alert">
+          <strong>Contraseña temporal de {claveMostrada.nombre}</strong>
+          <p className="muted">No pudimos enviarla a {claveMostrada.correo}. Entrégasela en persona: al entrar, el sistema le pedirá crear la suya. No se volverá a mostrar.</p>
+          <code className="em-clave__valor">{claveMostrada.clave}</code>
+          <div className="ad-acciones">
+            <button type="button" className="btn sec sm" onClick={() => navigator.clipboard?.writeText(claveMostrada.clave)}>Copiar</button>
+            <button type="button" className="btn sm" onClick={() => setClaveMostrada(null)}>Ya la entregué</button>
+          </div>
+        </div>
+      )}
+
+      {/* PANEL "SALIDAS PENDIENTES DE <GUÍA>" (C3): lista con casillas, guía de destino y botón "Reasignar" */}
+      {panelSalidas && (
+        <section className="ad-panel em-salidas" aria-live="polite">
+          <div className="em-salidas__cabeza">
+            <h2>Salidas pendientes de {[panelSalidas.guia.nombres, panelSalidas.guia.apellido_paterno].filter(Boolean).join(' ')}</h2>
+            <button type="button" className="btn sec sm" onClick={() => setPanelSalidas(null)}>Cerrar</button>
+          </div>
+          {panelSalidas.motivo && <p className="muted">{panelSalidas.motivo}</p>}
+          {panelSalidas.cargando && <div className="skeleton" style={{ height: 80 }} />}
+          {!panelSalidas.cargando && panelSalidas.salidas.length === 0 && (
+            <p className="vp-ok">Este guía no tiene salidas pendientes.</p>
+          )}
+          {!panelSalidas.cargando && panelSalidas.salidas.length > 0 && (
+            <>
+              {/* Una fila por salida: casilla, paquete, fechas, etiqueta "En curso" / "Inactiva" y reservados */}
+              <ul className="em-salidas__lista">
+                {panelSalidas.salidas.map((s) => (
+                  <li key={s.id}>
+                    <label>
+                      <input type="checkbox" checked={panelSalidas.elegidas.includes(s.id)}
+                        onChange={(ev) => setPanelSalidas((p) => ({
+                          ...p, elegidas: ev.target.checked ? [...p.elegidas, s.id] : p.elegidas.filter((x) => x !== s.id),
+                        }))} />
+                      <span>
+                        <strong>{s.paquete || `Salida ${s.id}`}</strong>
+                        {s.en_curso && <span className="em-etiqueta em-etiqueta--curso">En curso</span>}
+                        {s.estado !== 'Activa' && <span className="em-etiqueta">{s.estado}</span>}
+                        <br /><span className="muted">{fechaCorta(s.fecha_inicio_viaje)} → {fechaCorta(s.fecha_fin)} · {s.reservados} reservado(s)</span>
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              {/* Guía que recibirá las salidas y botón "Reasignar" */}
+              <div className="em-salidas__accion">
+                <Campo etiqueta="Reasignar a" value={panelSalidas.destino}
+                  opciones={[{ valor: '', texto: panelSalidas.guias.length ? 'Elige un guía' : 'No hay otros guías activos' },
+                    ...panelSalidas.guias.map((g) => ({ valor: g.id, texto: g.nombre }))]}
+                  onChange={(ev) => setPanelSalidas((p) => ({ ...p, destino: ev.target.value, error: '' }))} />
+                <button type="button" className="btn" onClick={reasignar} disabled={panelSalidas.cargando || !panelSalidas.guias.length}>
+                  Reasignar {panelSalidas.elegidas.length} salida(s)
+                </button>
+              </div>
+            </>
+          )}
+          {panelSalidas.error && <p className="vp-alerta" role="alert">{panelSalidas.error}</p>}
+        </section>
+      )}
 
       {/* ▸ 3. FORMULARIO "Nuevo empleado" / "Editar empleado" (recuadro blanco; solo aparece cuando está abierto) */}
       {form && (
@@ -300,9 +460,9 @@ export default function AdminEmpleados() {
             )}
             {/* Casilla "Correo electrónico" */}
             <Campo etiqueta="Correo electrónico" type="email" value={form.correo} onChange={cambiar('correo')} error={errores.correo} maxLength={150} />
-            {/* Casilla "Confirmar correo electrónico" (solo al crear): no deja pegar, hay que escribirlo de nuevo.
-                Muestra "Los correos no coinciden..." al salir de la casilla y lo quita en cuanto coinciden. */}
-            {!form.id && (
+            {/* Casilla "Confirmar correo electrónico": al crear y, al editar, solo si se cambió el correo (D2).
+                No deja pegar, hay que escribirlo de nuevo. Muestra "Los correos no coinciden..." al salir de la casilla. */}
+            {(!form.id || cambioCorreo(form)) && (
               <Campo etiqueta="Confirmar correo electrónico" type="email" maxLength={150} autoComplete="off"
                 value={form.correo_confirmacion}
                 onChange={(ev) => {
@@ -439,6 +599,18 @@ export default function AdminEmpleados() {
                           {e.activo ? 'Desactivar' : 'Activar'}
                         </button>
                       )}
+                      {/* Botón "Salidas" (solo guías): ver y reasignar sus salidas pendientes (C3) */}
+                      {e.puede_gestionar && e.rol === 'Guia' && (
+                        <button type="button" className="btn sec sm" onClick={() => abrirSalidas(e)}>Salidas</button>
+                      )}
+                      {/* Botón "Restablecer clave": nueva contraseña temporal por correo (A1). No en tu fila ni en cuentas inactivas */}
+                      {e.puede_gestionar && !soyYo && e.activo && (
+                        <button type="button" className="btn sec sm" onClick={() => setConfirmarClave(e)}>Restablecer clave</button>
+                      )}
+                      {/* Botón "Hacer principal": solo lo ve el gerente principal, en otros gerentes activos (A5) */}
+                      {datos?.es_principal && e.rol === 'Administrador' && !e.principal && e.activo && (
+                        <button type="button" className="btn sec sm" onClick={() => setConfirmarPrincipal(e)}>Hacer principal</button>
+                      )}
                     </div></td>
                   </tr>
                 );
@@ -468,6 +640,54 @@ export default function AdminEmpleados() {
         ) : (
           <p><strong>{confirmar?.nombres} {confirmar?.apellido_paterno}</strong> podrá volver a iniciar sesión con su contraseña.</p>
         )}
+      </Confirmar>
+
+      {/* ▸ 7. VENTANA "¿Dar acceso de Gerente?" / "¿Quitar el rol de Gerente?" antes de guardar (E2) */}
+      <Confirmar
+        abierto={confirmarRol}
+        titulo={form?.rol === 'Administrador' ? '¿Dar acceso de Gerente?' : '¿Quitar el rol de Gerente?'}
+        confirmar={form?.rol === 'Administrador' ? 'Sí, dar acceso de Gerente' : 'Sí, quitar el rol'}
+        volver="No, volver"
+        peligro
+        ocupado={guardando}
+        onConfirmar={() => guardar()}
+        onCerrar={() => setConfirmarRol(false)}
+      >
+        {form?.rol === 'Administrador' ? (
+          <p><strong>{form?.nombres} {form?.apellido_paterno}</strong> tendrá acceso a todo el sistema: caja, catálogo,
+            empleados y reclamos. Solo el gerente principal puede quitárselo después.</p>
+        ) : (
+          <p><strong>{form?.nombres} {form?.apellido_paterno}</strong> dejará de ser Gerente y solo verá las opciones de su nuevo rol.</p>
+        )}
+      </Confirmar>
+
+      {/* ▸ 8. VENTANA "¿Restablecer la contraseña?" (A1) */}
+      <Confirmar
+        abierto={!!confirmarClave}
+        titulo="¿Restablecer la contraseña?"
+        confirmar="Sí, restablecer"
+        volver="No, volver"
+        ocupado={cambiando}
+        onConfirmar={restablecerClave}
+        onCerrar={() => setConfirmarClave(null)}
+      >
+        <p>Enviaremos una contraseña temporal a <strong>{confirmarClave?.correo}</strong>. La contraseña actual de
+          <strong> {confirmarClave?.nombres} {confirmarClave?.apellido_paterno}</strong> dejará de servir y, al entrar, deberá crear una nueva.</p>
+      </Confirmar>
+
+      {/* ▸ 9. VENTANA "¿Transferir el rol de gerente principal?" (A5) */}
+      <Confirmar
+        abierto={!!confirmarPrincipal}
+        titulo="¿Transferir el rol de gerente principal?"
+        confirmar="Sí, transferir"
+        volver="No, volver"
+        peligro
+        ocupado={cambiando}
+        onConfirmar={transferirPrincipal}
+        onCerrar={() => setConfirmarPrincipal(null)}
+      >
+        <p><strong>{confirmarPrincipal?.nombres} {confirmarPrincipal?.apellido_paterno}</strong> pasará a ser el gerente principal:
+          gestionará a los demás gerentes y podrá transferir este rol. Tú seguirás como gerente, pero ya no podrás editar a otros gerentes.</p>
       </Confirmar>
     </main>
   );
