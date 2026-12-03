@@ -35,7 +35,6 @@ import { NACIONALIDADES, nombreNacionalidad } from '../../utils/nacionalidades.j
 // Valores iniciales de las casillas del formulario "Nuevo empleado" (todas vacías, rol Recepcionista)
 const VACIO = {
   nombres: '', apellido_paterno: '', apellido_materno: '', tipo_documento: 'DNI', numero_documento: '', nacionalidad: '',
-  declaracion_jurada: false, // casilla de declaración jurada (solo pasaporte o CPP)
   correo: '', correo_confirmacion: '', telefono: '', rol: 'Recepcionista',
 };
 
@@ -62,12 +61,6 @@ const normalCorreo = (c) => String(c || '').trim().toLowerCase();
 // D5: nombres y apellidos con letras (tildes, ñ), espacios, apóstrofos, puntos y guiones. Igual que el Backend.
 const RE_NOMBRE = /^\p{L}[\p{L}\p{M} '’.-]*$/u;
 // ¿Cambió el correo al editar? (D2: entonces también se escribe dos veces)
-// Pasaporte y CPP no tienen consulta oficial: el gerente declara bajo juramento que revisó el documento ORIGINAL
-// (CP-04). Al crear siempre; al editar solo si cambió el documento, los nombres o los apellidos. Igual que el Backend.
-const SIN_CONSULTA_OFICIAL = ['PASAPORTE', 'CPP'];
-const CAMPOS_IDENTIDAD = ['tipo_documento', 'numero_documento', 'nombres', 'apellido_paterno', 'apellido_materno'];
-const pideDeclaracion = (f) => SIN_CONSULTA_OFICIAL.includes(f.tipo_documento) &&
-  (!f.id || CAMPOS_IDENTIDAD.some((k) => String(f[k] || '').trim().toUpperCase() !== String(f.identidad_original?.[k] || '').trim().toUpperCase()));
 const cambioCorreo = (f) => Boolean(f.id) && normalCorreo(f.correo) !== normalCorreo(f.correo_original);
 const fechaCorta = (v) => (v ? new Date(v).toLocaleString('es-PE', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Lima' }) : '—');
 
@@ -155,8 +148,6 @@ export default function AdminEmpleados() {
       correo: e.correo || '', telefono: e.telefono || '', rol: e.rol,
       // D2 / E2 / E4: valores originales (correo y rol) y la versión leída, para detectar cambios y conflictos
       correo_original: e.correo || '', correo_confirmacion: '', rol_original: e.rol, version: e.version,
-      declaracion_jurada: false,
-      identidad_original: Object.fromEntries(CAMPOS_IDENTIDAD.map((k) => [k, e[k] || ''])), // para saber si cambió el documento
     });
     setErrores({});
     setBusqDoc({ estado: 'idle', msg: '' });
@@ -207,9 +198,6 @@ export default function AdminEmpleados() {
     else if (!doc.re.test(f.numero_documento.trim())) n.numero_documento = doc.msg;
     // Con documento extranjero se elige la nacionalidad
     if (!esDni && !f.nacionalidad) n.nacionalidad = 'Elige la nacionalidad.';
-    if (pideDeclaracion(f) && !f.declaracion_jurada) {
-      n.declaracion_jurada = 'Para pasaporte o CPP, confirma que revisaste el documento original y que los datos ingresados coinciden con él.';
-    }
     if (!RE_CORREO.test(f.correo.trim())) n.correo = 'Escribe un correo válido.';
     const conf = errorConfirmacion(f);
     if (conf) n.correo_confirmacion = conf;
@@ -231,7 +219,7 @@ export default function AdminEmpleados() {
     setConfirmarRol(false);
     setGuardando(true);
     try {
-      const { id, correo_original: _c, rol_original: _r, identidad_original: _i, ...cuerpo } = form;
+      const { id, correo_original: _c, rol_original: _r, ...cuerpo } = form;
       const r = await pedir(id ? `/empleados/${id}` : '/empleados', {
         method: id ? 'PUT' : 'POST',
         body: JSON.stringify(cuerpo),
@@ -541,25 +529,6 @@ export default function AdminEmpleados() {
                 ? 'El carné de extranjería se verifica en Migraciones: los nombres y apellidos deben coincidir con el documento.'
                 : 'Este documento no tiene consulta oficial: revisa el documento original y escribe los datos tal como figuran en él.'}
           </p>
-          {/* CASILLA DE DECLARACIÓN JURADA (CP-04): solo con pasaporte o CPP (al editar, si cambió el documento o el nombre).
-              Sin marcarla no se puede guardar; queda anotado qué gerente la marcó y cuándo. */}
-          {pideDeclaracion(form) && (
-            <div className={'em-declara' + (errores.declaracion_jurada ? ' em-declara--error' : '')}>
-              <label>
-                <input type="checkbox" checked={!!form.declaracion_jurada}
-                  onChange={(ev) => {
-                    const marcada = ev.target.checked;
-                    setForm((f) => ({ ...f, declaracion_jurada: marcada }));
-                    if (marcada) setErrores((e) => ({ ...e, declaracion_jurada: undefined }));
-                  }} />
-                <span>
-                  Declaro bajo juramento que revisé el <strong>{DOCS[form.tipo_documento]?.corto} original</strong> de este empleado
-                  y que los datos ingresados coinciden con él. Esta declaración queda registrada a mi nombre.
-                </span>
-              </label>
-              {errores.declaracion_jurada && <p className="vp-error" role="alert">{errores.declaracion_jurada}</p>}
-            </div>
-          )}
           {/* Mensaje rojo junto a los botones: "Este empleado ya está registrado..." u otro error al guardar */}
           {errores.general && <p className="vp-alerta" role="alert">{errores.general}</p>}
 

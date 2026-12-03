@@ -65,8 +65,3 @@
 /* Lista de salidas pendientes dentro de la ventana "Aún no puedes desactivar a …" */
 .em-dialogo-salidas{margin:0;padding-left:18px;display:grid;gap:4px;font-size:14px}
 
-/* Casilla de declaración jurada del gerente (pasaporte o CPP, CP-04): recuadro amarillo claro; rojo si falta marcarla */
-.em-declara{display:grid;gap:6px;padding:12px 14px;border:1px solid var(--warn);border-radius:var(--radio-s);background:var(--warn-bg)}
-.em-declara label{display:flex;gap:10px;align-items:flex-start;font-size:14px;color:var(--ink);cursor:pointer}
-.em-declara input{width:18px;height:18px;margin-top:2px;flex:none}
-.em-declara--error{border-color:var(--error);background:var(--error-bg)}
