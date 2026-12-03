@@ -102,7 +102,7 @@ async function contexto(req) {
     principal,
     rolesVisibles: [...ROLES_EMPLEADO, GERENTE],                               // todos ven a los gerentes
     rolesGestionables: esPrincipal ? [...ROLES_EMPLEADO, GERENTE] : ROLES_EMPLEADO, // solo el principal los edita
-    rolesAsignables: [...ROLES_EMPLEADO, GERENTE] , ROLES_EMPLEADO,
+    rolesAsignables: esPrincipal ? [...ROLES_EMPLEADO, GERENTE] : ROLES_EMPLEADO,
   };
 }
 
