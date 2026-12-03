@@ -17,6 +17,12 @@ import { NACIONALIDADES, nombreNacionalidad } from '../../utils/nacionalidades.j
 // Peruanos con DNI (verificado en RENIEC) y extranjeros con carné de extranjería (verificado en Migraciones),
 // pasaporte o CPP (sin consulta oficial: el gerente coteja el documento físico). Mismas reglas que empleados.routes.js.
 //
+// Casos de prueba de la HU-010 que se ven en esta pantalla:
+//   CP-01/02 filtros y buscador · CP-03/04/05 formulario "Nuevo empleado" · CP-07 ventana "¿Dar acceso de Gerente?"
+//   CP-08 "Editar" en gerentes · CP-09 "Hacer principal" · CP-10/12/13 "Desactivar" / "Activar"
+//   CP-11 ventana "Aún no puedes desactivar a…" y panel "Salidas pendientes" · CP-14 "Restablecer clave"
+// La lógica y las validaciones están en el servidor: backend-turismo/src/rutas/empleados.routes.js
+//
 // De arriba hacia abajo, la pantalla muestra:
 //   1. Encabezado: título "Empleados", descripción y botón "Nuevo empleado"
 //   2. Aviso verde/rojo con el resultado de la última acción

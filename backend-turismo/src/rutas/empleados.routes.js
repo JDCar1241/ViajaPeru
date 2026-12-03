@@ -42,13 +42,30 @@ import { NACIONALIDADES } from '../utils/nacionalidades.js';
 //   POST  /api/empleados/:id/transferir-principal solo el principal, hacia otro gerente activo
 //   GET   /api/empleados/:id/salidas              salidas pendientes de un guía (para reasignarlas)
 //   POST  /api/empleados/:id/reasignar            { guia_id, salidas?: [ids] }  pasa esas salidas a otro guía
+//
+// Dónde se cumple cada caso de prueba de la HU-010 (pruebas en backend-turismo/test/hu-010-roles-y-permisos.test.js):
+//   CP-01/02 filtro de la tabla ............ react-turismo/src/utils/empleados.js (filtrarEmpleados)
+//   CP-03    registro con DNI ............... POST /  + verificarIdentidad + enviarCredenciales
+//   CP-04    registro de extranjero ......... validar (nacionalidad) + verificarIdentidad (CE en Migraciones)
+//   CP-05    datos inválidos o repetidos .... validar + errorConfirmacionCorreo + duplicado + verificarIdentidad
+//   CP-06    contraseña temporal ............ debe_cambiar_clave: true al crear (lo exige auth.middleware.js)
+//   CP-07    dar o quitar el rol Gerente .... contexto (rolesAsignables) + confirmación en la pantalla (tocaGerente)
+//   CP-08    el principal edita gerentes .... empleadoGestionable (rolesGestionables) + PUT /:id
+//   CP-09    transferir el principal ........ POST /:id/transferir-principal
+//   CP-10    desactivarse / cambiarse el rol  PUT /:id y cambiarEstado (comprobaciones de "a sí mismo" y del principal)
+//   CP-11    guía con salidas pendientes .... salidasPendientesDeGuia + guiaConSalidas + GET /:id/salidas + POST /:id/reasignar
+//   CP-12    desactivado intenta entrar ..... cambiarEstado (bloqueo en Supabase Auth) + login y middleware (auth)
+//   CP-13    reactivar ...................... cambiarEstado(activo = true)
+//   CP-14    restablecer contraseña ......... POST /:id/restablecer-clave
 const router = Router();
 
 const GERENTE = 'Administrador';
 router.use(requiereSesion([GERENTE]));
 router.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
+// Roles que cualquier gerente puede crear y gestionar (el rol Gerente solo lo maneja el principal)
 const ROLES_EMPLEADO = ['Recepcionista', 'Guia'];
+// Columnas de perfiles que se leen de cada empleado
 const CAMPOS = 'id, nombres, apellido_paterno, apellido_materno, tipo_documento, numero_documento, nacionalidad, correo, telefono, rol, activo, creado_en, actualizado_en';
 // Documentos aceptados para el personal. CPP solo existe aquí (los clientes no lo usan: ver DOCUMENTOS en comunes.js).
 // Longitud del CPP: supuesto del equipo, igual que la del carné de extranjería.
@@ -75,6 +92,7 @@ async function idGerentePrincipal() {
   return data?.id || null;
 }
 
+// Qué puede hacer el gerente que hace la petición: ¿es el principal?, qué roles ve, gestiona y asigna (CP-07, CP-08)
 async function contexto(req) {
   const principal = await idGerentePrincipal();
   const esPrincipal = principal === req.usuario.id;
@@ -96,6 +114,7 @@ const mismaVersion = (a, b) => {
 export const MSG_CONFLICTO = 'Otro gerente modificó este empleado mientras lo tenías abierto. Revisa los datos actualizados y vuelve a intentarlo.';
 const conflicto = (res) => res.status(409).json({ error: MSG_CONFLICTO, mensaje: MSG_CONFLICTO, codigo: 'CONFLICTO' });
 
+// Fila de la tabla "Empleados" tal como la recibe la pantalla (puede_gestionar decide si ve "Editar", "Desactivar"...)
 const aEmpleado = (p, principal, gestionables = ROLES_EMPLEADO) => ({
   id: p.id,
   nombres: p.nombres || '',
@@ -125,13 +144,16 @@ function claveTemporal() {
   return c.join('');
 }
 
+// Evita que un dato con "<" o ">" se convierta en HTML dentro de los correos
 const escapar = (v) =>
   String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 const NOMBRE_ROL = { Administrador: 'Gerente', Recepcionista: 'Recepcionista', Guia: 'Guía turístico' };
+// Dirección de la web (para el enlace "Iniciar sesión" de los correos)
 const urlFront = () => (process.env.FRONT_URL || process.env.CORS_ORIGIN || '').replace(/\/$/, '');
 
 // Correo con las credenciales temporales (alta de la cuenta o contraseña restablecida). true si se envió.
+// CP-03 / CP-14
 async function enviarCredenciales({ correo, nombres, rol }, clave, restablecida = false) {
   const front = urlFront();
   try {
@@ -168,7 +190,7 @@ async function enviarCredenciales({ correo, nombres, rol }, clave, restablecida 
   }
 }
 
-// Valida los datos del formulario.
+// Valida los datos del formulario (CP-04, CP-05, CP-07). Devuelve { errores } por campo o { datos } listos para guardar.
 function validar(b, rolesAsignables) {
   const errores = {};
   const nombres = txt(b.nombres);
@@ -223,6 +245,7 @@ function errorConfirmacionCorreo(b) {
   return null;
 }
 
+// 400 con un mensaje por campo: la pantalla los muestra en rojo debajo de cada casilla (CP-05)
 const conErrores = (res, errores) =>
   res.status(400).json({ error: 'Revisa los datos marcados.', mensaje: 'Revisa los datos marcados.', errores });
 
@@ -234,6 +257,7 @@ export const MSG_CORREO_DE_CLIENTE =
 
 // ¿Ya hay otra cuenta de PERSONAL con ese documento, o cualquier cuenta con ese correo?
 // D1: el documento puede repetirse entre una cuenta de cliente y una de empleado (la misma persona).
+// CP-05: documento o correo ya registrados
 async function duplicado({ tipo_documento, numero_documento, correo }, excluirId = null) {
   let q1 = supabase.from('perfiles').select('id').eq('tipo_documento', tipo_documento).eq('numero_documento', numero_documento).neq('rol', 'Cliente');
   let q2 = supabase.from('perfiles').select('id, rol').eq('correo', correo);
@@ -259,6 +283,7 @@ const repetido = (res, errores) => {
 
 // Verifica el DNI (RENIEC) o el carné de extranjería (Migraciones). Pasaporte y CPP no tienen consulta oficial.
 // Devuelve null si está bien o { errores } / { servicio }.
+// CP-03 / CP-04 / CP-05
 async function verificarIdentidad(d) {
   if (d.tipo_documento !== 'DNI' && d.tipo_documento !== 'CE') return null;
   let v;
@@ -297,6 +322,7 @@ function respuestaIdentidad(res, r) {
 
 // C1 / C2: salidas PENDIENTES de un guía: no canceladas y que todavía no terminan (futuras o EN CURSO),
 // estén activas o inactivas (una inactiva se puede reactivar más adelante).
+// CP-11
 async function salidasPendientesDeGuia(id) {
   const ahora = new Date().toISOString();
   const { data, error } = await supabase
@@ -326,6 +352,7 @@ const guiaConSalidas = (res, salidas, accion) => {
 };
 
 // Carga el empleado y comprueba que quien pide puede gestionarlo
+// (404 si no existe, 403 si es un gerente y quien pide no es el principal: CP-08)
 async function empleadoGestionable(req, res, ctx) {
   const id = String(req.params.id || '');
   if (!/^[0-9a-f-]{36}$/i.test(id)) { fallo(res, 400, 'El empleado no es válido.'); return null; }
@@ -344,6 +371,7 @@ const versionDistinta = (req, actual) =>
   req.body?.version !== undefined && !mismaVersion(req.body.version, versionDe(actual));
 
 // ---------------- GET /api/empleados ----------------
+// Lista de la tabla "Empleados" (todos los gerentes ven a todo el personal; CP-01/02 se filtran en la pantalla)
 router.get('/', async (req, res, next) => {
   try {
     const ctx = await contexto(req);
@@ -361,6 +389,7 @@ router.get('/', async (req, res, next) => {
 });
 
 // ---------------- POST /api/empleados ----------------
+// Botón "Crear empleado" (CP-03, CP-04, CP-05, CP-06, CP-07)
 router.post('/', async (req, res, next) => {
   try {
     const ctx = await contexto(req);
@@ -415,6 +444,7 @@ router.post('/', async (req, res, next) => {
 });
 
 // ---------------- PUT /api/empleados/:id ----------------
+// Botón "Guardar cambios" (CP-07, CP-08, CP-10, CP-11)
 router.put('/:id', async (req, res, next) => {
   try {
     const ctx = await contexto(req);
@@ -483,6 +513,7 @@ router.put('/:id', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// D2: correo al anterior y al nuevo cuando el gerente cambia el correo de un empleado
 function avisarCambioCorreo(d, anterior) {
   const html = (destino) => `
     <div style="font-family:Arial,sans-serif;color:#0F1B2D;max-width:600px;margin:auto">
@@ -500,6 +531,7 @@ function avisarCambioCorreo(d, anterior) {
 }
 
 // ---------------- Activar / desactivar ----------------
+// Botones "Desactivar" / "Activar" (CP-10, CP-11, CP-12, CP-13)
 async function cambiarEstado(req, res, next, activo) {
   try {
     const ctx = await contexto(req);
@@ -538,7 +570,7 @@ async function cambiarEstado(req, res, next, activo) {
 router.post('/:id/desactivar', (req, res, next) => cambiarEstado(req, res, next, false));
 router.post('/:id/activar', (req, res, next) => cambiarEstado(req, res, next, true));
 
-// ---------------- A1: POST /api/empleados/:id/restablecer-clave ----------------
+// ---------------- A1: POST /api/empleados/:id/restablecer-clave ----------------  (CP-14)
 // Nueva contraseña temporal para un empleado que olvidó la suya o no recibió el correo de bienvenida.
 // Al entrar con ella, el sistema le obliga a crear su propia contraseña (debe_cambiar_clave).
 router.post('/:id/restablecer-clave', async (req, res, next) => {
@@ -568,7 +600,8 @@ router.post('/:id/restablecer-clave', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-// ---------------- A5: POST /api/empleados/:id/transferir-principal ----------------
+// ---------------- A5: POST /api/empleados/:id/transferir-principal ----------------  (CP-09)
+// Botón "Hacer principal": solo el principal, hacia otro gerente activo; atómico en la base (25-hu010-mejoras.sql)
 router.post('/:id/transferir-principal', async (req, res, next) => {
   try {
     const ctx = await contexto(req);
@@ -607,7 +640,8 @@ router.post('/:id/transferir-principal', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-// ---------------- C3: salidas de un guía y reasignación ----------------
+// ---------------- C3: salidas de un guía y reasignación ----------------  (CP-11)
+// Guías activos a quienes se pueden reasignar las salidas (lista "Reasignar a" del panel)
 async function guiasActivos(excluirId) {
   const { data, error } = await supabase
     .from('perfiles').select('id, nombres, apellido_paterno, apellido_materno')

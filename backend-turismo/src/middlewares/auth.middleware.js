@@ -91,7 +91,7 @@ export const MSG_DESACTIVADA = 'Tu cuenta está desactivada. Comunícate con el 
 export const MSG_ROL_CAMBIADO = 'Tus permisos cambiaron. Inicia sesión de nuevo para ver tus nuevas opciones.';
 export const MSG_DEBE_CAMBIAR_CLAVE = 'Antes de continuar debes crear tu propia contraseña.';
 
-// A3: con la contraseña temporal solo se puede cambiar la contraseña o cerrar sesión
+// A3 (HU-010 CP-06): con la contraseña temporal solo se puede cambiar la contraseña o cerrar sesión
 const RUTAS_SIN_CAMBIAR_CLAVE = ['/api/auth/cambiar-clave', '/api/auth/logout'];
 const permitidaSinCambiarClave = (req) => RUTAS_SIN_CAMBIAR_CLAVE.some((r) => (req.originalUrl || '').startsWith(r));
 
@@ -115,7 +115,7 @@ export const requiereSesion = (rolesPermitidos = null) => async (req, res, next)
       const perfil = await obtenerPerfil(data.user.id);
       if (!perfil) return fallo(res, 403, 'Tu usuario no tiene un rol asignado.');
       // TUR-57: una cuenta desactivada pierde el acceso de inmediato (al desactivarla se borran las sesiones recordadas)
-      // B1: el Front cierra la sesión y muestra el aviso en "Iniciar sesión"
+      // B1 (HU-010 CP-12): el Front cierra la sesión y muestra el aviso en "Iniciar sesión"
       if (perfil.activo === false) return conCodigo(res, 403, 'CUENTA_DESACTIVADA', MSG_DESACTIVADA);
       // Sesión única: si la cuenta inició sesión en otro dispositivo, este token ya no sirve
       const { sesion } = datosToken(token);

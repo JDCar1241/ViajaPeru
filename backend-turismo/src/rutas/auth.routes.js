@@ -109,6 +109,7 @@ router.post('/login', limitarLogin, async (req, res, next) => {
 
     const perfil = await obtenerPerfil(data.user.id);
     if (!perfil) return fallo(res, 403, 'Tu usuario no tiene un rol asignado.');
+    // HU-010 CP-12: un empleado desactivado no entra aunque su contraseña sea correcta
     if (perfil.activo === false) return fallo(res, 403, MSG_DESACTIVADA);
 
     // Sesión única ("la última gana"): esta pasa a ser la única válida; si otra seguía abierta, se cierra
