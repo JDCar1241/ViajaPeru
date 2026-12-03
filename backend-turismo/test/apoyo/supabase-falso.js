@@ -107,7 +107,7 @@ export function crearSupabaseFalso() {
             nombres: s.perfil.nombres || 'Usuario',
             apellido_paterno: s.perfil.apellido_paterno || 'Prueba',
             activo: s.perfil.activo !== false,
-            debe_cambiar_clave: false,
+            debe_cambiar_clave: s.perfil.debe_cambiar_clave === true,
             sesion_activa: s.perfil.sesion_activa ?? null, // sesión única (24-sesion-unica.sql)
             sesion_expira: s.perfil.sesion_expira ?? null,
           });

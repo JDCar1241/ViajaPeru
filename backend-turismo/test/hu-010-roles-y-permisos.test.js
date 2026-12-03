@@ -81,6 +81,10 @@ beforeEach(() => {
       bd.cambiarPerfil(id, q.valores); // activo, sesion_activa... llegan también a las sesiones abiertas
       return ok(p || null);
     }
+    // "¿Olvidaste tu contraseña?": cuenta por correo
+    if (q.valorEq('correo') && q.columnas !== 'id' && q.columnas !== 'id, rol') {
+      return ok([...personal, ...clientes].find((p) => p.correo === q.valorEq('correo')) || null);
+    }
     // Gerente principal: el marcado en es_principal o, si no hay, la cuenta Administrador más antigua
     if (q.valorEq('es_principal') === true) return ok(principalMarcado ? { id: principalMarcado } : null);
     if (q.columnas === 'id' && q.valorEq('rol') === 'Administrador') return ok({ id: principal.id });
