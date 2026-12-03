@@ -10,7 +10,7 @@ import { bd, ok, err, correo, factiliza, reiniciar, usuario, crearApp, ErrorServ
 
 const { requiereSesion, olvidarSesiones, MSG_DESACTIVADA, MSG_OTRA_SESION } = await import('../src/middlewares/auth.middleware.js');
 const { claveSegura } = await import('../src/utils/comunes.js');
-const { default: empleados, MSG_REPITE_CORREO, MSG_CORREOS_DISTINTOS } = await import('../src/rutas/empleados.routes.js');
+const { default: empleados, MSG_REPITE_CORREO, MSG_CORREOS_DISTINTOS, MSG_DECLARACION } = await import('../src/rutas/empleados.routes.js');
 const { default: guia } = await import('../src/rutas/guia.routes.js');
 const { default: cobros } = await import('../src/rutas/cobros.routes.js');
 const { default: catalogo } = await import('../src/rutas/admin-catalogo.routes.js');
@@ -212,6 +212,35 @@ describe('CP-03 · Registro de un empleado peruano con DNI y datos válidos y ú
 });
 
 describe('CP-04 · Registro de un empleado extranjero con carné de extranjería, pasaporte o CPP', () => {
+  test('pasaporte o CPP: sin la declaración jurada del gerente no se crea la cuenta', async () => {
+    for (const tipo_documento of ['PASAPORTE', 'CPP']) {
+      const r = await crear({ ...EXTRANJERO, tipo_documento, numero_documento: 'X12345678' });
+      assert.equal(r.status, 400, tipo_documento);
+      assert.equal(r.cuerpo.errores.declaracion_jurada, MSG_DECLARACION);
+    }
+    assert.equal(personal.length, 3);
+  });
+
+  test('queda anotado cómo se verificó el documento, quién lo hizo y cuándo', async () => {
+    await crear({ ...EXTRANJERO, tipo_documento: 'PASAPORTE', numero_documento: 'X1234567', declaracion_jurada: true });
+    const pasaporte = personal.at(-1);
+    assert.equal(pasaporte.verificacion_documento, 'DECLARACION_JURADA');
+    assert.equal(pasaporte.verificado_por, principal.id);
+    assert.ok(pasaporte.verificado_en);
+    await crear({ ...EXTRANJERO, correo: 'c2@viajaperu.pe', correo_confirmacion: 'c2@viajaperu.pe', tipo_documento: 'CE', numero_documento: 'CE0012345' });
+    assert.equal(personal.at(-1).verificacion_documento, 'MIGRACIONES');
+    await crear(NUEVO);
+    assert.equal(personal.at(-1).verificacion_documento, 'RENIEC');
+  });
+
+  test('al editar solo el teléfono de alguien con pasaporte no se vuelve a pedir la declaración', async () => {
+    Object.assign(personal[2], { tipo_documento: 'PASAPORTE', numero_documento: 'X7654321', nacionalidad: 'VEN', apellido_materno: null });
+    const r = await editar(guiaU.id, { ...datosGuia(), apellido_materno: '', telefono: '+51955555555' });
+    assert.equal(r.status, 200);
+    const r2 = await editar(guiaU.id, { ...datosGuia(), apellido_materno: '', numero_documento: 'X0000001' }); // cambió el documento
+    assert.equal(r2.cuerpo.errores.declaracion_jurada, MSG_DECLARACION);
+  });
+
   test('con carné de extranjería: se verifica en Migraciones y no exige apellido materno', async () => {
     const r = await crear({ ...EXTRANJERO, tipo_documento: 'CE', numero_documento: 'ce0012345' });
     assert.equal(r.status, 201);
@@ -229,10 +258,10 @@ describe('CP-04 · Registro de un empleado extranjero con carné de extranjería
   });
 
   test('con pasaporte o CPP: sin consulta oficial (el gerente coteja el documento físico)', async () => {
-    let r = await crear({ ...EXTRANJERO, tipo_documento: 'PASAPORTE', numero_documento: 'X1234567' });
+    let r = await crear({ ...EXTRANJERO, tipo_documento: 'PASAPORTE', numero_documento: 'X1234567', declaracion_jurada: true });
     assert.equal(r.status, 201);
     r = await crear({ ...EXTRANJERO, correo: 'ana@viajaperu.pe', correo_confirmacion: 'ana@viajaperu.pe', nombres: 'Ana',
-      tipo_documento: 'CPP', numero_documento: '001234567' });
+      tipo_documento: 'CPP', numero_documento: '001234567', declaracion_jurada: true });
     assert.equal(r.status, 201);
     assert.equal(personal.at(-1).tipo_documento, 'CPP');
     assert.equal(factiliza.consultarPersona.llamadas.length, 0);
@@ -275,7 +304,7 @@ describe('CP-05 · Registro de empleado con datos inválidos o datos de identifi
     assert.match(r.cuerpo.errores.apellido_paterno, /solo puede tener letras/);
     // Tildes, ñ, apóstrofos y guiones sí
     const ok2 = await app.pedir('POST', '/api/empleados', { token: principal.token, body: {
-      ...NUEVO, tipo_documento: 'PASAPORTE', numero_documento: 'X1234567', nacionalidad: 'IRL',
+      ...NUEVO, tipo_documento: 'PASAPORTE', numero_documento: 'X1234567', nacionalidad: 'IRL', declaracion_jurada: true,
       nombres: 'María José', apellido_paterno: "O'Neill-Peña", apellido_materno: '' } });
     assert.equal(ok2.status, 201);
   });
