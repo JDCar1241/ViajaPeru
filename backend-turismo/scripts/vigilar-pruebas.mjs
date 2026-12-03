@@ -1,4 +1,6 @@
-// Corre TODAS las pruebas unitarias cada vez que se guarda un archivo de src/ o test/ y muestra un resultado claro:
+// Corre TODAS las pruebas unitarias cada vez que se guarda un archivo del backend (src/, test/) o de las reglas de
+// pantalla que también se prueban (react-turismo/src/utils/, p. ej. el filtro de Empleados: HU-010 CP-01 y CP-02)
+// y muestra un resultado claro:
 //   ✅ 177 de 177 pruebas pasan          (todo bien: GitDoc podrá subir el cambio)
 //   ❌ 2 de 177 pruebas FALLAN            (con el nombre de cada una: GitDoc no podrá subir hasta corregirlas)
 //
@@ -11,7 +13,12 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const raiz = join(dirname(fileURLToPath(import.meta.url)), '..'); // backend-turismo
-const CARPETAS = ['src', 'test'];
+// [carpeta a vigilar, nombre que se muestra]
+const CARPETAS = [
+  [join(raiz, 'src'), 'src'],
+  [join(raiz, 'test'), 'test'],
+  [join(raiz, '..', 'react-turismo', 'src', 'utils'), 'react-turismo/src/utils'],
+];
 const ESPERA_MS = 400; // agrupa varios guardados seguidos en una sola corrida
 
 const VERDE = '\x1b[32m', ROJO = '\x1b[31m', GRIS = '\x1b[90m', NEGRITA = '\x1b[1m', FIN = '\x1b[0m';
@@ -53,16 +60,16 @@ function correr(motivo) {
       console.log(`${GRIS}Detalle completo:  cd backend-turismo && npm test${FIN}`);
       if (!total) console.log(salida.slice(-2000)); // error antes de correr las pruebas (p. ej. de sintaxis)
     }
-    console.log(`${GRIS}\nVigilando src/ y test/ ... (guarda un archivo para volver a probar)${FIN}`);
+    console.log(`${GRIS}\nVigilando backend (src/, test/) y react-turismo/src/utils/ ... (guarda un archivo para volver a probar)${FIN}`);
     if (pendiente) { pendiente = false; correr('Hubo más cambios'); }
   });
 }
 
-for (const carpeta of CARPETAS) {
-  watch(join(raiz, carpeta), { recursive: true }, (_evento, archivo) => {
-    if (!archivo || !/\.(js|mjs|json)$/.test(archivo)) return;
+for (const [carpeta, nombre] of CARPETAS) {
+  watch(carpeta, { recursive: true }, (_evento, archivo) => {
+    if (!archivo || !/\.(js|jsx|mjs|json)$/.test(archivo)) return;
     clearTimeout(temporizador);
-    temporizador = setTimeout(() => correr(`Guardaste ${carpeta}/${archivo.replace(/\\/g, '/')}`), ESPERA_MS);
+    temporizador = setTimeout(() => correr(`Guardaste ${nombre}/${archivo.replace(/\\/g, '/')}`), ESPERA_MS);
   });
 }
 

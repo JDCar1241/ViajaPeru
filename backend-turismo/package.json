@@ -13,6 +13,7 @@
     "test": "node --test --experimental-test-module-mocks --no-warnings \"test/**/*.test.js\"",
     "prepare": "git config core.hooksPath .githooks || exit 0",
     "test:vigilar": "node scripts/vigilar-pruebas.mjs",
+    "test:hu": "node scripts/probar-hu.mjs",
     "test:watch": "node --test --watch --experimental-test-module-mocks --no-warnings \"test/**/*.test.js\"",
     "probar": "node scripts/probar-api.mjs",
     "probar:concurrencia": "node scripts/probar-concurrencia.mjs"
