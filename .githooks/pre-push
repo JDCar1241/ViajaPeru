@@ -3,32 +3,49 @@
 # Si alguna falla, el push se cancela: los commits se quedan en tu PC y suben en el siguiente push,
 # cuando todas las pruebas pasen.
 #
-# Se activa una sola vez por cada PC con:   git config core.hooksPath .githooks
+# Cada verificación queda anotada en .git/pre-push.log (fecha, resultado y, si falló, qué pruebas).
+# En VS Code el detalle también se ve en: Ver > Salida > Git.
+#
+# Se activa una sola vez por cada PC con:   git config core.hooksPath .githooks   (o npm install en backend-turismo)
 # Saltarlo (solo en una emergencia):        git push --no-verify
 
 raiz="$(git rev-parse --show-toplevel)" || exit 1
-cd "$raiz/backend-turismo" || { echo "pre-push: no se encontró la carpeta backend-turismo"; exit 1; }
+registro="$(git rev-parse --git-dir)/pre-push.log"
+case "$registro" in /*|?:*) ;; *) registro="$raiz/$registro" ;; esac
+anotar() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" >> "$registro"; }
+
+cd "$raiz/backend-turismo" || { echo "pre-push: no se encontró la carpeta backend-turismo"; anotar "CANCELADO: falta backend-turismo"; exit 1; }
 
 if ! command -v npm >/dev/null 2>&1; then
   echo "pre-push: no se encontró npm (Node.js). Instálalo para poder subir cambios."
+  anotar "CANCELADO: no se encontró npm"
   exit 1
 fi
 
 if [ ! -d node_modules ]; then
   echo "pre-push: instalando dependencias del backend (npm ci)..."
-  npm ci --no-audit --no-fund || { echo "pre-push: no se pudieron instalar las dependencias. Push cancelado."; exit 1; }
+  npm ci --no-audit --no-fund || { echo "pre-push: no se pudieron instalar las dependencias. Push cancelado."; anotar "CANCELADO: npm ci falló"; exit 1; }
 fi
 
 echo "pre-push: ejecutando las pruebas unitarias del backend..."
-if npm test --silent; then
-  echo "pre-push: todas las pruebas pasaron. Subiendo cambios."
+salida="$(npm test --silent 2>&1)"
+estado=$?
+total="$(printf '%s\n' "$salida" | sed -n 's/^ℹ tests \([0-9]*\).*/\1/p' | tail -1)"
+fallan="$(printf '%s\n' "$salida" | sed -n 's/^ℹ fail \([0-9]*\).*/\1/p' | tail -1)"
+
+if [ "$estado" -eq 0 ]; then
+  echo "pre-push: las ${total:-?} pruebas pasaron. Subiendo cambios."
+  anotar "OK: ${total:-?} de ${total:-?} pruebas pasan -> push permitido"
   exit 0
 fi
 
+printf '%s\n' "$salida" | grep -E "^[[:space:]]*✖" | sed 's/ ([0-9.]*ms)$//' | sort -u | head -20
 echo ""
 echo "================================================================"
-echo " PUSH CANCELADO: hay pruebas unitarias que fallan."
-echo " Corrige el código (o la prueba) y vuelve a subir."
+echo " PUSH CANCELADO: ${fallan:-?} de ${total:-?} pruebas unitarias fallan."
+echo " Los commits quedan en tu PC y subirán cuando todas pasen."
 echo " Para ver el detalle:  cd backend-turismo && npm test"
 echo "================================================================"
+anotar "CANCELADO: ${fallan:-?} de ${total:-?} pruebas fallan -> push bloqueado"
+printf '%s\n' "$salida" | grep -E "^[[:space:]]*✖" | sed 's/ ([0-9.]*ms)$//' | sort -u | head -20 | sed 's/^/        /' >> "$registro"
 exit 1

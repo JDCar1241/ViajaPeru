@@ -27,7 +27,7 @@ function correr(motivo) {
   console.log(`${GRIS}[${hora()}] ${motivo}: ejecutando todas las pruebas...${FIN}`);
 
   let salida = '';
-  corriendo = spawn('npm', ['test', '--silent'], { cwd: raiz, shell: true, env: { ...process.env, FORCE_COLOR: '0' } });
+  corriendo = spawn('npm test --silent', { cwd: raiz, shell: true, env: { ...process.env, FORCE_COLOR: '0' } });
   corriendo.stdout.on('data', (d) => { salida += d; });
   corriendo.stderr.on('data', (d) => { salida += d; });
 
