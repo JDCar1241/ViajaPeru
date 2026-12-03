@@ -33,8 +33,10 @@ async function duplicado(tipo, numero, correo) {
     if (data) return MSG_CORREO;
   }
   if (numero) {
+    // D1 (HU-010): el documento solo se repite si ya hay otra cuenta de CLIENTE; un empleado puede tener además
+    // su cuenta de cliente (con otro correo)
     const { data, error } = await supabase.from('perfiles').select('id')
-      .eq('tipo_documento', tipo).eq('numero_documento', numero).maybeSingle();
+      .eq('tipo_documento', tipo).eq('numero_documento', numero).eq('rol', 'Cliente').maybeSingle();
     if (error) throw error;
     if (data) return 'Ya existe una cuenta con este documento.';
   }

@@ -32,7 +32,10 @@ let principal; // gerente principal (la cuenta Administrador más antigua)
 let gerente2;  // otro gerente
 let guiaU;     // guía con cuenta
 let personal;  // tabla perfiles del personal (en memoria)
-let salidasDelGuia;
+let salidasDelGuia;     // cuántas salidas pendientes tiene el guía
+let salidasTabla;       // esas salidas (las devuelve la consulta de salidas pendientes)
+let principalMarcado;   // perfiles.es_principal (null = la base aún no lo tiene: se usa la cuenta más antigua)
+let clientes;           // cuentas de cliente (para D1: un cliente también puede ser empleado)
 
 before(async () => {
   app = await crearApp([
@@ -59,6 +62,9 @@ beforeEach(() => {
   olvidarSesiones();
   personal = [];
   salidasDelGuia = 0;
+  salidasTabla = null;
+  principalMarcado = null;
+  clientes = [];
   principal = usuario('Administrador');
   gerente2 = usuario('Administrador');
   guiaU = usuario('Guia');
@@ -75,19 +81,38 @@ beforeEach(() => {
       bd.cambiarPerfil(id, q.valores); // activo, sesion_activa... llegan también a las sesiones abiertas
       return ok(p || null);
     }
-    // Gerente principal: la cuenta Administrador más antigua
+    // Gerente principal: el marcado en es_principal o, si no hay, la cuenta Administrador más antigua
+    if (q.valorEq('es_principal') === true) return ok(principalMarcado ? { id: principalMarcado } : null);
     if (q.columnas === 'id' && q.valorEq('rol') === 'Administrador') return ok({ id: principal.id });
-    // Duplicados (documento o correo de otra cuenta)
-    if (q.columnas === 'id') {
+    // Guías activos (reasignar salidas) y validación del guía destino
+    if (q.valorEq('rol') === 'Guia') {
       const excluir = q.filtros.find(([op, c]) => op === 'neq' && c === 'id')?.[2];
-      const iguales = personal.filter((p) => p.id !== excluir &&
+      const guias = personal.filter((p) => p.rol === 'Guia' && p.activo !== false && p.id !== excluir && (!id || p.id === id));
+      return ok(id ? guias[0] || null : guias);
+    }
+    // Duplicados (documento de otra cuenta del personal, o correo de cualquier cuenta)
+    if (q.columnas === 'id' || q.columnas === 'id, rol') {
+      const excluir = q.filtros.find(([op, c]) => op === 'neq' && c === 'id')?.[2];
+      const cuentas = q.valorEq('correo') ? [...personal, ...clientes] : personal;
+      const iguales = cuentas.filter((p) => p.id !== excluir &&
         (q.valorEq('correo') ? p.correo === q.valorEq('correo') : p.numero_documento === q.valorEq('numero_documento')));
-      return ok(iguales.map((p) => ({ id: p.id })));
+      return ok(iguales.map((p) => ({ id: p.id, rol: p.rol })));
     }
     if (id) return ok(personal.find((p) => p.id === id) || null);
     return ok(personal);
   });
-  bd.tabla('salidas', () => ok(null, { count: salidasDelGuia }));
+  // Salidas pendientes del guía (lista) y reasignación (update)
+  bd.tabla('salidas', (q) => {
+    const lista = salidasTabla || Array.from({ length: salidasDelGuia }, (_, i) => ({
+      id: 100 + i, fecha_inicio_viaje: '2027-03-10T11:30:00Z', fecha_fin: '2027-03-12T11:30:00Z', estado: 'Activa',
+      cupos_totales: 20, cupos_disponibles: 15, paquetes: { nombre: 'Machu Picchu' },
+    }));
+    if (q.accion === 'update') {
+      const ids = q.filtros.find(([op, c]) => op === 'in' && c === 'id')?.[2] || [];
+      return ok(lista.filter((s) => ids.includes(s.id)).map((s) => ({ id: s.id })));
+    }
+    return ok(lista);
+  });
   bd.rpc('salidas_de_guia', ok([]));
   bd.rpc('listar_reservas', ok([]));
   bd.rpc('admin_listar_paquetes', ok([]));
@@ -392,7 +417,10 @@ describe('HU-010 · Editar, activar y desactivar', () => {
   test('a un guía con salidas futuras no se le cambia el rol', async () => {
     salidasDelGuia = 2;
     const r = await editar(guiaU.id, { ...NUEVO, rol: 'Recepcionista' });
-    assert.match(r.cuerpo.errores.rol, /tiene 2 salida\(s\) futura\(s\)/);
+    assert.equal(r.status, 409);
+    assert.equal(r.cuerpo.codigo, 'GUIA_CON_SALIDAS');
+    assert.match(r.cuerpo.mensaje, /tiene 2 salida\(s\) pendiente\(s\)/);
+    assert.equal(r.cuerpo.salidas.length, 2); // la pantalla abre el panel para reasignarlas
   });
 
   test('editar cambia el rol y verifica el DNI en RENIEC', async () => {

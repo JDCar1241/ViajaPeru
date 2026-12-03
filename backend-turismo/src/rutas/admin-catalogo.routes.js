@@ -619,6 +619,8 @@ const ERRORES_SALIDA = {
   CUPOS_INVALIDOS: [400, MSG_CUPOS],
   CUPOS_MENOR_A_RESERVADOS: [409, 'Los cupos totales no pueden ser menores que los cupos ya reservados.'],
   GUIA_NO_VALIDO: [400, 'El guía elegido no es válido.'],
+  // C2 (HU-010, 25-hu010-mejoras.sql): no se reactiva una salida cuyo guía está desactivado
+  GUIA_INACTIVO: [409, 'El guía de esta salida está desactivado: asígnale otro guía antes de activarla.'],
   ESTADO_NO_VALIDO: [400, 'El estado debe ser Activa o Inactiva.'],
   FECHAS_INVALIDAS: [400, 'Las fechas no son válidas: apertura < cierre de inscripción ≤ inicio del viaje < finalización.'],
   INSCRIPCION_CERRADA: [409, 'Ya pasó el cierre de inscripción de esta salida: no se pueden cambiar sus cupos ni volver a activarla.'],
