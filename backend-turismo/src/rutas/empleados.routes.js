@@ -17,8 +17,9 @@ import { NACIONALIDADES } from '../utils/nacionalidades.js';
 //   * Peruanos y extranjeros. Documentos (DOCS_EMPLEADO):
 //       DNI                   peruanos: nacionalidad PER y apellido materno obligatorio; se verifica en RENIEC.
 //       Carné de extranjería  extranjeros residentes; se verifica en Migraciones (igual que el registro de clientes).
-//       Pasaporte / CPP       sin consulta oficial disponible: se revisa el formato y el gerente coteja el documento
-//                             físico. CPP = Carné de Permiso Temporal de Permanencia (permite trabajar).
+//       Pasaporte / CPP       sin consulta oficial disponible: se revisa el formato y el gerente DECLARA BAJO JURAMENTO
+//                             que revisó el documento original (queda anotado quién y cuándo).
+//                             CPP = Carné de Permiso Temporal de Permanencia (permite trabajar).
 //     Con un documento extranjero la nacionalidad es obligatoria y no puede ser peruana (un peruano usa DNI).
 //     DNI y CE verificados: los nombres y apellidos deben coincidir con la fuente oficial. Al editar solo se vuelve
 //     a consultar si cambió el documento, los nombres o los apellidos.
@@ -47,6 +48,7 @@ import { NACIONALIDADES } from '../utils/nacionalidades.js';
 //   CP-01/02 filtro de la tabla ............ react-turismo/src/utils/empleados.js (filtrarEmpleados)
 //   CP-03    registro con DNI ............... POST /  + verificarIdentidad + enviarCredenciales
 //   CP-04    registro de extranjero ......... validar (nacionalidad) + verificarIdentidad (CE en Migraciones)
+//                                             + errorDeclaracion (pasaporte / CPP: declaración jurada del gerente)
 //   CP-05    datos inválidos o repetidos .... validar + errorConfirmacionCorreo + duplicado + verificarIdentidad
 //   CP-06    contraseña temporal ............ debe_cambiar_clave: true al crear (lo exige auth.middleware.js)
 //   CP-07    dar o quitar el rol Gerente .... contexto (rolesAsignables) + confirmación en la pantalla (tocaGerente)
@@ -309,6 +311,32 @@ const cambioIdentidad = (actual, d) =>
   ['tipo_documento', 'numero_documento', 'nombres', 'apellido_paterno', 'apellido_materno']
     .some((k) => norm(actual[k]) !== norm(d[k]));
 
+// ---- Declaración jurada para pasaporte y CPP (CP-04) ----
+// No existe una consulta oficial para estos documentos: el gerente declara bajo juramento que revisó el documento
+// ORIGINAL y que los datos coinciden. Se exige al crear y al editar si cambió el documento, los nombres o los apellidos.
+// Queda registrado cómo se verificó, quién y cuándo (26-verificacion-documento.sql).
+const SIN_CONSULTA_OFICIAL = ['PASAPORTE', 'CPP'];
+export const MSG_DECLARACION =
+  'Para pasaporte o CPP, confirma que revisaste el documento original y que los datos ingresados coinciden con él.';
+function errorDeclaracion(b, d, actual = null) {
+  if (!SIN_CONSULTA_OFICIAL.includes(d.tipo_documento)) return null;
+  if (actual && !cambioIdentidad(actual, d)) return null;
+  return b.declaracion_jurada === true ? null : { declaracion_jurada: MSG_DECLARACION };
+}
+const FUENTE_VERIFICACION = { DNI: 'RENIEC', CE: 'MIGRACIONES', PASAPORTE: 'DECLARACION_JURADA', CPP: 'DECLARACION_JURADA' };
+const datosVerificacion = (d, gerenteId) => ({
+  verificacion_documento: FUENTE_VERIFICACION[d.tipo_documento],
+  verificado_por: gerenteId,
+  verificado_en: new Date().toISOString(),
+});
+// Si la base aún no tiene esas columnas (falta 26-verificacion-documento.sql), se guarda sin ellas
+const faltaColumnaVerificacion = (e) => e?.code === '42703' || /verificacion_documento|verificado_(por|en)/.test(e?.message || '');
+async function guardarConVerificacion(guardar, valores, verificacion) {
+  const r = await guardar({ ...valores, ...verificacion });
+  if (r.error && faltaColumnaVerificacion(r.error)) return guardar(valores);
+  return r;
+}
+
 // Responde el resultado de verificarIdentidad. true si ya respondió (hubo un problema).
 function respuestaIdentidad(res, r) {
   if (!r) return false;
@@ -395,7 +423,8 @@ router.post('/', async (req, res, next) => {
     const ctx = await contexto(req);
     const v = validar(req.body || {}, ctx.rolesAsignables);
     const confirmacion = errorConfirmacionCorreo(req.body || {});
-    if (v.errores || confirmacion) return conErrores(res, { ...v.errores, ...confirmacion });
+    const declaracion = v.datos ? errorDeclaracion(req.body || {}, v.datos) : null;
+    if (v.errores || confirmacion || declaracion) return conErrores(res, { ...v.errores, ...confirmacion, ...declaracion });
     const d = v.datos;
 
     const dup = await duplicado(d);
@@ -419,11 +448,11 @@ router.post('/', async (req, res, next) => {
 
     // 2) Perfil con su rol. Si falla, se deshace la cuenta para no dejar usuarios a medias.
     const nombre = [d.nombres, d.apellido_paterno, d.apellido_materno].filter(Boolean).join(' ');
-    const { error: ePerfil } = await supabase.from('perfiles').insert({
+    const { error: ePerfil } = await guardarConVerificacion((valores) => supabase.from('perfiles').insert(valores), {
       id, nombre, nombres: d.nombres, apellido_paterno: d.apellido_paterno, apellido_materno: d.apellido_materno,
       tipo_documento: d.tipo_documento, numero_documento: d.numero_documento, nacionalidad: d.nacionalidad,
       correo: d.correo, telefono: d.telefono, rol: d.rol, activo: true, debe_cambiar_clave: true,
-    });
+    }, datosVerificacion(d, req.usuario.id)); // cómo se verificó el documento, quién y cuándo
     if (ePerfil) {
       await supabase.auth.admin.deleteUser(id).catch(() => {});
       if (ePerfil.code === '23505') return repetido(res, { numero_documento: MSG_DNI_REPETIDO });
@@ -456,7 +485,8 @@ router.put('/:id', async (req, res, next) => {
     // D2: si cambia el correo (el usuario de acceso), se escribe dos veces
     const cambiaCorreo = v.datos && v.datos.correo !== (actual.correo || '').toLowerCase();
     const confirmacion = cambiaCorreo ? errorConfirmacionCorreo(req.body || {}) : null;
-    if (v.errores || confirmacion) return conErrores(res, { ...v.errores, ...confirmacion });
+    const declaracion = v.datos ? errorDeclaracion(req.body || {}, v.datos, actual) : null;
+    if (v.errores || confirmacion || declaracion) return conErrores(res, { ...v.errores, ...confirmacion, ...declaracion });
     const d = v.datos;
 
     if (actual.id === req.usuario.id && d.rol !== actual.rol) {
@@ -486,14 +516,17 @@ router.put('/:id', async (req, res, next) => {
     }
 
     const nombre = [d.nombres, d.apellido_paterno, d.apellido_materno].filter(Boolean).join(' ');
-    let q = supabase.from('perfiles').update({
+    const actualizar = (valores) => {
+      let q = supabase.from('perfiles').update(valores).eq('id', actual.id);
+      // E4: el cambio solo se guarda si nadie guardó otro en el medio
+      q = actual.actualizado_en ? q.eq('actualizado_en', actual.actualizado_en) : q.is('actualizado_en', null);
+      return q.select(CAMPOS).maybeSingle();
+    };
+    const { data, error } = await guardarConVerificacion(actualizar, {
       nombre, nombres: d.nombres, apellido_paterno: d.apellido_paterno, apellido_materno: d.apellido_materno,
       tipo_documento: d.tipo_documento, numero_documento: d.numero_documento, nacionalidad: d.nacionalidad,
       correo: d.correo, telefono: d.telefono, rol: d.rol, actualizado_en: new Date().toISOString(),
-    }).eq('id', actual.id);
-    // E4: el cambio solo se guarda si nadie guardó otro en el medio
-    q = actual.actualizado_en ? q.eq('actualizado_en', actual.actualizado_en) : q.is('actualizado_en', null);
-    const { data, error } = await q.select(CAMPOS).maybeSingle();
+    }, cambioIdentidad(actual, d) ? datosVerificacion(d, req.usuario.id) : {}); // se vuelve a anotar si cambió el documento
 
     // D4: si la ficha no se guardó, el correo de acceso vuelve a ser el anterior
     if (error || !data) {
