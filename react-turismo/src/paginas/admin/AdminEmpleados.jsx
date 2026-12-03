@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import './admin.css';
 import './empleados.css'; // estilos propios de esta pantalla (cada clase "em-*" dice qué elemento pinta)
 import { pedir } from '../../servicios/api.js';
@@ -93,6 +93,12 @@ export default function AdminEmpleados() {
   const [confirmarPrincipal, setConfirmarPrincipal] = useState(null); // A5: ventana "¿Transferir el rol de principal?"
   const [claveMostrada, setClaveMostrada] = useState(null);   // { nombre, correo, clave }: contraseña temporal si el correo falló
   const [panelSalidas, setPanelSalidas] = useState(null);     // C3: { guia, salidas, guias, elegidas, destino, cargando, motivo }
+  const refPanelSalidas = useRef(null);
+  const guiaDelPanel = panelSalidas?.guia?.id;
+  // Al abrir el panel de salidas se desplaza la página hasta él (si no, quedaba arriba, fuera de la vista)
+  useEffect(() => {
+    if (guiaDelPanel) refPanelSalidas.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [guiaDelPanel]);
 
   // Trae la lista de empleados (al abrir la pantalla, al pulsar "Reintentar" y después de guardar o activar/desactivar)
   const cargar = useCallback(async () => {
@@ -309,8 +315,29 @@ export default function AdminEmpleados() {
   }
 
   // Botón "Sí, desactivar" / "Sí, activar" de la ventana de confirmación
+  // Botón "Desactivar" / "Activar" de una fila. Con un GUÍA se revisan antes sus salidas pendientes: si tiene,
+  // la ventana avisa cuáles son y ofrece "Reasignar sus salidas" en lugar de "Sí, desactivar".
+  async function pedirCambioEstado(e) {
+    setConfirmar({ ...e, revisando: e.activo && e.rol === 'Guia' });
+    if (!(e.activo && e.rol === 'Guia')) return;
+    try {
+      const r = await pedir(`/empleados/${e.id}/salidas`);
+      setConfirmar((c) => c && c.id === e.id && { ...c, revisando: false, pendientes: r.salidas });
+    } catch {
+      setConfirmar((c) => c && c.id === e.id && { ...c, revisando: false }); // si no se pudo revisar, decide el servidor
+    }
+  }
+
+  // Botón "Reasignar sus salidas" de la ventana: cierra la ventana y abre el panel de reasignación
+  function irAReasignar() {
+    const e = confirmar;
+    setConfirmar(null);
+    abrirSalidas(e, `Para desactivar a ${e.nombres}, primero pasa estas salidas a otro guía.`);
+  }
+
   async function cambiarEstado() {
     const e = confirmar;
+    if (e.pendientes?.length) { irAReasignar(); return; }
     setCambiando(true);
     try {
       await pedir(`/empleados/${e.id}/${e.activo ? 'desactivar' : 'activar'}`, {
@@ -320,9 +347,13 @@ export default function AdminEmpleados() {
       setConfirmar(null);
       await cargar();
     } catch (ex) {
+      if (ex.codigo === 'GUIA_CON_SALIDAS') {
+        // C3: la ventana sigue abierta y explica qué falta (no parece un error)
+        setConfirmar({ ...e, pendientes: ex.datos?.salidas || [] });
+        return;
+      }
       setAviso({ ok: false, texto: ex.message || 'No pudimos cambiar el estado de la cuenta.' });
       setConfirmar(null);
-      if (ex.codigo === 'GUIA_CON_SALIDAS') abrirSalidas(e, ex.message); // C3: reasignar sus salidas
       if (ex.codigo === 'CONFLICTO') await cargar();                      // E4: ver los datos actuales
     } finally {
       setCambiando(false);
@@ -364,7 +395,7 @@ export default function AdminEmpleados() {
 
       {/* PANEL "SALIDAS PENDIENTES DE <GUÍA>" (C3): lista con casillas, guía de destino y botón "Reasignar" */}
       {panelSalidas && (
-        <section className="ad-panel em-salidas" aria-live="polite">
+        <section className="ad-panel em-salidas" aria-live="polite" ref={refPanelSalidas}>
           <div className="em-salidas__cabeza">
             <h2>Salidas pendientes de {[panelSalidas.guia.nombres, panelSalidas.guia.apellido_paterno].filter(Boolean).join(' ')}</h2>
             <button type="button" className="btn sec sm" onClick={() => setPanelSalidas(null)}>Cerrar</button>
@@ -595,7 +626,7 @@ export default function AdminEmpleados() {
                       )}
                       {/* Botón "Desactivar" (blanco con letras rojas) o "Activar" (azul). No aparece en tu propia fila ni en la del gerente principal */}
                       {e.puede_gestionar && !soyYo && !e.principal && (
-                        <button type="button" className={'btn sm ' + (e.activo ? 'sec ad-peligro' : '')} onClick={() => setConfirmar(e)}>
+                        <button type="button" className={'btn sm ' + (e.activo ? 'sec ad-peligro' : '')} onClick={() => pedirCambioEstado(e)}>
                           {e.activo ? 'Desactivar' : 'Activar'}
                         </button>
                       )}
@@ -622,17 +653,42 @@ export default function AdminEmpleados() {
 
       {/* ▸ 6. VENTANA EMERGENTE al pulsar "Desactivar" / "Activar":
             título "¿Desactivar esta cuenta?", texto explicativo y botones "Sí, desactivar" (rojo) / "No, volver" */}
+      {/*   Con un guía que tiene salidas pendientes la ventana cambia: "Aún no puedes desactivar a …", la lista de
+            sus salidas y el botón azul "Reasignar sus salidas" (en lugar de "Sí, desactivar") */}
       <Confirmar
         abierto={!!confirmar}
-        titulo={confirmar?.activo ? '¿Desactivar esta cuenta?' : '¿Activar esta cuenta?'}
-        confirmar={confirmar?.activo ? 'Sí, desactivar' : 'Sí, activar'}
+        titulo={confirmar?.pendientes?.length
+          ? `Aún no puedes desactivar a ${confirmar.nombres}`
+          : confirmar?.activo ? '¿Desactivar esta cuenta?' : '¿Activar esta cuenta?'}
+        confirmar={confirmar?.revisando ? 'Revisando…' : confirmar?.pendientes?.length
+          ? 'Reasignar sus salidas'
+          : confirmar?.activo ? 'Sí, desactivar' : 'Sí, activar'}
         volver="No, volver"
-        peligro={!!confirmar?.activo}
-        ocupado={cambiando}
+        peligro={!!confirmar?.activo && !confirmar?.pendientes?.length}
+        ocupado={cambiando || !!confirmar?.revisando}
         onConfirmar={cambiarEstado}
         onCerrar={() => setConfirmar(null)}
       >
-        {confirmar?.activo ? (
+        {confirmar?.pendientes?.length ? (
+          <>
+            <p>
+              <strong>{confirmar.nombres} {confirmar.apellido_paterno}</strong> tiene{' '}
+              <strong>{confirmar.pendientes.length} salida(s) pendiente(s)</strong>
+              {confirmar.pendientes.some((s) => s.en_curso) && ', una de ellas en curso'}. Si lo desactivas, no podría
+              marcar la asistencia de esos pasajeros.
+            </p>
+            <ul className="em-dialogo-salidas">
+              {confirmar.pendientes.slice(0, 5).map((s) => (
+                <li key={s.id}>
+                  <strong>{s.paquete || `Salida ${s.id}`}</strong> · {fechaCorta(s.fecha_inicio_viaje)}
+                  {s.en_curso && <span className="em-etiqueta em-etiqueta--curso">En curso</span>}
+                </li>
+              ))}
+              {confirmar.pendientes.length > 5 && <li className="muted">y {confirmar.pendientes.length - 5} más…</li>}
+            </ul>
+            <p>Primero reasígnalas a otro guía; después podrás desactivarlo.</p>
+          </>
+        ) : confirmar?.activo ? (
           <>
             <p><strong>{confirmar?.nombres} {confirmar?.apellido_paterno}</strong> perderá el acceso al sistema de inmediato.</p>
             <p>Se conserva todo su historial (cobros, comprobantes y asistencias). Podrás activar la cuenta otra vez cuando quieras.</p>

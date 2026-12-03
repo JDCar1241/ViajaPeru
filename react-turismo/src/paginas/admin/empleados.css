@@ -61,3 +61,6 @@
 .em-salidas__accion .vp-campo{min-width:240px}
 /* Etiqueta "En curso" (viaje que ya empezó): amarilla */
 .em-etiqueta--curso{background:var(--warn-bg);color:var(--warn)}
+
+/* Lista de salidas pendientes dentro de la ventana "Aún no puedes desactivar a …" */
+.em-dialogo-salidas{margin:0;padding-left:18px;display:grid;gap:4px;font-size:14px}
