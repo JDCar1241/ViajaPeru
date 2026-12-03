@@ -8,28 +8,40 @@ import { esCorreo, telefonoInternacionalValido, txt, DOCUMENTOS } from '../utils
 import { verificarDocumento, ErrorServicio } from '../servicios/verificacion-documentos.js';
 import { NACIONALIDADES } from '../utils/nacionalidades.js';
 
-// TUR-57 · Gestionar roles y permisos (requiere supabase/20-empleados.sql)
+// TUR-57 · Gestionar roles y permisos (requiere supabase/20-empleados.sql ... 25-hu010-mejoras.sql)
 //
 // Solo el Gerente (rol "Administrador" en la base). Reglas:
 //   * Cualquier gerente ve, crea, edita, activa y desactiva Recepcionistas y Guías, y VE a los demás gerentes.
-//   * Solo el gerente PRINCIPAL (la cuenta Administrador más antigua) edita, activa o desactiva a otros
-//     gerentes y puede asignar el rol Gerente.
-//   * Peruanos y extranjeros (requiere supabase/23-empleados-extranjeros.sql). Documentos (DOCS_EMPLEADO):
+//   * Solo el gerente PRINCIPAL edita, activa o desactiva a otros gerentes, puede asignar el rol Gerente y puede
+//     TRANSFERIR su condición de principal a otro gerente activo (perfiles.es_principal). Su cuenta no se desactiva.
+//   * Peruanos y extranjeros. Documentos (DOCS_EMPLEADO):
 //       DNI                   peruanos: nacionalidad PER y apellido materno obligatorio; se verifica en RENIEC.
 //       Carné de extranjería  extranjeros residentes; se verifica en Migraciones (igual que el registro de clientes).
 //       Pasaporte / CPP       sin consulta oficial disponible: se revisa el formato y el gerente coteja el documento
 //                             físico. CPP = Carné de Permiso Temporal de Permanencia (permite trabajar).
 //     Con un documento extranjero la nacionalidad es obligatoria y no puede ser peruana (un peruano usa DNI).
-//     DNI y CE verificados: los nombres y apellidos deben coincidir con la fuente oficial.
-//   * Al crear un empleado el correo se confirma escribiéndolo dos veces (correo_confirmacion).
+//     DNI y CE verificados: los nombres y apellidos deben coincidir con la fuente oficial. Al editar solo se vuelve
+//     a consultar si cambió el documento, los nombres o los apellidos.
+//   * Nombres y apellidos: solo letras, espacios, apóstrofos, puntos y guiones.
+//   * El correo se escribe dos veces al crear y al CAMBIARLO (es el usuario de acceso). Si cambia, se avisa al
+//     correo anterior y al nuevo.
+//   * Una persona puede ser cliente y empleado a la vez (dos cuentas, con correos distintos).
 //   * Nadie puede desactivarse ni cambiarse el rol a sí mismo (para no quedarse sin acceso).
+//   * Un guía con salidas pendientes (en curso o futuras, activas o inactivas) no se desactiva ni cambia de rol:
+//     primero se reasignan (GET /:id/salidas y POST /:id/reasignar).
+//   * El gerente puede RESTABLECER la contraseña de un empleado: se genera una temporal y se envía por correo
+//     (si el correo falla, se muestra una sola vez al gerente para entregarla en persona).
+//   * Dos gerentes editando al mismo empleado: se envía la "version" leída y, si otro guardó antes, 409.
 //   * No se borran cuentas: desactivar revoca el acceso de inmediato y conserva el historial.
 //
-//   GET   /api/empleados                 lista (con estado Activo / Inactivo)
-//   POST  /api/empleados                 crea la cuenta y envía la contraseña temporal por correo ({ ..., correo_confirmacion })
-//   PUT   /api/empleados/:id             edita datos y rol
-//   POST  /api/empleados/:id/desactivar
-//   POST  /api/empleados/:id/activar
+//   GET   /api/empleados                          lista (con estado Activo / Inactivo)
+//   POST  /api/empleados                          crea la cuenta y envía la contraseña temporal por correo
+//   PUT   /api/empleados/:id                      edita datos y rol            ({ ..., version, correo_confirmacion? })
+//   POST  /api/empleados/:id/desactivar | activar                                ({ version })
+//   POST  /api/empleados/:id/restablecer-clave    nueva contraseña temporal
+//   POST  /api/empleados/:id/transferir-principal solo el principal, hacia otro gerente activo
+//   GET   /api/empleados/:id/salidas              salidas pendientes de un guía (para reasignarlas)
+//   POST  /api/empleados/:id/reasignar            { guia_id, salidas?: [ids] }  pasa esas salidas a otro guía
 const router = Router();
 
 const GERENTE = 'Administrador';
@@ -37,7 +49,7 @@ router.use(requiereSesion([GERENTE]));
 router.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
 const ROLES_EMPLEADO = ['Recepcionista', 'Guia'];
-const CAMPOS = 'id, nombres, apellido_paterno, apellido_materno, tipo_documento, numero_documento, nacionalidad, correo, telefono, rol, activo, creado_en';
+const CAMPOS = 'id, nombres, apellido_paterno, apellido_materno, tipo_documento, numero_documento, nacionalidad, correo, telefono, rol, activo, creado_en, actualizado_en';
 // Documentos aceptados para el personal. CPP solo existe aquí (los clientes no lo usan: ver DOCUMENTOS en comunes.js).
 // Longitud del CPP: supuesto del equipo, igual que la del carné de extranjería.
 export const DOCS_EMPLEADO = {
@@ -47,9 +59,14 @@ export const DOCS_EMPLEADO = {
   CPP: { re: /^[A-Z0-9]{9,12}$/, msg: 'debe tener entre 9 y 12 letras o números', nombre: 'CPP' },
 };
 const CODIGOS_NACIONALIDAD = new Set(NACIONALIDADES.map((n) => n.codigo));
+// Nombres y apellidos: letras (con tildes y ñ), espacios, apóstrofos, puntos y guiones. Empiezan con letra.
+export const RE_NOMBRE = /^\p{L}[\p{L}\p{M} '’.-]*$/u;
 
-// Cuenta Administrador más antigua = gerente principal
+// Gerente principal: el marcado en perfiles.es_principal (25-hu010-mejoras.sql). Si la base aún no tiene esa
+// columna, o nadie está marcado, se usa la regla anterior: la cuenta Administrador más antigua.
 async function idGerentePrincipal() {
+  const marcado = await supabase.from('perfiles').select('id').eq('es_principal', true).limit(1).maybeSingle();
+  if (!marcado.error && marcado.data?.id) return marcado.data.id;
   const { data, error } = await supabase
     .from('perfiles').select('id').eq('rol', GERENTE)
     .order('creado_en', { ascending: true }).order('id', { ascending: true })
@@ -70,6 +87,15 @@ async function contexto(req) {
   };
 }
 
+// "Versión" de un empleado: cambia con cada edición (E4: detectar que otro gerente guardó antes)
+const versionDe = (p) => p.actualizado_en || p.creado_en || null;
+const mismaVersion = (a, b) => {
+  if (!a || !b) return a === b;
+  return new Date(a).getTime() === new Date(b).getTime();
+};
+export const MSG_CONFLICTO = 'Otro gerente modificó este empleado mientras lo tenías abierto. Revisa los datos actualizados y vuelve a intentarlo.';
+const conflicto = (res) => res.status(409).json({ error: MSG_CONFLICTO, mensaje: MSG_CONFLICTO, codigo: 'CONFLICTO' });
+
 const aEmpleado = (p, principal, gestionables = ROLES_EMPLEADO) => ({
   id: p.id,
   nombres: p.nombres || '',
@@ -85,6 +111,7 @@ const aEmpleado = (p, principal, gestionables = ROLES_EMPLEADO) => ({
   activo: p.activo !== false,
   principal: p.id === principal,
   creado_en: p.creado_en,
+  version: versionDe(p),
 });
 
 // Contraseña temporal que cumple la regla del sistema (mayúscula, minúscula, número; 10 caracteres)
@@ -102,8 +129,46 @@ const escapar = (v) =>
   String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 const NOMBRE_ROL = { Administrador: 'Gerente', Recepcionista: 'Recepcionista', Guia: 'Guía turístico' };
+const urlFront = () => (process.env.FRONT_URL || process.env.CORS_ORIGIN || '').replace(/\/$/, '');
 
-// Valida los datos del formulario. parcial=false exige todos los campos (alta).
+// Correo con las credenciales temporales (alta de la cuenta o contraseña restablecida). true si se envió.
+async function enviarCredenciales({ correo, nombres, rol }, clave, restablecida = false) {
+  const front = urlFront();
+  try {
+    await enviarCorreo({
+      destinatario: correo,
+      asunto: restablecida
+        ? `Tu nueva contraseña temporal de ${EMPRESA.nombre}`
+        : `Tu cuenta de ${NOMBRE_ROL[rol]} en ${EMPRESA.nombre}`,
+      html: `
+        <div style="font-family:Arial,sans-serif;color:#0F1B2D;max-width:600px;margin:auto">
+          <h2 style="color:#0A2540">${restablecida
+            ? `Hola ${escapar(nombres)}, el gerente restableció tu contraseña`
+            : `Bienvenido(a) a ${escapar(EMPRESA.nombre)}, ${escapar(nombres)}`}</h2>
+          <p>${restablecida
+            ? 'Tu contraseña anterior ya no sirve. Estos son tus nuevos datos de acceso temporales:'
+            : `Se creó tu cuenta de <strong>${escapar(NOMBRE_ROL[rol])}</strong>. Estos son tus datos de acceso temporales:`}</p>
+          <table style="border-collapse:collapse;font-size:15px;margin:12px 0">
+            <tr><td style="padding:6px 12px;color:#55657A">Correo</td><td style="padding:6px 12px"><strong>${escapar(correo)}</strong></td></tr>
+            <tr><td style="padding:6px 12px;color:#55657A">Contraseña temporal</td><td style="padding:6px 12px;font-family:monospace;font-size:17px"><strong>${escapar(clave)}</strong></td></tr>
+          </table>
+          <p><strong>Cómo iniciar sesión:</strong></p>
+          <ol>
+            <li>Entra a ${front ? `<a href="${escapar(front)}/#/login">${escapar(front)}/#/login</a>` : 'la página de ViajaPerú y elige "Iniciar sesión"'}.</li>
+            <li>Escribe tu correo y la contraseña temporal.</li>
+            <li>El sistema te pedirá crear tu propia contraseña (te enviaremos un código a este correo para confirmarla).</li>
+          </ol>
+          <p style="color:#55657A;font-size:13px">No compartas esta contraseña. Si no esperabas este correo, comunícate con el gerente de ViajaPerú.</p>
+        </div>`,
+    });
+    return true;
+  } catch (e) {
+    console.error(`Empleado ${correo}: no se pudo enviar el correo con las credenciales:`, e.message || e);
+    return false;
+  }
+}
+
+// Valida los datos del formulario.
 function validar(b, rolesAsignables) {
   const errores = {};
   const nombres = txt(b.nombres);
@@ -118,8 +183,11 @@ function validar(b, rolesAsignables) {
   const rol = txt(b.rol);
 
   if (nombres.length < 2 || nombres.length > 80) errores.nombres = 'Escribe los nombres.';
+  else if (!RE_NOMBRE.test(nombres)) errores.nombres = 'Los nombres solo pueden tener letras, espacios, apóstrofos y guiones.';
   if (paterno.length < 2 || paterno.length > 60) errores.apellido_paterno = 'Escribe el apellido paterno.';
+  else if (!RE_NOMBRE.test(paterno)) errores.apellido_paterno = 'El apellido solo puede tener letras, espacios, apóstrofos y guiones.';
   if (materno.length > 60) errores.apellido_materno = 'El apellido materno es demasiado largo.';
+  else if (materno && !RE_NOMBRE.test(materno)) errores.apellido_materno = 'El apellido solo puede tener letras, espacios, apóstrofos y guiones.';
   // Apellido materno: obligatorio con DNI; muchos extranjeros tienen un solo apellido
   if (tipo === 'DNI' && materno.length < 2) errores.apellido_materno = 'Escribe el apellido materno.';
   const doc = DOCS_EMPLEADO[tipo];
@@ -142,8 +210,8 @@ function validar(b, rolesAsignables) {
   };
 }
 
-// Alta de empleado: el correo se escribe dos veces para no crear la cuenta (ni enviar la contraseña
-// temporal) a un correo mal escrito. Solo se revisa si el correo ya tiene formato válido.
+// El correo se escribe dos veces (al crear y al cambiarlo): es el usuario de acceso y ahí llegan las
+// credenciales. Solo se revisa si el correo ya tiene formato válido.
 export const MSG_REPITE_CORREO = 'Vuelve a escribir el correo para confirmarlo.';
 export const MSG_CORREOS_DISTINTOS = 'Los correos no coinciden. Revisa que esté bien escrito.';
 function errorConfirmacionCorreo(b) {
@@ -158,24 +226,29 @@ function errorConfirmacionCorreo(b) {
 const conErrores = (res, errores) =>
   res.status(400).json({ error: 'Revisa los datos marcados.', mensaje: 'Revisa los datos marcados.', errores });
 
-// ¿Ya hay otra cuenta de personal con ese documento, o una cuenta con ese correo?
+// Empleado repetido: 409 con los campos marcados y un mensaje claro para mostrar arriba del botón
+const MSG_DNI_REPETIDO = 'Ya existe una cuenta de personal con este documento.';
+const MSG_CORREO_REPETIDO = 'Ya existe una cuenta con este correo.';
+export const MSG_CORREO_DE_CLIENTE =
+  'Ese correo es de una cuenta de cliente. La misma persona puede ser empleado, pero su cuenta de empleado necesita otro correo.';
+
+// ¿Ya hay otra cuenta de PERSONAL con ese documento, o cualquier cuenta con ese correo?
+// D1: el documento puede repetirse entre una cuenta de cliente y una de empleado (la misma persona).
 async function duplicado({ tipo_documento, numero_documento, correo }, excluirId = null) {
   let q1 = supabase.from('perfiles').select('id').eq('tipo_documento', tipo_documento).eq('numero_documento', numero_documento).neq('rol', 'Cliente');
-  let q2 = supabase.from('perfiles').select('id').eq('correo', correo);
+  let q2 = supabase.from('perfiles').select('id, rol').eq('correo', correo);
   if (excluirId) { q1 = q1.neq('id', excluirId); q2 = q2.neq('id', excluirId); }
   const [a, b] = await Promise.all([q1.limit(1), q2.limit(1)]);
   if (a.error) throw a.error;
   if (b.error) throw b.error;
   const errores = {};
   if (a.data?.length) errores.numero_documento = MSG_DNI_REPETIDO;
-  if (b.data?.length) errores.correo = MSG_CORREO_REPETIDO;
+  if (b.data?.length) errores.correo = b.data[0].rol === 'Cliente' ? MSG_CORREO_DE_CLIENTE : MSG_CORREO_REPETIDO;
   return Object.keys(errores).length ? errores : null;
 }
 
-// Empleado repetido: 409 con los campos marcados y un mensaje claro para mostrar arriba del botón
-const MSG_DNI_REPETIDO = 'Ya existe una cuenta de personal con este documento.';
-const MSG_CORREO_REPETIDO = 'Ya existe una cuenta con este correo.';
 export function mensajeRepetido(errores) {
+  if (errores.correo === MSG_CORREO_DE_CLIENTE && !errores.numero_documento) return MSG_CORREO_DE_CLIENTE;
   const que = [errores.numero_documento && 'DNI', errores.correo && 'correo'].filter(Boolean).join(' y ');
   return `Este empleado ya está registrado: ya existe una cuenta con ese ${que}.`;
 }
@@ -184,7 +257,6 @@ const repetido = (res, errores) => {
   return res.status(409).json({ error: mensaje, mensaje, repetido: true, errores });
 };
 
-// Guía con salidas futuras activas asignadas (no se le puede quitar el rol ni desactivar sin reasignarlas)
 // Verifica el DNI (RENIEC) o el carné de extranjería (Migraciones). Pasaporte y CPP no tienen consulta oficial.
 // Devuelve null si está bien o { errores } / { servicio }.
 async function verificarIdentidad(d) {
@@ -206,6 +278,12 @@ async function verificarIdentidad(d) {
   return { errores: { numero_documento: m } };
 }
 
+// D3: al editar solo se vuelve a consultar la fuente oficial si cambió algo que ella verifica
+const norm = (v) => String(v ?? '').trim().toUpperCase();
+const cambioIdentidad = (actual, d) =>
+  ['tipo_documento', 'numero_documento', 'nombres', 'apellido_paterno', 'apellido_materno']
+    .some((k) => norm(actual[k]) !== norm(d[k]));
+
 // Responde el resultado de verificarIdentidad. true si ya respondió (hubo un problema).
 function respuestaIdentidad(res, r) {
   if (!r) return false;
@@ -217,13 +295,35 @@ function respuestaIdentidad(res, r) {
   return true;
 }
 
-async function salidasFuturasDeGuia(id) {
-  const { count, error } = await supabase
-    .from('salidas').select('id', { count: 'exact', head: true })
-    .eq('guia_id', id).eq('estado', 'Activa').gt('fecha_inicio_viaje', new Date().toISOString());
+// C1 / C2: salidas PENDIENTES de un guía: no canceladas y que todavía no terminan (futuras o EN CURSO),
+// estén activas o inactivas (una inactiva se puede reactivar más adelante).
+async function salidasPendientesDeGuia(id) {
+  const ahora = new Date().toISOString();
+  const { data, error } = await supabase
+    .from('salidas')
+    .select('id, fecha_inicio_viaje, fecha_fin, estado, cupos_totales, cupos_disponibles, paquetes(nombre)')
+    .eq('guia_id', id).neq('estado', 'Cancelada')
+    .or(`fecha_fin.gt.${ahora},and(fecha_fin.is.null,fecha_inicio_viaje.gt.${ahora})`)
+    .order('fecha_inicio_viaje', { ascending: true });
   if (error) throw error;
-  return count || 0;
+  return (data || []).map((s) => ({
+    id: s.id,
+    paquete: s.paquetes?.nombre || '',
+    fecha_inicio_viaje: s.fecha_inicio_viaje,
+    fecha_fin: s.fecha_fin,
+    estado: s.estado,
+    en_curso: new Date(s.fecha_inicio_viaje) <= new Date(),
+    reservados: (s.cupos_totales ?? 0) - (s.cupos_disponibles ?? 0),
+  }));
 }
+
+// 409 cuando el guía tiene salidas pendientes: la pantalla abre el panel para reasignarlas
+const guiaConSalidas = (res, salidas, accion) => {
+  const n = salidas.length;
+  const enCurso = salidas.filter((s) => s.en_curso).length;
+  const mensaje = `Este guía tiene ${n} salida(s) pendiente(s)${enCurso ? ` (${enCurso} en curso)` : ''}. Reasígnalas a otro guía antes de ${accion}.`;
+  return res.status(409).json({ error: mensaje, mensaje, codigo: 'GUIA_CON_SALIDAS', salidas });
+};
 
 // Carga el empleado y comprueba que quien pide puede gestionarlo
 async function empleadoGestionable(req, res, ctx) {
@@ -238,6 +338,10 @@ async function empleadoGestionable(req, res, ctx) {
   }
   return data;
 }
+
+// E4: si la pantalla envió la versión que leyó y el empleado cambió desde entonces, 409
+const versionDistinta = (req, actual) =>
+  req.body?.version !== undefined && !mismaVersion(req.body.version, versionDe(actual));
 
 // ---------------- GET /api/empleados ----------------
 router.get('/', async (req, res, next) => {
@@ -297,37 +401,16 @@ router.post('/', async (req, res, next) => {
       throw ePerfil;
     }
 
-    // 3) Correo de bienvenida con las credenciales temporales
-    const front = (process.env.FRONT_URL || process.env.CORS_ORIGIN || '').replace(/\/$/, '');
-    let correoEnviado = false;
-    try {
-      await enviarCorreo({
-        destinatario: d.correo,
-        asunto: `Tu cuenta de ${NOMBRE_ROL[d.rol]} en ${EMPRESA.nombre}`,
-        html: `
-          <div style="font-family:Arial,sans-serif;color:#0F1B2D;max-width:600px;margin:auto">
-            <h2 style="color:#0A2540">Bienvenido(a) a ${escapar(EMPRESA.nombre)}, ${escapar(d.nombres)}</h2>
-            <p>Se creó tu cuenta de <strong>${escapar(NOMBRE_ROL[d.rol])}</strong>. Estos son tus datos de acceso temporales:</p>
-            <table style="border-collapse:collapse;font-size:15px;margin:12px 0">
-              <tr><td style="padding:6px 12px;color:#55657A">Correo</td><td style="padding:6px 12px"><strong>${escapar(d.correo)}</strong></td></tr>
-              <tr><td style="padding:6px 12px;color:#55657A">Contraseña temporal</td><td style="padding:6px 12px;font-family:monospace;font-size:17px"><strong>${escapar(clave)}</strong></td></tr>
-            </table>
-            <p><strong>Cómo iniciar sesión:</strong></p>
-            <ol>
-              <li>Entra a ${front ? `<a href="${escapar(front)}/#/login">${escapar(front)}/#/login</a>` : 'la página de ViajaPerú y elige "Iniciar sesión"'}.</li>
-              <li>Escribe tu correo y la contraseña temporal.</li>
-              <li>El sistema te pedirá crear tu propia contraseña (te enviaremos un código a este correo para confirmarla).</li>
-            </ol>
-            <p style="color:#55657A;font-size:13px">No compartas esta contraseña. Si no esperabas este correo, comunícate con el gerente de ViajaPerú.</p>
-          </div>`,
-      });
-      correoEnviado = true;
-    } catch (e) {
-      console.error(`Empleado ${d.correo}: no se pudo enviar el correo de bienvenida:`, e.message || e);
-    }
+    // 3) Correo de bienvenida con las credenciales temporales. Si no sale, la contraseña se muestra UNA vez
+    //    al gerente para entregarla en persona (si no, se perdería y el empleado no podría entrar).
+    const correoEnviado = await enviarCredenciales(d, clave);
 
     const { data: perfil } = await supabase.from('perfiles').select(CAMPOS).eq('id', id).maybeSingle();
-    res.status(201).json({ empleado: aEmpleado(perfil, ctx.principal, ctx.rolesGestionables), correo_enviado: correoEnviado });
+    res.status(201).json({
+      empleado: aEmpleado(perfil, ctx.principal, ctx.rolesGestionables),
+      correo_enviado: correoEnviado,
+      ...(correoEnviado ? {} : { clave_temporal: clave }),
+    });
   } catch (e) { next(e); }
 });
 
@@ -337,27 +420,32 @@ router.put('/:id', async (req, res, next) => {
     const ctx = await contexto(req);
     const actual = await empleadoGestionable(req, res, ctx);
     if (!actual) return;
+    if (versionDistinta(req, actual)) return conflicto(res);
 
     const v = validar(req.body || {}, ctx.rolesAsignables);
-    if (v.errores) return conErrores(res, v.errores);
+    // D2: si cambia el correo (el usuario de acceso), se escribe dos veces
+    const cambiaCorreo = v.datos && v.datos.correo !== (actual.correo || '').toLowerCase();
+    const confirmacion = cambiaCorreo ? errorConfirmacionCorreo(req.body || {}) : null;
+    if (v.errores || confirmacion) return conErrores(res, { ...v.errores, ...confirmacion });
     const d = v.datos;
 
     if (actual.id === req.usuario.id && d.rol !== actual.rol) {
       return conErrores(res, { rol: 'No puedes cambiar tu propio rol.' });
     }
     if (actual.rol === 'Guia' && d.rol !== 'Guia') {
-      const n = await salidasFuturasDeGuia(actual.id);
-      if (n) return conErrores(res, { rol: `Este guía tiene ${n} salida(s) futura(s) asignada(s). Reasígnalas antes de cambiarle el rol.` });
+      const pendientes = await salidasPendientesDeGuia(actual.id);
+      if (pendientes.length) return guiaConSalidas(res, pendientes, 'cambiarle el rol');
     }
 
     const dup = await duplicado(d, actual.id);
     if (dup) return repetido(res, dup);
 
-    // DNI verificado en RENIEC (también al editar, para corregir datos antiguos)
-    if (respuestaIdentidad(res, await verificarIdentidad(d))) return;
+    // D3: DNI / CE verificado otra vez solo si cambió el documento, los nombres o los apellidos
+    if (cambioIdentidad(actual, d) && respuestaIdentidad(res, await verificarIdentidad(d))) return;
 
     // El correo también es el usuario de acceso
-    if (d.correo !== (actual.correo || '').toLowerCase()) {
+    const correoAnterior = (actual.correo || '').toLowerCase();
+    if (cambiaCorreo) {
       const { error: eAuth } = await supabase.auth.admin.updateUserById(actual.id, { email: d.correo, email_confirm: true });
       if (eAuth) {
         if (eAuth.code === 'email_exists' || /already/i.test(eAuth.message || '')) {
@@ -368,20 +456,48 @@ router.put('/:id', async (req, res, next) => {
     }
 
     const nombre = [d.nombres, d.apellido_paterno, d.apellido_materno].filter(Boolean).join(' ');
-    const { data, error } = await supabase.from('perfiles').update({
+    let q = supabase.from('perfiles').update({
       nombre, nombres: d.nombres, apellido_paterno: d.apellido_paterno, apellido_materno: d.apellido_materno,
       tipo_documento: d.tipo_documento, numero_documento: d.numero_documento, nacionalidad: d.nacionalidad,
       correo: d.correo, telefono: d.telefono, rol: d.rol, actualizado_en: new Date().toISOString(),
-    }).eq('id', actual.id).select(CAMPOS).maybeSingle();
-    if (error) {
-      if (error.code === '23505') return repetido(res, { numero_documento: MSG_DNI_REPETIDO });
-      throw error;
+    }).eq('id', actual.id);
+    // E4: el cambio solo se guarda si nadie guardó otro en el medio
+    q = actual.actualizado_en ? q.eq('actualizado_en', actual.actualizado_en) : q.is('actualizado_en', null);
+    const { data, error } = await q.select(CAMPOS).maybeSingle();
+
+    // D4: si la ficha no se guardó, el correo de acceso vuelve a ser el anterior
+    if (error || !data) {
+      if (cambiaCorreo) {
+        await supabase.auth.admin.updateUserById(actual.id, { email: correoAnterior, email_confirm: true }).catch(() => {});
+      }
+      if (error?.code === '23505') return repetido(res, { numero_documento: MSG_DNI_REPETIDO });
+      if (error) throw error;
+      return conflicto(res);
     }
+
+    // D2: aviso al correo anterior y al nuevo (en segundo plano)
+    if (cambiaCorreo) avisarCambioCorreo(d, correoAnterior);
 
     olvidarSesiones(); // un cambio de rol se aplica en su siguiente acción
     res.json({ empleado: aEmpleado(data, ctx.principal, ctx.rolesGestionables) });
   } catch (e) { next(e); }
 });
+
+function avisarCambioCorreo(d, anterior) {
+  const html = (destino) => `
+    <div style="font-family:Arial,sans-serif;color:#0F1B2D;max-width:600px;margin:auto">
+      <h2 style="color:#0A2540">Cambió el correo de tu cuenta de ${escapar(EMPRESA.nombre)}</h2>
+      <p>Hola ${escapar(d.nombres)}, el gerente cambió el correo con el que inicias sesión.</p>
+      <p>Correo anterior: <strong>${escapar(anterior)}</strong><br>Correo nuevo: <strong>${escapar(d.correo)}</strong></p>
+      <p>${destino === 'nuevo'
+        ? 'Desde ahora inicia sesión con este correo y tu misma contraseña.'
+        : 'Ya no podrás iniciar sesión con este correo. Si no esperabas este cambio, comunícate con el gerente.'}</p>
+    </div>`;
+  for (const [destinatario, destino] of [[anterior, 'anterior'], [d.correo, 'nuevo']]) {
+    enviarCorreo({ destinatario, asunto: `Cambió el correo de tu cuenta de ${EMPRESA.nombre}`, html: html(destino) })
+      .catch((e) => console.error(`No se pudo avisar el cambio de correo a ${destinatario}:`, e.message || e));
+  }
+}
 
 // ---------------- Activar / desactivar ----------------
 async function cambiarEstado(req, res, next, activo) {
@@ -389,13 +505,15 @@ async function cambiarEstado(req, res, next, activo) {
     const ctx = await contexto(req);
     const actual = await empleadoGestionable(req, res, ctx);
     if (!actual) return;
+    if (versionDistinta(req, actual)) return conflicto(res);
 
     if (actual.id === req.usuario.id) return fallo(res, 400, 'No puedes desactivar tu propia cuenta.');
-    if (actual.id === ctx.principal) return fallo(res, 400, 'La cuenta del gerente principal no se puede desactivar.');
+    if (actual.id === ctx.principal) return fallo(res, 400, 'La cuenta del gerente principal no se puede desactivar. Si deja la empresa, primero transfiere su rol de principal a otro gerente.');
 
+    // C1: también cuentan las salidas EN CURSO y las inactivas futuras
     if (!activo && actual.rol === 'Guia') {
-      const n = await salidasFuturasDeGuia(actual.id);
-      if (n) return fallo(res, 409, `Este guía tiene ${n} salida(s) futura(s) asignada(s). Reasígnalas antes de desactivarlo.`);
+      const pendientes = await salidasPendientesDeGuia(actual.id);
+      if (pendientes.length) return guiaConSalidas(res, pendientes, 'desactivarlo');
     }
 
     // Bloquea también el inicio de sesión en Supabase Auth (además de la marca "activo")
@@ -405,7 +523,12 @@ async function cambiarEstado(req, res, next, activo) {
     const { data, error } = await supabase.from('perfiles')
       .update({ activo, actualizado_en: new Date().toISOString() })
       .eq('id', actual.id).select(CAMPOS).maybeSingle();
-    if (error) throw error;
+    // D4: si la ficha no se guardó, el acceso vuelve a como estaba (no queda "bloqueado pero Activo")
+    if (error || !data) {
+      await supabase.auth.admin.updateUserById(actual.id, { ban_duration: actual.activo === false ? '876000h' : 'none' }).catch(() => {});
+      if (error) throw error;
+      return fallo(res, 404, 'El empleado no existe o no puedes gestionarlo.');
+    }
 
     olvidarSesiones(); // la desactivación revoca el acceso de inmediato
     res.json({ empleado: aEmpleado(data, ctx.principal, ctx.rolesGestionables) });
@@ -414,5 +537,123 @@ async function cambiarEstado(req, res, next, activo) {
 
 router.post('/:id/desactivar', (req, res, next) => cambiarEstado(req, res, next, false));
 router.post('/:id/activar', (req, res, next) => cambiarEstado(req, res, next, true));
+
+// ---------------- A1: POST /api/empleados/:id/restablecer-clave ----------------
+// Nueva contraseña temporal para un empleado que olvidó la suya o no recibió el correo de bienvenida.
+// Al entrar con ella, el sistema le obliga a crear su propia contraseña (debe_cambiar_clave).
+router.post('/:id/restablecer-clave', async (req, res, next) => {
+  try {
+    const ctx = await contexto(req);
+    const actual = await empleadoGestionable(req, res, ctx);
+    if (!actual) return;
+    if (actual.id === req.usuario.id) return fallo(res, 400, 'Para tu propia cuenta usa "Cambiar contraseña" en tu menú.');
+    if (actual.activo === false) return fallo(res, 409, 'La cuenta está desactivada: actívala antes de restablecer su contraseña.');
+
+    const clave = claveTemporal();
+    const { error: eAuth } = await supabase.auth.admin.updateUserById(actual.id, { password: clave });
+    if (eAuth) throw eAuth;
+    const { error } = await supabase.from('perfiles').update({ debe_cambiar_clave: true }).eq('id', actual.id);
+    if (error) throw error;
+    olvidarSesiones(); // si tenía la sesión abierta, solo podrá cambiar la contraseña
+
+    const correoEnviado = await enviarCredenciales({ correo: actual.correo, nombres: actual.nombres, rol: actual.rol }, clave, true);
+    res.json({
+      correo_enviado: correoEnviado,
+      correo: actual.correo,
+      ...(correoEnviado ? {} : { clave_temporal: clave }),
+      mensaje: correoEnviado
+        ? `Enviamos una contraseña temporal a ${actual.correo}.`
+        : 'No pudimos enviar el correo: entrega en persona la contraseña temporal que se muestra.',
+    });
+  } catch (e) { next(e); }
+});
+
+// ---------------- A5: POST /api/empleados/:id/transferir-principal ----------------
+router.post('/:id/transferir-principal', async (req, res, next) => {
+  try {
+    const ctx = await contexto(req);
+    if (!ctx.esPrincipal) return fallo(res, 403, 'Solo el gerente principal puede transferir su rol de principal.');
+    const actual = await empleadoGestionable(req, res, ctx);
+    if (!actual) return;
+    if (actual.id === req.usuario.id) return fallo(res, 400, 'Ya eres el gerente principal.');
+    if (actual.rol !== GERENTE || actual.activo === false) {
+      return fallo(res, 400, 'Solo puedes transferirlo a otro gerente con la cuenta activa.');
+    }
+
+    const { error } = await supabase.rpc('transferir_gerente_principal', { p_actual: req.usuario.id, p_nuevo: actual.id });
+    if (error) {
+      const m = error.message || '';
+      if (m.includes('NO_ES_PRINCIPAL')) return fallo(res, 409, 'Ya no eres el gerente principal. Recarga la página.');
+      if (m.includes('DESTINO_NO_VALIDO')) return fallo(res, 400, 'Solo puedes transferirlo a otro gerente con la cuenta activa.');
+      if (error.code === 'PGRST202') {
+        return fallo(res, 503, 'Falta ejecutar supabase/25-hu010-mejoras.sql para transferir el rol de principal.');
+      }
+      throw error;
+    }
+    olvidarSesiones();
+
+    const nombre = [actual.nombres, actual.apellido_paterno].filter(Boolean).join(' ');
+    for (const destinatario of [actual.correo, req.usuario.correo].filter(Boolean)) {
+      enviarCorreo({
+        destinatario,
+        asunto: `Nuevo gerente principal en ${EMPRESA.nombre}`,
+        html: `<div style="font-family:Arial,sans-serif;color:#0F1B2D;max-width:600px;margin:auto">
+          <h2 style="color:#0A2540">Cambió el gerente principal</h2>
+          <p><strong>${escapar(nombre)}</strong> es ahora el gerente principal de ${escapar(EMPRESA.nombre)}: gestiona a los
+             demás gerentes y puede transferir este rol. La transferencia la hizo ${escapar(req.usuario.nombre || '')}.</p></div>`,
+      }).catch((e) => console.error('No se pudo avisar la transferencia de principal:', e.message || e));
+    }
+    res.json({ ok: true, principal: actual.id, mensaje: `${nombre} es ahora el gerente principal.` });
+  } catch (e) { next(e); }
+});
+
+// ---------------- C3: salidas de un guía y reasignación ----------------
+async function guiasActivos(excluirId) {
+  const { data, error } = await supabase
+    .from('perfiles').select('id, nombres, apellido_paterno, apellido_materno')
+    .eq('rol', 'Guia').eq('activo', true).neq('id', excluirId)
+    .order('apellido_paterno', { ascending: true });
+  if (error) throw error;
+  return (data || []).map((g) => ({ id: g.id, nombre: [g.nombres, g.apellido_paterno, g.apellido_materno].filter(Boolean).join(' ') }));
+}
+
+// GET /api/empleados/:id/salidas -> { salidas, guias } (guias = otros guías activos a quienes reasignar)
+router.get('/:id/salidas', async (req, res, next) => {
+  try {
+    const ctx = await contexto(req);
+    const actual = await empleadoGestionable(req, res, ctx);
+    if (!actual) return;
+    if (actual.rol !== 'Guia') return fallo(res, 400, 'Solo los guías tienen salidas asignadas.');
+    const [salidas, guias] = await Promise.all([salidasPendientesDeGuia(actual.id), guiasActivos(actual.id)]);
+    res.json({ salidas, guias });
+  } catch (e) { next(e); }
+});
+
+// POST /api/empleados/:id/reasignar  { guia_id, salidas?: [ids] }  (sin "salidas": todas las pendientes)
+router.post('/:id/reasignar', async (req, res, next) => {
+  try {
+    const ctx = await contexto(req);
+    const actual = await empleadoGestionable(req, res, ctx);
+    if (!actual) return;
+    if (actual.rol !== 'Guia') return fallo(res, 400, 'Solo los guías tienen salidas asignadas.');
+
+    const destino = String(req.body?.guia_id || '');
+    if (!/^[0-9a-f-]{36}$/i.test(destino) || destino === actual.id) return fallo(res, 400, 'Elige el guía que recibirá las salidas.');
+    const { data: g, error: eG } = await supabase.from('perfiles').select('id').eq('id', destino).eq('rol', 'Guia').eq('activo', true).maybeSingle();
+    if (eG) throw eG;
+    if (!g) return fallo(res, 400, 'El guía elegido no es válido o está desactivado.');
+
+    const pendientes = await salidasPendientesDeGuia(actual.id);
+    const elegidas = Array.isArray(req.body?.salidas) ? req.body.salidas.map(Number) : pendientes.map((s) => s.id);
+    const validas = elegidas.filter((id) => pendientes.some((s) => s.id === id));
+    if (!validas.length) return fallo(res, 400, 'Elige al menos una salida pendiente de este guía.');
+
+    const { data, error } = await supabase.from('salidas').update({ guia_id: destino })
+      .in('id', validas).eq('guia_id', actual.id).select('id');
+    if (error) throw error;
+    const n = (data || []).length;
+    res.json({ reasignadas: n, mensaje: `${n} salida(s) reasignada(s).`, quedan: pendientes.length - n });
+  } catch (e) { next(e); }
+});
 
 export default router;

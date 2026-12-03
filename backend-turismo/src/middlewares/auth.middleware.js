@@ -88,6 +88,15 @@ function recordarSesion(token, usuario) {
 export const olvidarSesiones = () => sesiones.clear();
 
 export const MSG_DESACTIVADA = 'Tu cuenta está desactivada. Comunícate con el gerente de ViajaPerú.';
+export const MSG_ROL_CAMBIADO = 'Tus permisos cambiaron. Inicia sesión de nuevo para ver tus nuevas opciones.';
+export const MSG_DEBE_CAMBIAR_CLAVE = 'Antes de continuar debes crear tu propia contraseña.';
+
+// A3: con la contraseña temporal solo se puede cambiar la contraseña o cerrar sesión
+const RUTAS_SIN_CAMBIAR_CLAVE = ['/api/auth/cambiar-clave', '/api/auth/logout'];
+const permitidaSinCambiarClave = (req) => RUTAS_SIN_CAMBIAR_CLAVE.some((r) => (req.originalUrl || '').startsWith(r));
+
+// Respuestas con "codigo": el Front sabe qué hacer (cerrar la sesión con un aviso, ir a cambiar la contraseña...)
+const conCodigo = (res, estado, codigo, mensaje) => res.status(estado).json({ error: mensaje, mensaje, codigo });
 
 // Uso: router.post('/', requiereSesion(['Recepcionista', 'Gerente']), ...)
 export const requiereSesion = (rolesPermitidos = null) => async (req, res, next) => {
@@ -106,15 +115,29 @@ export const requiereSesion = (rolesPermitidos = null) => async (req, res, next)
       const perfil = await obtenerPerfil(data.user.id);
       if (!perfil) return fallo(res, 403, 'Tu usuario no tiene un rol asignado.');
       // TUR-57: una cuenta desactivada pierde el acceso de inmediato (al desactivarla se borran las sesiones recordadas)
-      if (perfil.activo === false) return fallo(res, 403, MSG_DESACTIVADA);
+      // B1: el Front cierra la sesión y muestra el aviso en "Iniciar sesión"
+      if (perfil.activo === false) return conCodigo(res, 403, 'CUENTA_DESACTIVADA', MSG_DESACTIVADA);
       // Sesión única: si la cuenta inició sesión en otro dispositivo, este token ya no sirve
       const { sesion } = datosToken(token);
       if (perfil.sesion_activa && sesion && sesion !== perfil.sesion_activa) {
-        return res.status(401).json({ error: MSG_OTRA_SESION, mensaje: MSG_OTRA_SESION, codigo: 'SESION_REEMPLAZADA' });
+        return conCodigo(res, 401, 'SESION_REEMPLAZADA', MSG_OTRA_SESION);
       }
 
-      usuario = { id: data.user.id, correo: data.user.email, nombre: perfil.nombre, rol: perfil.rol };
+      usuario = {
+        id: data.user.id, correo: data.user.email, nombre: perfil.nombre, rol: perfil.rol,
+        debeCambiarClave: perfil.debe_cambiar_clave === true,
+      };
       recordarSesion(token, usuario);
+    }
+
+    // B2: el Front envía el rol con el que inició sesión (cabecera X-Rol). Si el gerente se lo cambió,
+    // se pide iniciar sesión otra vez para que vea el menú de su rol nuevo.
+    const rolDelFront = req.headers['x-rol'];
+    if (rolDelFront && rolDelFront !== usuario.rol) return conCodigo(res, 401, 'ROL_CAMBIADO', MSG_ROL_CAMBIADO);
+
+    // A3: con la contraseña temporal (alta o restablecida) solo puede cambiarla; lo exige el servidor, no solo la pantalla
+    if (usuario.debeCambiarClave && !permitidaSinCambiarClave(req)) {
+      return conCodigo(res, 403, 'DEBE_CAMBIAR_CLAVE', MSG_DEBE_CAMBIAR_CLAVE);
     }
 
     if (rolesPermitidos && !rolesPermitidos.includes(usuario.rol)) {

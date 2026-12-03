@@ -1,7 +1,7 @@
-import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHash, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import { supabase, clienteAnon } from '../config/supabase.js';
-import { requiereSesion, fallo, obtenerPerfil, MSG_DESACTIVADA, registrarSesion, liberarSesion } from '../middlewares/auth.middleware.js';
+import { requiereSesion, fallo, obtenerPerfil, MSG_DESACTIVADA, registrarSesion, liberarSesion, olvidarSesiones } from '../middlewares/auth.middleware.js';
 import { esCorreo, claveSegura, MSG_CLAVE } from '../utils/comunes.js';
 import { crearLimitador } from '../middlewares/limitar.js';
 import { enviarCorreo } from '../servicios/correo.js';
@@ -273,6 +273,7 @@ router.post('/cambiar-clave', requiereSesion(), limitarCambio, async (req, res, 
     // Ya no usa la contraseña temporal
     const { error: eFlag } = await supabase.from('perfiles').update({ debe_cambiar_clave: false }).eq('id', req.usuario.id);
     if (eFlag) console.error('No se pudo quitar debe_cambiar_clave:', eFlag.message);
+    olvidarSesiones(); // A3: el bloqueo por contraseña temporal se levanta de inmediato
 
     // Aviso de seguridad (en segundo plano)
     enviarCorreo({
@@ -288,6 +289,128 @@ router.post('/cambiar-clave', requiereSesion(), limitarCambio, async (req, res, 
     }).catch((e) => console.error('No se pudo enviar el aviso de cambio de contraseña:', e.message || e));
 
     res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+// =============================================
+// A1 · "¿OLVIDASTE TU CONTRASEÑA?" (sin sesión, para clientes y personal)
+// 1) POST /api/auth/olvide-clave        { correo }                  -> envía un código de 6 dígitos
+// 2) POST /api/auth/restablecer-clave   { correo, codigo, nueva }   -> cambia la contraseña
+// La respuesta del paso 1 es la misma exista o no la cuenta (no revela qué correos están registrados).
+// El código vale 10 minutos y admite 5 intentos. Al cambiarla se cierran las sesiones abiertas de esa cuenta.
+// =============================================
+const codigosRecuperacion = new Map(); // usuarioId -> { hash, expira, intentos, enviado }
+const MSG_OLVIDE = 'Si el correo está registrado, te enviamos un código para restablecer tu contraseña. Revisa tu bandeja y la carpeta de spam.';
+
+const limitarOlvide = crearLimitador({
+  ventanaMs: QUINCE_MIN,
+  maximo: 5,
+  clave: (req) => `${req.ip}:${String(req.body?.correo || '').trim().toLowerCase()}`,
+  mensaje: 'Pediste demasiados códigos. Espera unos minutos e inténtalo de nuevo.',
+});
+const limitarRestablecer = crearLimitador({
+  ventanaMs: QUINCE_MIN,
+  maximo: 10,
+  clave: (req) => `${req.ip}:${String(req.body?.correo || '').trim().toLowerCase()}`,
+});
+
+async function cuentaPorCorreo(correo) {
+  const { data, error } = await supabase.from('perfiles').select('id, nombres, nombre, activo').eq('correo', correo).maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+// POST /api/auth/olvide-clave  { correo }
+router.post('/olvide-clave', limitarOlvide, async (req, res, next) => {
+  try {
+    const correo = String(req.body?.correo || '').trim().toLowerCase();
+    if (!esCorreo(correo)) return fallo(res, 400, 'Escribe un correo válido.');
+
+    const cuenta = await cuentaPorCorreo(correo);
+    // Cuenta inexistente o desactivada: misma respuesta, sin enviar nada
+    if (!cuenta || cuenta.activo === false) return res.json({ ok: true, mensaje: MSG_OLVIDE });
+
+    const previo = codigosRecuperacion.get(cuenta.id);
+    if (previo && Date.now() - previo.enviado < 60_000) return res.json({ ok: true, mensaje: MSG_OLVIDE });
+
+    const codigo = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    codigosRecuperacion.set(cuenta.id, { hash: hashCodigo(cuenta.id, codigo), expira: Date.now() + DIEZ_MIN, intentos: 0, enviado: Date.now() });
+    try {
+      await enviarCorreo({
+        destinatario: correo,
+        asunto: `${codigo} es tu código para restablecer la contraseña - ViajaPerú`,
+        html: `
+          <div style="font-family:Arial,sans-serif;color:#0F1B2D;max-width:600px;margin:auto">
+            <h2 style="color:#0A2540">Restablecer tu contraseña</h2>
+            <p>Hola ${escapar(cuenta.nombres || cuenta.nombre || '')}, usa este código para crear una contraseña nueva en ViajaPerú:</p>
+            <p style="font-size:32px;font-weight:bold;letter-spacing:8px;color:#1456D6;margin:24px 0">${codigo}</p>
+            <p>Vence en 10 minutos. Si no lo pediste, ignora este correo: tu contraseña no cambiará.</p>
+          </div>`,
+      });
+    } catch (e) {
+      codigosRecuperacion.delete(cuenta.id);
+      console.error('No se pudo enviar el código de recuperación:', e.message || e);
+      return fallo(res, 502, 'No pudimos enviar el código a tu correo. Inténtalo de nuevo en unos minutos.');
+    }
+    res.json({ ok: true, mensaje: MSG_OLVIDE });
+  } catch (e) { next(e); }
+});
+
+// POST /api/auth/restablecer-clave  { correo, codigo, nueva }
+router.post('/restablecer-clave', limitarRestablecer, async (req, res, next) => {
+  try {
+    const correo = String(req.body?.correo || '').trim().toLowerCase();
+    const codigo = String(req.body?.codigo ?? '').replace(/\s+/g, '');
+    const nueva = req.body?.nueva;
+    if (!esCorreo(correo)) return fallo(res, 400, 'Escribe un correo válido.');
+    if (!/^\d{6}$/.test(codigo)) return fallo(res, 400, 'Escribe el código de 6 dígitos que te enviamos.');
+    if (!claveSegura(nueva)) return fallo(res, 400, MSG_CLAVE);
+
+    const cuenta = await cuentaPorCorreo(correo);
+    const reg = cuenta && codigosRecuperacion.get(cuenta.id);
+    if (!cuenta || !reg || Date.now() > reg.expira) {
+      if (cuenta) codigosRecuperacion.delete(cuenta.id);
+      return fallo(res, 410, 'El código venció o no es válido. Pide uno nuevo.');
+    }
+    if (reg.intentos >= MAX_INTENTOS_CODIGO) {
+      codigosRecuperacion.delete(cuenta.id);
+      return fallo(res, 429, 'Demasiados intentos con este código. Pide uno nuevo.');
+    }
+    if (!timingSafeEqual(reg.hash, hashCodigo(cuenta.id, codigo))) {
+      reg.intentos++;
+      const quedan = MAX_INTENTOS_CODIGO - reg.intentos;
+      return fallo(res, 422, quedan > 0
+        ? `El código no es correcto. Te quedan ${quedan} intento${quedan === 1 ? '' : 's'}.`
+        : 'El código no es correcto. Pide uno nuevo.');
+    }
+    if (cuenta.activo === false) return fallo(res, 403, MSG_DESACTIVADA);
+
+    const { error } = await supabase.auth.admin.updateUserById(cuenta.id, { password: nueva });
+    if (error) return fallo(res, 400, 'No se pudo cambiar la contraseña. Prueba con otra.');
+    codigosRecuperacion.delete(cuenta.id);
+
+    // Ya eligió su propia contraseña; las sesiones abiertas de la cuenta (por si alguien más la usaba) se cierran
+    const { error: eFlag } = await supabase.from('perfiles')
+      .update({ debe_cambiar_clave: false, sesion_activa: randomUUID(), sesion_expira: null }).eq('id', cuenta.id);
+    if (eFlag) {
+      // Sin la columna de sesión única (24-sesion-unica.sql) al menos se quita la contraseña temporal
+      await supabase.from('perfiles').update({ debe_cambiar_clave: false }).eq('id', cuenta.id);
+    }
+    olvidarSesiones();
+
+    enviarCorreo({
+      destinatario: correo,
+      asunto: 'Tu contraseña de ViajaPerú cambió',
+      html: `
+        <div style="font-family:Arial,sans-serif;color:#0F1B2D;max-width:600px;margin:auto">
+          <h2 style="color:#0A2540">Tu contraseña cambió</h2>
+          <p>Hola ${escapar(cuenta.nombres || cuenta.nombre || '')}, restableciste la contraseña de tu cuenta de ViajaPerú.
+             Por seguridad cerramos las sesiones que estaban abiertas.</p>
+          <p>Si no fuiste tú, comunícate con ViajaPerú de inmediato.</p>
+        </div>`,
+    }).catch((e) => console.error('No se pudo enviar el aviso de contraseña restablecida:', e.message || e));
+
+    res.json({ ok: true, mensaje: 'Listo: ya puedes iniciar sesión con tu nueva contraseña.' });
   } catch (e) { next(e); }
 });
 
