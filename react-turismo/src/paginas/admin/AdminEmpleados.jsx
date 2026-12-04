@@ -31,7 +31,6 @@ import { NACIONALIDADES, nombreNacionalidad } from '../../utils/nacionalidades.j
 //   5. Tabla de empleados (o el mensaje "Ningún empleado coincide con el filtro")
 //   6. Ventana de confirmación para activar / desactivar
 // =====================================================================================
-
 // Valores iniciales de las casillas del formulario "Nuevo empleado" (todas vacías, rol Recepcionista)
 const VACIO = {
   nombres: '', apellido_paterno: '', apellido_materno: '', tipo_documento: 'DNI', numero_documento: '', nacionalidad: '',
@@ -40,7 +39,7 @@ const VACIO = {
 
 // Lista "Tipo de documento" del formulario: [valor, texto visible, regla del número, mensaje, nombre corto de la tabla]
 const DOCS = {
-  DNI: { texto: 'DNI (peruanos)', re: /^\d{8}$/, msg: 'El DNI tiene 8 dígitos.', corto: 'DNI' },
+  DNI: { texto: 'DNI (peruanos)', re: /^\d{8}$/, msg: 'El DNI debe tener 8 dígitos.', corto: 'DNI' },
   CE: { texto: 'Carné de extranjería', re: /^[A-Z0-9]{9,12}$/, msg: 'El carné de extranjería tiene entre 9 y 12 letras o números.', corto: 'CE' },
   PASAPORTE: { texto: 'Pasaporte', re: /^[A-Z0-9]{6,12}$/, msg: 'El pasaporte tiene entre 6 y 12 letras o números.', corto: 'Pasaporte' },
   CPP: { texto: 'CPP (Carné de Permiso Temporal de Permanencia)', re: /^[A-Z0-9]{9,12}$/, msg: 'El CPP tiene entre 9 y 12 letras o números.', corto: 'CPP' },
