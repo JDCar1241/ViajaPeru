@@ -533,7 +533,7 @@ export default function AdminEmpleados() {
 
           {/* Botones del formulario */}
           <div className="ad-acciones">
-            {/* "Crear empleado" (ROJO, clase em-btn-crear en empleados.css) / "Guardar cambios" (azul) / "Guardando…" */}
+            {/* "Crear empleado" (azul, clase em-btn-crear en empleados.css) / "Guardar cambios" (azul) / "Guardando…" */}
             <button className={'btn' + (form.id ? '' : ' em-btn-crear')} type="submit" disabled={guardando}>
               {guardando ? 'Guardando…' : form.id ? 'Guardar cambios' : 'Crear empleado'}
             </button>

@@ -480,9 +480,10 @@ export default function MiReserva() {
         }
       );
 
+      // respuesta.mensaje ya empieza con "Pago realizado correctamente." (y dice si la boleta llegó por correo)
       setMensaje(
-        `¡Pago realizado correctamente! ${
-          respuesta?.mensaje || 'Tu reserva está pagada.'
+        `${
+          respuesta?.mensaje || 'Pago realizado correctamente. Tu reserva está pagada.'
         }${
           respuesta?.saldo_utilizado > 0
             ? ` Se usaron ${moneda(respuesta.saldo_utilizado)} de tu saldo a favor.`

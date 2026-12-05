@@ -436,6 +436,7 @@ router.get('/ruc/:numero', limitarRuc, async (req, res, next) => {
 router.post('/reservas/:id/pagar', limitarPago, async (req, res, next) => {
   let cargoId = null;
   let centimos = 0;
+  let pagoRegistrado = false; // desde aquí el cargo ya respalda un pago guardado: nunca se reembolsa
 
   const devolverCargo = async () => {
     if (!cargoId) return;
@@ -744,6 +745,7 @@ router.post('/reservas/:id/pagar', limitarPago, async (req, res, next) => {
 
       throw errPago;
     }
+    pagoRegistrado = true;
 
     if (cargoId) {
       const { error: errMoneda } = await supabase
@@ -787,6 +789,8 @@ router.post('/reservas/:id/pagar', limitarPago, async (req, res, next) => {
         : null,
     });
   } catch (e) {
+    // Error inesperado con la tarjeta ya cobrada y el pago SIN registrar: se devuelve el dinero
+    if (!pagoRegistrado) await devolverCargo();
     next(e);
   }
 });

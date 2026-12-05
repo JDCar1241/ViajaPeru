@@ -5,14 +5,14 @@
 /* Círculo amarillo decorativo que asoma en la esquina inferior derecha del panel */
 .rg-lado::after{content:"";position:absolute;right:-70px;bottom:-70px;width:230px;height:230px;border-radius:50%;background:var(--sun)}
 .rg-lado h1{margin:0;color:#fff;font-size:clamp(30px,4vw,44px)}
-/* Frase bajo "Crea tu cuenta" (color verde oliva #85b656d8) */
-.rg-lado p{margin:0;color:#85b656d8;font-size:17px}
+/* Frase bajo "Crea tu cuenta" (celeste claro sobre el azul oscuro) */
+.rg-lado p{margin:0;color:#C9D8EE;font-size:17px}
 /* Lista de beneficios con un punto amarillo delante de cada uno */
 .rg-lista{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:12px}
 .rg-lista li{display:flex;align-items:center;gap:10px;font-weight:600}
 .rg-lista li::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--sun)}
-/* COLUMNA DERECHA: el formulario (fondo VERDE #61cb84) */
-.rg-form{display:grid;gap:28px;padding:40px;background:#61cb84}
+/* COLUMNA DERECHA: el formulario (fondo blanco) */
+.rg-form{display:grid;gap:28px;padding:40px;background:#fff}
 .rg-seccion{display:grid;gap:18px;margin:0;padding:0;border:0;min-width:0}
 /* Título de cada sección ("Tu documento", "Contacto", "Contraseña") */
 .rg-seccion legend{display:flex;align-items:center;gap:10px;margin-bottom:6px;padding:0;font-size:18px;font-weight:700;color:var(--navy)}

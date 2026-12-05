@@ -276,6 +276,7 @@ function Fila({
           maxLength={esDni ? 8 : 12}
           value={p.nro_documento}
           disabled={esPasaporte}
+          placeholder={esPasaporte ? 'Se llena con la MRZ' : undefined}
           autoFocus={enfocarDocumento}
           title={esPasaporte ? 'Se toma de la MRZ del pasaporte' : undefined}
           onChange={(e) =>

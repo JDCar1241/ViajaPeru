@@ -15,6 +15,9 @@
 .vp-campo input{height:44px;padding:0 12px;border:1px solid var(--line-d);border-radius:var(--radio-s);font:500 16px "Figtree",sans-serif;color:var(--ink);background:#fff}
 .vp-campo input:focus{outline:0;border-color:var(--blue);box-shadow:0 0 0 3px rgba(20,86,214,.15)}
 .vp-campo input:focus-visible,.vp-btn:focus-visible,.vp-enlace:focus-visible{outline:3px solid var(--vp-amarillo);outline-offset:2px}
+/* Casilla bloqueada (p. ej. número, apellidos y nombres con pasaporte: salen de la MRZ): gris, no se escribe */
+.vp-campo input:disabled,.vp-campo select:disabled{background:var(--bg);color:var(--muted);border-color:var(--line);cursor:not-allowed;opacity:1;-webkit-text-fill-color:var(--muted)}
+.vp-campo input:disabled::placeholder{color:var(--muted);opacity:.8;-webkit-text-fill-color:var(--muted)}
 /* Casilla con error: borde rojo */
 .vp-campo--error input{border-color:var(--vp-error)}
 /* Mensaje de error pequeño en rojo bajo una casilla */
