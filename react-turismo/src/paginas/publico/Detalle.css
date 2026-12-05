@@ -405,3 +405,19 @@
   letter-spacing: .04em;
   text-transform: uppercase;
 }
+
+/* Salida que conserva su propio itinerario (distinto al publicado del paquete): desplegable con sus actividades */
+.detalle-itinerario-salida {
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+.detalle-itinerario-salida summary {
+  cursor: pointer;
+  color: var(--blue);
+  font-weight: 600;
+}
+
+.detalle-itinerario-salida .timeline {
+  margin-top: 8px;
+}

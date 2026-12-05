@@ -166,6 +166,28 @@ describe('HU-008 · Mis reservas', () => {
     assert.deepEqual(r.cuerpo.metodos_pago.map((m) => m.texto), ['Saldo a favor', 'Tarjeta', 'QR (Yape)']);
   });
 
+  test('el itinerario es el de la salida que compró (no el del paquete) y trae los cambios hechos después de reservar', async () => {
+    bd.tabla('reservas', (q) => (String(q.columnas).includes('itinerario')
+      ? ok({
+          id: 15, estado: 'Pagada', total: 350, num_personas: 2, creado_en: '2027-01-10T10:00:00Z', pagada_en: 'y',
+          salidas: {
+            itinerario: [{ dia: 1, hora: '06:00', descripcion: 'Tren (itinerario que compró)' }, { dia: 1, hora: '18:00', descripcion: 'Retorno' }],
+            paquetes: { itinerario: [{ dia: 1, hora: '07:00', descripcion: 'Itinerario nuevo del paquete' }] },
+            salidas_cambios: [
+              { motivo: 'Antes de reservar', creado_en: '2027-01-05T10:00:00Z' },
+              { motivo: 'Derrumbe en la vía', creado_en: '2027-02-01T10:00:00Z' },
+            ],
+          },
+        })
+      : ok(propia)));
+    bd.tabla('pagos', ok(null));
+
+    const r = await app.pedir('GET', '/api/portal-cliente/reservas/15', { token: cliente.token });
+    assert.equal(r.status, 200);
+    assert.equal(r.cuerpo.itinerario[0].descripcion, 'Tren (itinerario que compró)');
+    assert.deepEqual(r.cuerpo.cambios_salida.map((c) => c.motivo), ['Derrumbe en la vía']);
+  });
+
   test('el detalle de una reserva ajena: 404', async () => {
     bd.tabla('reservas', ok(null));
     assert.equal((await app.pedir('GET', '/api/portal-cliente/reservas/15', { token: cliente.token })).status, 404);

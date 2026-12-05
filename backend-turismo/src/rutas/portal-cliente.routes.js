@@ -806,12 +806,15 @@ router.get('/reservas/:id', async (req, res, next) => {
       return fallo(res, 404, propiedad.error);
     }
 
-    // TUR-51: el detalle incluye el itinerario del paquete y el método de pago utilizado.
+    // TUR-51: el detalle incluye el itinerario y el método de pago utilizado.
+    // El itinerario es el de la SALIDA (su copia: lo que el cliente compró), y se avisan los cambios forzados
+    // que ViajaPerú hizo después de la reserva (supabase/27-itinerario-salidas-guias.sql).
     // Las tres consultas van en paralelo.
     const [filaReserva, filaPago, detalleReserva] = await Promise.all([
       supabase
         .from('reservas')
-        .select('id, estado, total, num_personas, creado_en, pagada_en, saldo_utilizado, saldo_acreditado, salidas(paquetes(itinerario))')
+        .select('id, estado, total, num_personas, creado_en, pagada_en, saldo_utilizado, saldo_acreditado, ' +
+          'salidas(itinerario, paquetes(itinerario), salidas_cambios(motivo, creado_en, inicio_anterior, inicio_nuevo, fin_anterior, fin_nuevo))')
         .eq('id', id)
         .maybeSingle(),
       supabase
@@ -849,7 +852,11 @@ router.get('/reservas/:id', async (req, res, next) => {
       pagada_en: datosReserva.pagada_en,
       saldo_utilizado: Number(datosReserva.saldo_utilizado || 0),
       saldo_acreditado: Number(datosReserva.saldo_acreditado || 0),
-      itinerario: datosReserva.salidas?.paquetes?.itinerario || [],
+      itinerario: (datosReserva.salidas?.itinerario?.length ? datosReserva.salidas.itinerario : null)
+        || datosReserva.salidas?.paquetes?.itinerario || [],
+      cambios_salida: (datosReserva.salidas?.salidas_cambios || [])
+        .filter((c) => new Date(c.creado_en) > new Date(datosReserva.creado_en))
+        .sort((a, b) => new Date(b.creado_en) - new Date(a.creado_en)),
       metodos_pago: metodosDePago(filaPago.data),
     });
   } catch (e) {

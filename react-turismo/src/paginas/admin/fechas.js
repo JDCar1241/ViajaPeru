@@ -56,8 +56,74 @@ export const ordenarItinerario = (it) =>
       || x.k - y.k)
     .map(({ a }) => a);
 
+const RE_HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+// Paquete nuevo: dos filas para recordar que hacen falta el inicio y el fin
+export const ITINERARIO_INICIAL = [
+  { dia: 1, hora: '', descripcion: '' },
+  { dia: 1, hora: '', descripcion: '' },
+];
+
 // Hora de salida = primera actividad del Día 1 (o null si no hay itinerario válido)
 export const horaDeSalida = (it) => {
   const primera = Array.isArray(it) && it.length ? ordenarItinerario(it)[0] : null;
-  return primera && /^([01]\d|2[0-3]):[0-5]\d$/.test(primera.hora) ? primera.hora : null;
+  return primera && RE_HORA.test(primera.hora) ? primera.hora : null;
 };
+
+// El itinerario necesita al menos 2 actividades: la primera marca el inicio y la última, el fin del paquete.
+// Devuelve el texto del error o '' (los mismos textos que el Backend: utils/itinerario.js)
+export function revisarItinerario(it) {
+  if (!Array.isArray(it) || it.length < 2) {
+    return 'El itinerario necesita al menos 2 actividades: la primera marca el inicio del paquete y la última, su fin.';
+  }
+  if (it.some((a) => !a.hora || !String(a.descripcion || '').trim())) return 'Cada actividad necesita día, hora y descripción.';
+  const ordenado = ordenarItinerario(it);
+  const [primera, ultima] = [ordenado[0], ordenado[ordenado.length - 1]];
+  if (Number(primera.dia) !== 1) return 'El itinerario debe empezar en el Día 1.';
+  if (Number(ultima.dia) === Number(primera.dia) && ultima.hora === primera.hora) {
+    return 'La última actividad (fin del paquete) debe ser posterior a la primera.';
+  }
+  return '';
+}
+
+// "YYYY-MM-DD" + n días
+export const sumarDias = (dia, n) => {
+  const d = new Date(`${dia}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+// Día y hora de Lima -> ISO
+export const isoLima = (dia, hora) => new Date(`${dia}T${hora}:00-05:00`).toISOString();
+
+// Finalización de una salida que empieza el "dia" (YYYY-MM-DD): el Día N de la última actividad, a su hora.
+// ISO, o null si el itinerario no alcanza (igual que finSegunItinerario del Backend).
+export function finDeSalida(dia, it) {
+  if (!dia || !Array.isArray(it)) return null;
+  const validas = it.filter((a) => RE_HORA.test(String(a?.hora || '')));
+  if (validas.length < 2) return null;
+  const ordenado = ordenarItinerario(validas);
+  const [primera, ultima] = [ordenado[0], ordenado[ordenado.length - 1]];
+  const inicio = isoLima(dia, primera.hora);
+  const fin = isoLima(sumarDias(dia, (Number(ultima.dia) || 1) - 1), ultima.hora);
+  return fin > inicio ? fin : null;
+}
+
+// Duración del paquete según su itinerario: "1 día, 1 h 30 min" (o '' si no alcanza)
+export function duracionTexto(it) {
+  const fin = finDeSalida('2000-01-01', it);
+  if (!fin) return '';
+  const min = Math.round((new Date(fin) - new Date(isoLima('2000-01-01', horaDeSalida(it)))) / 60_000);
+  const dias = Math.floor(min / 1440);
+  const horas = Math.floor((min % 1440) / 60);
+  const minutos = min % 60;
+  return [
+    dias ? `${dias} día${dias === 1 ? '' : 's'}` : '',
+    horas ? `${horas} h` : '',
+    minutos ? `${minutos} min` : '',
+  ].filter(Boolean).join(', ').replace(/, (\d+ min)$/, ' $1');
+}
+
+// Texto de la salida con la que choca un guía: "PAQ-0003 Valle Sagrado (sáb., 12 dic. 2026, 08:00 → ...)"
+export const salidaOcupada = (s) =>
+  `${[s.codigo, s.paquete].filter(Boolean).join(' ')} (${fechaHoraLima(s.fecha_inicio_viaje)} → ${fechaHoraLima(s.fecha_fin)})`;

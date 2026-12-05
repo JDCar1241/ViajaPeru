@@ -3,13 +3,14 @@ import './admin.css';
 import { pedir } from '../../servicios/api.js';
 import { useSesion } from '../../servicios/auth.js';
 import {
-  fechaHoraLima, hoyLima, aInputLima, aDiaLima, ahoraLima, MAX_CUPOS, MAX_DIAS, horaDeSalida,
-  normalizarHora, ordenarItinerario,
+  fechaHoraLima, hoyLima, aInputLima, aDiaLima, ahoraLima, MAX_CUPOS, horaDeSalida,
+  normalizarHora, ordenarItinerario, revisarItinerario, finDeSalida, duracionTexto, isoLima, salidaOcupada,
+  ITINERARIO_INICIAL,
 } from './fechas.js';
 import './salidas.css';
 import SubirFoto from './SubirFoto.jsx';
+import EditorItinerario from './EditorItinerario.jsx';
 import Confirmar from '../../componentes/Confirmar.jsx';
-import Icono from '../../componentes/Icono.jsx';
 
 // =====================================================================================
 // Pantalla "NUEVO PAQUETE" / "EDITAR PAQUETE" del gerente (#/admin/paquete/nuevo o #/admin/paquete/9;
@@ -21,10 +22,12 @@ import Icono from '../../componentes/Icono.jsx';
 //   ventanas: "¿Activar/Desactivar este paquete?", "¿Eliminar este paquete?", "Itinerario fuera de orden"
 // =====================================================================================
 // HU-009 / TUR-54 · Crear / editar un paquete y gestionar sus salidas.
-// Reglas: código automático; foto e itinerario obligatorios (cada actividad con día, hora y descripción,
-// ordenado cronológicamente); el paquete se activa cuando tiene al menos una salida; cada salida define su
-// fecha y hora, su inscripción (apertura y cierre) y su finalización, puntual o recurrente; guía obligatorio.
-const VACIO = { nombre: '', destino: '', costo: '', moneda: 'PEN', foto_url: '', aclaraciones: '', itinerario: [] };
+// Reglas: código automático; foto e itinerario obligatorios (al menos 2 actividades con día, hora y descripción,
+// ordenado cronológicamente: la primera marca el inicio y la última, el fin del paquete); el paquete se activa
+// cuando tiene al menos una salida; cada salida define su fecha, su inscripción (apertura y cierre), puntual o
+// recurrente, y su finalización sale del itinerario; guía obligatorio y sin cruces de horario con sus otras salidas.
+// Cada salida guarda su copia del itinerario: editar el paquete solo cambia las salidas futuras sin reservas.
+const VACIO = { nombre: '', destino: '', costo: '', moneda: 'PEN', foto_url: '', aclaraciones: '', itinerario: ITINERARIO_INICIAL };
 
 // Datos antiguos: sin día (-> Día 1) y con horas escritas a mano (-> "HH:mm")
 const normalizarItinerario = (it) =>
@@ -56,8 +59,9 @@ export default function AdminPaquete({ id }) {
   const [confirmarOrden, setConfirmarOrden] = useState(false);
   // TUR-54: código y estado del paquete
   const [info, setInfo] = useState({ codigo: '', activo: false });
-  // La hora de inicio de las salidas es la de la primera actividad del itinerario GUARDADO (Día 1)
-  const [horaSalida, setHoraSalida] = useState(null);
+  // Itinerario GUARDADO del paquete: su primera actividad (Día 1) da la hora de inicio de las salidas nuevas
+  // y la última, su finalización
+  const [itinerarioGuardado, setItinerarioGuardado] = useState([]);
   const [confirmarEstado, setConfirmarEstado] = useState(false);
   const [avisoEstado, setAvisoEstado] = useState(null);
   const [motivo, setMotivo] = useState('');
@@ -80,7 +84,7 @@ export default function AdminPaquete({ id }) {
           itinerario: normalizarItinerario(p.itinerario),
         });
         setInfo({ codigo: p.codigo || '', activo: p.activo !== false });
-        setHoraSalida(horaDeSalida(p.itinerario));
+        setItinerarioGuardado(Array.isArray(p.itinerario) ? p.itinerario : []);
         setSalidas(p.salidas || []);
       }
       setGuias(Array.isArray(g) ? g : []);
@@ -112,23 +116,12 @@ export default function AdminPaquete({ id }) {
 
   const cambiar = (campo) => (e) => setForm({ ...form, [campo]: e.target.value });
 
-  const cambiarActividad = (k, campo, valor) =>
-    setForm({ ...form, itinerario: form.itinerario.map((a, i) => (i === k ? { ...a, [campo]: valor } : a)) });
-  // La nueva actividad sigue en el mismo día que la última
-  // Botón "Agregar actividad" del itinerario (y la "X" de cada fila para quitarla)
-  const agregarActividad = () => {
-    const ultimoDia = form.itinerario.length ? form.itinerario[form.itinerario.length - 1].dia : 1;
-    setForm({ ...form, itinerario: [...form.itinerario, { dia: ultimoDia, hora: '', descripcion: '' }] });
-  };
-  const quitarActividad = (k) => setForm({ ...form, itinerario: form.itinerario.filter((_, i) => i !== k) });
-
   // Revisión en pantalla (el Backend vuelve a validar todo)
   const revisar = () => {
     const n = {};
     if (!form.foto_url) n.foto_url = 'Sube la foto del paquete.';
-    if (form.itinerario.length === 0) n.itinerario = 'El paquete debe tener al menos una actividad en el itinerario.';
-    else if (form.itinerario.some((a) => !a.hora || !a.descripcion.trim())) n.itinerario = 'Cada actividad necesita día, hora y descripción.';
-    else if (ordenarItinerario(form.itinerario)[0].dia !== 1) n.itinerario = 'El itinerario debe empezar en el Día 1.';
+    const errorItinerario = revisarItinerario(form.itinerario);
+    if (errorItinerario) n.itinerario = errorItinerario;
     return n;
   };
 
@@ -272,41 +265,20 @@ export default function AdminPaquete({ id }) {
           {errores.aclaraciones && <span className="vp-error">{errores.aclaraciones}</span>}
         </label>
 
-        {/* ITINERARIO: explicación, encabezado "Día | Hora | Actividad", una fila por actividad (lista de días,
-            hora, descripción y botón X) y el botón "Agregar actividad" */}
-        <fieldset className="ad-itinerario">
-          <legend>Itinerario (obligatorio)</legend>
+        {/* ITINERARIO (EditorItinerario.jsx): una fila por actividad, marcas "Inicio" / "Fin del paquete",
+            duración y botón "Agregar actividad" */}
+        <EditorItinerario
+          itinerario={form.itinerario}
+          onChange={(itinerario) => setForm((f) => ({ ...f, itinerario }))}
+          error={errores.itinerario}
+        />
+        {!nuevo && reservasFuturas > 0 && (
           <p className="muted ad-nota">
-            Indica el día y la hora (formato 24 h) de cada actividad. Si no están en orden, al guardar te
-            avisaremos para reordenarlas por día y hora. La hora de la primera actividad del Día 1 es la hora de
-            inicio de todas las salidas del paquete.
+            Si cambias el itinerario, solo lo tomarán las salidas futuras <strong>sin reservas</strong>. Las que ya
+            tienen reservas conservan lo que compraron sus clientes; si de verdad hay que cambiar una, usa
+            "Cambiar itinerario" en esa salida (se avisa por correo a sus clientes con el motivo).
           </p>
-          {form.itinerario.length === 0 && <p className="muted">Sin actividades. Agrega la primera.</p>}
-          {form.itinerario.length > 0 && (
-            <div className="ad-actividad ad-actividad--cabecera" aria-hidden="true">
-              <span>Día</span><span>Hora</span><span>Actividad</span><span />
-            </div>
-          )}
-          {form.itinerario.map((a, k) => (
-            <div className="ad-actividad" key={k}>
-              <select aria-label={`Día de la actividad ${k + 1}`} value={a.dia}
-                      onChange={(e) => cambiarActividad(k, 'dia', Number(e.target.value))}>
-                {Array.from({ length: MAX_DIAS }, (_, i) => i + 1).map((d) => (
-                  <option key={d} value={d}>Día {d}</option>
-                ))}
-              </select>
-              <input type="time" aria-label={`Hora de la actividad ${k + 1}`} required
-                     value={a.hora} onChange={(e) => cambiarActividad(k, 'hora', e.target.value)} />
-              <input aria-label={`Descripción de la actividad ${k + 1}`} placeholder="Recojo del hotel" maxLength={300}
-                     value={a.descripcion} onChange={(e) => cambiarActividad(k, 'descripcion', e.target.value)} />
-              <div className="ad-actividad__botones">
-                <button type="button" className="ad-icono" onClick={() => quitarActividad(k)} aria-label="Quitar"><Icono nombre="x" tamano={16} /></button>
-              </div>
-            </div>
-          ))}
-          {errores.itinerario && <p className="vp-error">{errores.itinerario}</p>}
-          <button type="button" className="btn sec sm" onClick={agregarActividad}>Agregar actividad</button>
-        </fieldset>
+        )}
 
         {/* Aviso verde/rojo al guardar */}
         {aviso && <p className={aviso.ok ? 'vp-ok' : 'vp-alerta'} role="status">{aviso.texto}</p>}
@@ -321,7 +293,7 @@ export default function AdminPaquete({ id }) {
       </form>
 
       {/* RECUADRO "SALIDAS PROGRAMADAS" (solo al editar) */}
-      {!nuevo && <Salidas paqueteId={id} salidas={salidas} guias={guias} horaSalida={horaSalida} recargar={cargar} />}
+      {!nuevo && <Salidas paqueteId={id} salidas={salidas} guias={guias} itinerario={itinerarioGuardado} recargar={cargar} />}
 
       <Confirmar
         abierto={confirmarEstado}
@@ -389,22 +361,58 @@ function Texto({ etiqueta, valor, error, ...props }) {
 }
 
 // ---------------------------------------------
-// Salidas del paquete (TUR-54): puntuales o recurrentes, con inscripción y finalización
+// Salidas del paquete (TUR-54): puntuales o recurrentes, con inscripción. La finalización sale del itinerario
+// (su última actividad) y el guía no puede tener otra salida que se cruce en horario.
 // ---------------------------------------------
 
 const DIAS_SEMANA = [['1', 'Lun'], ['2', 'Mar'], ['3', 'Mié'], ['4', 'Jue'], ['5', 'Vie'], ['6', 'Sáb'], ['0', 'Dom']];
 const NOMBRE_DIA = { 0: 'domingo', 1: 'lunes', 2: 'martes', 3: 'miércoles', 4: 'jueves', 5: 'viernes', 6: 'sábado' };
 const SEMANAS = [['1', 'Primer'], ['2', 'Segundo'], ['3', 'Tercer'], ['4', 'Cuarto'], ['ultima', 'Último']];
 
-const PUNTUAL_VACIA = { apertura: '', cierre: '', dia: '', fin: '' };
+const PUNTUAL_VACIA = { apertura: '', cierre: '', dia: '' };
 const RECURRENTE_VACIA = {
-  frecuencia: 'semanal', dias: [], semana: '1', dia_semana: '0', hora: '', desde: '', hasta: '',
-  apertura_dias: '30', apertura_horas: '0', cierre_dias: '1', cierre_horas: '0', duracion_dias: '1', duracion_horas: '0',
+  frecuencia: 'semanal', dias: [], semana: '1', dia_semana: '0', desde: '', hasta: '',
+  apertura_dias: '30', apertura_horas: '0', cierre_dias: '1', cierre_horas: '0',
 };
 
 const entero = (v) => Number.parseInt(v, 10) || 0;
 
-function Salidas({ paqueteId, salidas, guias, horaSalida, recargar }) {
+// Guías con su ocupación en el horario [inicio, fin): cada uno trae "ocupado" (la salida con la que choca) o null.
+// Sin horario, la lista simple. "excluir" es la salida que se está editando.
+function useGuiasLibres(guias, inicio, fin, excluir) {
+  const clave = inicio && fin ? new URLSearchParams({ inicio, fin, ...(excluir ? { excluir: String(excluir) } : {}) }).toString() : null;
+  const [respuesta, setRespuesta] = useState({ clave: null, lista: null });
+  useEffect(() => {
+    if (!clave) return undefined;
+    let vigente = true;
+    pedir(`/admin/guias?${clave}`)
+      .then((g) => { if (vigente) setRespuesta({ clave, lista: Array.isArray(g) ? g : null }); })
+      .catch(() => { if (vigente) setRespuesta({ clave, lista: null }); });
+    return () => { vigente = false; };
+  }, [clave]);
+  // Mientras llega la respuesta (o si falla), la lista simple: el Backend vuelve a revisar los cruces al guardar
+  return clave && respuesta.clave === clave && respuesta.lista ? respuesta.lista : guias;
+}
+
+// Lista "Guía turístico": los guías ocupados en ese horario aparecen con la salida que ya tienen y no se pueden elegir
+function SelectorGuia({ guias, valor, onChange }) {
+  const elegido = guias.find((g) => g.id === valor);
+  return (
+    <label className="ad-campo">Guía turístico
+      <select required value={valor} onChange={(e) => onChange(e.target.value)}>
+        <option value="" disabled>Elige un guía</option>
+        {guias.map((g) => (
+          <option key={g.id} value={g.id} disabled={!!g.ocupado && g.id !== valor}>
+            {g.nombre}{g.ocupado ? ` (ocupado: ${g.ocupado.codigo || g.ocupado.paquete})` : ''}
+          </option>
+        ))}
+      </select>
+      {elegido?.ocupado && <small className="sl-cruce">Ya tiene la salida {salidaOcupada(elegido.ocupado)}. Elige otro guía.</small>}
+    </label>
+  );
+}
+
+function Salidas({ paqueteId, salidas, guias, itinerario, recargar }) {
   const [tipo, setTipo] = useState('Puntual');
   const [comun, setComun] = useState({ cupos_totales: '', guia_id: '' });
   const [puntual, setPuntual] = useState(PUNTUAL_VACIA);
@@ -412,6 +420,15 @@ function Salidas({ paqueteId, salidas, guias, horaSalida, recargar }) {
   const [vista, setVista] = useState(null); // previsualización de la recurrencia
   const [aviso, setAviso] = useState(null);
   const [ocupado, setOcupado] = useState(false);
+
+  const horaSalida = horaDeSalida(itinerario);
+  const completo = !!horaSalida && !revisarItinerario(itinerario);
+  const duracion = duracionTexto(itinerario);
+
+  // Salida puntual: inicio a la hora de la primera actividad y finalización según la última
+  const inicioPuntual = tipo === 'Puntual' && puntual.dia && horaSalida ? isoLima(puntual.dia, horaSalida) : null;
+  const finPuntual = tipo === 'Puntual' ? finDeSalida(puntual.dia, itinerario) : null;
+  const guiasPuntual = useGuiasLibres(guias, inicioPuntual, finPuntual, null);
 
   const accion = async (fn) => {
     setOcupado(true);
@@ -437,7 +454,6 @@ function Salidas({ paqueteId, salidas, guias, horaSalida, recargar }) {
     hora: horaSalida, desde: rec.desde, hasta: rec.hasta,
     apertura_antes: { dias: entero(rec.apertura_dias), horas: entero(rec.apertura_horas) },
     cierre_antes: { dias: entero(rec.cierre_dias), horas: entero(rec.cierre_horas) },
-    duracion: { dias: entero(rec.duracion_dias), horas: entero(rec.duracion_horas) },
     cupos_totales: Number(comun.cupos_totales),
     guia_id: comun.guia_id || null,
   });
@@ -458,23 +474,21 @@ function Salidas({ paqueteId, salidas, guias, horaSalida, recargar }) {
   const programar = async (e) => {
     e.preventDefault();
     if (tipo === 'Puntual') {
-      // Revisión en pantalla (el Backend vuelve a validar): apertura < cierre <= inicio < fin
+      // Revisión en pantalla (el Backend vuelve a validar): apertura < cierre <= inicio
       const inicio = puntual.dia ? `${puntual.dia}T${horaSalida}` : '';
-      const fallo = !puntual.apertura || !puntual.cierre || !inicio || !puntual.fin
-        ? 'Completa la apertura y el cierre de la inscripción, el día de inicio y la finalización.'
+      const fallo = !puntual.apertura || !puntual.cierre || !inicio
+        ? 'Completa la apertura y el cierre de la inscripción y el día de inicio.'
         : puntual.apertura >= puntual.cierre
           ? 'La apertura de la inscripción debe ser anterior a su cierre.'
           : puntual.cierre > inicio
             ? 'La inscripción debe cerrar antes (o en el momento) del inicio del viaje.'
-            : puntual.fin <= inicio
-              ? 'La finalización del viaje debe ser posterior a su inicio.'
-              : '';
+            : '';
       if (fallo) { setAviso({ ok: false, texto: fallo }); return; }
     }
     const cuerpo = tipo === 'Recurrente'
       ? cuerpoRecurrente()
       : {
-          tipo: 'Puntual', apertura: puntual.apertura, cierre: puntual.cierre, fin: puntual.fin,
+          tipo: 'Puntual', apertura: puntual.apertura, cierre: puntual.cierre,
           inicio: `${puntual.dia}T${horaSalida}`,
           cupos_totales: Number(comun.cupos_totales), guia_id: comun.guia_id || null,
         };
@@ -497,14 +511,16 @@ function Salidas({ paqueteId, salidas, guias, horaSalida, recargar }) {
       {/* Título y explicación gris */}
       <h2>Salidas programadas</h2>
       <p className="muted ad-nota">
-        Cada salida tiene su fecha y hora de inicio, su finalización y su periodo de inscripción. Solo se puede reservar
-        entre la apertura y el cierre de la inscripción; al llegar el cierre, la salida deja de venderse sola.
+        Cada salida tiene su fecha de inicio y su periodo de inscripción; su hora de inicio y su finalización salen del
+        itinerario. Solo se puede reservar entre la apertura y el cierre de la inscripción; al llegar el cierre, la salida
+        deja de venderse sola. Un guía no puede estar en dos salidas que se crucen.
       </p>
 
-      {/* Avisos rojos si falta el itinerario o no hay guías; si no, el FORMULARIO PARA PROGRAMAR SALIDAS */}
-      {!horaSalida ? (
+      {/* Avisos rojos si el itinerario está incompleto o no hay guías; si no, el FORMULARIO PARA PROGRAMAR SALIDAS */}
+      {!completo ? (
         <p className="vp-alerta" role="status">
-          Guarda el itinerario del paquete: la hora de inicio de las salidas es la de su primera actividad (Día 1).
+          Completa el itinerario del paquete y guárdalo: necesita al menos 2 actividades (la primera marca el inicio de
+          las salidas y la última, su fin).
         </p>
       ) : guias.length === 0 ? (
         <p className="vp-alerta" role="status">
@@ -523,8 +539,8 @@ function Salidas({ paqueteId, salidas, guias, horaSalida, recargar }) {
             ))}
           </div>
 
-          {/* Puntual: apertura y cierre de inscripción, día de inicio y finalización.
-              Recurrente: Repetir (semanal/mensual), días, hora, Desde/Hasta y cuánto antes abre/cierra la inscripción y cuánto dura */}
+          {/* Puntual: apertura y cierre de inscripción y día de inicio (la finalización se calcula).
+              Recurrente: Repetir (semanal/mensual), días, hora, Desde/Hasta y cuánto antes abre/cierra la inscripción */}
           {tipo === 'Puntual' ? (
             <div className="sl-grid">
               <label className="ad-campo">Apertura de inscripción
@@ -541,10 +557,10 @@ function Salidas({ paqueteId, salidas, guias, horaSalida, recargar }) {
                        onChange={(e) => setPuntual({ ...puntual, dia: e.target.value })} />
                 <small className="muted">Hora: {horaSalida} (primera actividad del Día 1)</small>
               </label>
-              <label className="ad-campo">Finalización del viaje
-                <input type="datetime-local" required min={puntual.dia ? `${puntual.dia}T${horaSalida}` : ahoraLima()} value={puntual.fin}
-                       onChange={(e) => setPuntual({ ...puntual, fin: e.target.value })} />
-              </label>
+              <div className="ad-campo">Finalización del viaje
+                <strong>{finPuntual ? fechaHoraLima(finPuntual) : '—'}</strong>
+                <small className="muted">Según la última actividad del itinerario ({duracion})</small>
+              </div>
             </div>
           ) : (
             <>
@@ -597,37 +613,40 @@ function Salidas({ paqueteId, salidas, guias, horaSalida, recargar }) {
                 <Desfase etiqueta="La inscripción cierra" sufijo="antes del inicio"
                          dias={rec.cierre_dias} horas={rec.cierre_horas}
                          onDias={cambiarRec('cierre_dias')} onHoras={cambiarRec('cierre_horas')} />
-                <Desfase etiqueta="El viaje dura" sufijo="(finalización)"
-                         dias={rec.duracion_dias} horas={rec.duracion_horas}
-                         onDias={cambiarRec('duracion_dias')} onHoras={cambiarRec('duracion_horas')} />
+                <div className="ad-campo">El viaje dura
+                  <strong>{duracion}</strong>
+                  <small className="muted">Según el itinerario (de la primera a la última actividad)</small>
+                </div>
               </div>
             </>
           )}
 
-          {/* Casillas comunes: Cupos (máx. 40) y lista "Guía turístico" */}
+          {/* Casillas comunes: Cupos (máx. 40) y lista "Guía turístico" (en la puntual, los ocupados no se pueden elegir) */}
           <div className="sl-grid">
             <label className="ad-campo">Cupos (máx. {MAX_CUPOS})
               <input type="number" required min="1" max={MAX_CUPOS} step="1" value={comun.cupos_totales}
                      onChange={(e) => { setComun({ ...comun, cupos_totales: e.target.value }); setVista(null); }} />
             </label>
-            <label className="ad-campo">Guía turístico
-              <select required value={comun.guia_id} onChange={(e) => { setComun({ ...comun, guia_id: e.target.value }); setVista(null); }}>
-                <option value="" disabled>Elige un guía</option>
-                {guias.map((g) => <option key={g.id} value={g.id}>{g.nombre}</option>)}
-              </select>
-            </label>
+            <SelectorGuia guias={tipo === 'Puntual' ? guiasPuntual : guias} valor={comun.guia_id}
+                          onChange={(v) => { setComun({ ...comun, guia_id: v }); setVista(null); }} />
           </div>
 
-          {/* Vista previa (recurrente): "Se crearán N salida(s)" y la lista de fechas */}
+          {/* Vista previa (recurrente): "Se crearán N salida(s)", la lista de fechas y, en rojo, las que chocan con otra salida del guía */}
           {tipo === 'Recurrente' && vista && (
             <div className="sl-vista">
               <strong>Se crearán {vista.salidas.length} salida(s)</strong>
               {vista.omitidas > 0 && <span className="muted"> · {vista.omitidas} fecha(s) omitida(s) por estar en el pasado o con la inscripción ya cerrada</span>}
+              {vista.cruces > 0 && (
+                <p className="sl-cruce" role="status">
+                  En {vista.cruces} fecha(s) el guía ya tiene otra salida: elige otro guía o cambia el patrón.
+                </p>
+              )}
               <ol>
                 {vista.salidas.map((x) => (
                   <li key={x.fecha_inicio_viaje}>
                     <strong>{fechaHoraLima(x.fecha_inicio_viaje)}</strong>
                     <span className="muted"> · inscripción {fechaHoraLima(x.fecha_apertura_inscripcion)} → {fechaHoraLima(x.fecha_cierre_inscripcion)} · termina {fechaHoraLima(x.fecha_fin)}</span>
+                    {x.cruce && <span className="sl-cruce"> · el guía está ocupado: {salidaOcupada(x.cruce)}</span>}
                   </li>
                 ))}
               </ol>
@@ -639,7 +658,7 @@ function Salidas({ paqueteId, salidas, guias, horaSalida, recargar }) {
             {tipo === 'Recurrente' && (
               <button className="btn sec" type="button" onClick={previsualizar} disabled={ocupado}>Ver fechas</button>
             )}
-            <button className="btn" type="submit" disabled={ocupado || (tipo === 'Recurrente' && !vista)}>
+            <button className="btn" type="submit" disabled={ocupado || (tipo === 'Recurrente' && (!vista || vista.cruces > 0))}>
               {tipo === 'Recurrente' ? (vista ? `Crear ${vista.salidas.length} salida(s)` : 'Crear salidas') : 'Programar salida'}
             </button>
           </div>
@@ -655,7 +674,7 @@ function Salidas({ paqueteId, salidas, guias, horaSalida, recargar }) {
         : (
           <div className="ad-salidas">
             {salidas.map((s) => (
-              <Salida key={s.id} s={s} guias={guias} horaSalida={horaSalida} ocupado={ocupado} accion={accion} />
+              <Salida key={s.id} s={s} guias={guias} ocupado={ocupado} accion={accion} />
             ))}
           </div>
         )}
@@ -663,7 +682,7 @@ function Salidas({ paqueteId, salidas, guias, horaSalida, recargar }) {
   );
 }
 
-// Grupo "La inscripción abre / cierra / El viaje dura": casillas de días y horas con la nota gris
+// Grupo "La inscripción abre / cierra": casillas de días y horas con la nota gris
 function Desfase({ etiqueta, sufijo, dias, horas, onDias, onHoras }) {
   return (
     <fieldset className="ad-campo sl-desfase">
@@ -693,10 +712,11 @@ function estadoSalida(s) {
 }
 
 // TARJETA DE UNA SALIDA en la lista: fecha y hora, fin y guía, pastilla de estado, inscripción, cupos
-// ("Cupos agotados" en rojo), formulario de edición y botones "Editar", "Desactivar/Activar" y "Eliminar".
-// Se ve pálida si no está a la venta.
-function Salida({ s, guias, horaSalida, ocupado, accion }) {
+// ("Cupos agotados" en rojo), historial de cambios, formulario de edición y botones "Editar", "Cambiar itinerario"
+// (solo con reservas), "Desactivar/Activar" y "Eliminar". Se ve pálida si no está a la venta.
+function Salida({ s, guias, ocupado, accion }) {
   const [editando, setEditando] = useState(false);
+  const [cambiando, setCambiando] = useState(false);
   const [f, setF] = useState(null);
   const [confirmarEliminar, setConfirmarEliminar] = useState(false);
 
@@ -704,16 +724,23 @@ function Salida({ s, guias, horaSalida, ocupado, accion }) {
   const etiqueta = estadoSalida(s);
   const cerrada = new Date(s.fecha_cierre_inscripcion) <= new Date();
   const editable = !['Cancelada', 'Realizada'].includes(etiqueta);
+  // Cada salida tiene su propio itinerario (su copia): de él salen su hora de inicio y su finalización
+  const itinerario = Array.isArray(s.itinerario) ? s.itinerario : [];
+  const horaSalida = horaDeSalida(itinerario);
+  const mueveInicio = editando && s.reservas_activas === 0 && horaSalida && f?.dia;
+  const inicioEdit = mueveInicio ? isoLima(f.dia, horaSalida) : s.fecha_inicio_viaje;
+  const finEdit = mueveInicio ? finDeSalida(f.dia, itinerario) || s.fecha_fin : s.fecha_fin;
+  const guiasEdit = useGuiasLibres(guias, editando ? inicioEdit : null, editando ? finEdit : null, s.id);
 
   const abrir = () => {
     setF({
       dia: aDiaLima(s.fecha_inicio_viaje),
       apertura: s.fecha_apertura_inscripcion ? aInputLima(s.fecha_apertura_inscripcion) : '',
       cierre: aInputLima(s.fecha_cierre_inscripcion),
-      fin: s.fecha_fin ? aInputLima(s.fecha_fin) : '',
       cupos_totales: String(s.cupos_totales),
       guia_id: s.guia?.id || '',
     });
+    setCambiando(false);
     setEditando(true);
   };
 
@@ -721,7 +748,7 @@ function Salida({ s, guias, horaSalida, ocupado, accion }) {
   const guardar = (e) => {
     e.preventDefault();
     accion(async () => {
-      const cuerpo = { guia_id: f.guia_id || null, apertura: f.apertura, cierre: f.cierre, fin: f.fin };
+      const cuerpo = { guia_id: f.guia_id || null, apertura: f.apertura, cierre: f.cierre };
       if (!cerrada) cuerpo.cupos_totales = Number(f.cupos_totales);
       if (s.reservas_activas === 0 && horaSalida) cuerpo.inicio = `${f.dia}T${horaSalida}`;
       const r = await enviar(`/admin/salidas/${s.id}`, 'PUT', cuerpo);
@@ -738,15 +765,22 @@ function Salida({ s, guias, horaSalida, ocupado, accion }) {
     accion(() => enviar(`/admin/salidas/${s.id}`, 'DELETE'));
   };
 
+  const cambios = Array.isArray(s.cambios) ? s.cambios : [];
+
   return (
     <article className={'ad-salida' + (etiqueta === 'A la venta' ? '' : ' ad-salida--apagada')}>
-      {/* Cabeza: fecha y hora en negrita, "Termina ... · Guía: ...", etiqueta "Recurrente" y pastilla de estado */}
+      {/* Cabeza: fecha y hora en negrita, "Termina ... · Guía: ...", etiquetas "Recurrente" / "Itinerario propio" y pastilla de estado */}
       <div className="ad-salida__cabeza">
         <div>
           <strong className="ad-salida__fecha">{fechaHoraLima(s.fecha_inicio_viaje)}</strong>
           <span className="muted">
             {s.fecha_fin ? `Termina ${fechaHoraLima(s.fecha_fin)} · ` : ''}Guía: {s.guia?.nombre || 'sin asignar'}
             {s.tipo === 'Recurrente' && <span className="sl-recurrente">Recurrente</span>}
+            {s.itinerario_propio && (
+              <span className="sl-propio" title="Conserva el itinerario que compraron sus clientes (distinto al actual del paquete)">
+                Itinerario propio
+              </span>
+            )}
           </span>
         </div>
         <span className={`ad-estado ad-estado--${claseEstado(etiqueta)}`}>{etiqueta}</span>
@@ -760,8 +794,26 @@ function Salida({ s, guias, horaSalida, ocupado, accion }) {
         {s.cupos_disponibles === 0 && etiqueta !== 'Cancelada' && <span className="ad-agotado">Cupos agotados</span>}
       </p>
 
-      {/* Al pulsar "Editar": formulario con inscripción, inicio, fin, cupos, guía y botones "Guardar" / "Cancelar".
-          Si no, los botones "Editar", "Desactivar" / "Activar" y "Eliminar" (solo sin reservas) */}
+      {/* Itinerario de la salida cuando es distinto al del paquete, e historial de cambios forzados */}
+      {s.itinerario_propio && itinerario.length > 0 && (
+        <details>
+          <summary className="muted">Ver el itinerario de esta salida</summary>
+          <ItinerarioCorto itinerario={itinerario} />
+        </details>
+      )}
+      {cambios.length > 0 && (
+        <ul className="sl-historial">
+          {cambios.map((c) => (
+            <li key={c.creado_en}>
+              Itinerario cambiado el {fechaHoraLima(c.creado_en)}: {c.motivo} ({c.correos_enviados} de {c.reservas_avisadas} cliente(s) avisados por correo)
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {/* Al pulsar "Editar": formulario con inscripción, inicio, cupos, guía y botones "Guardar" / "Cancelar".
+          Al pulsar "Cambiar itinerario": el cambio forzado con motivo (CambioForzado).
+          Si no, los botones "Editar", "Cambiar itinerario", "Desactivar" / "Activar" y "Eliminar" (solo sin reservas) */}
       {editando ? (
         <form className="ad-nueva sl-grid" onSubmit={guardar}>
           <label className="ad-campo">Apertura de inscripción
@@ -777,21 +829,17 @@ function Salida({ s, guias, horaSalida, ocupado, accion }) {
                    onChange={(e) => setF({ ...f, dia: e.target.value })} />
             {horaSalida && <small className="muted">Hora: {horaSalida} (primera actividad del Día 1)</small>}
           </label>
-          <label className="ad-campo">Finalización del viaje
-            <input type="datetime-local" required value={f.fin} onChange={(e) => setF({ ...f, fin: e.target.value })} />
-          </label>
+          <div className="ad-campo">Finalización del viaje
+            <strong>{finEdit ? fechaHoraLima(finEdit) : '—'}</strong>
+            <small className="muted">Según la última actividad de su itinerario</small>
+          </div>
           <label className="ad-campo">Cupos totales (máx. {Math.max(MAX_CUPOS, s.cupos_totales)})
             <input type="number" required min={Math.max(1, reservados)} max={Math.max(MAX_CUPOS, s.cupos_totales)} step="1"
                    value={f.cupos_totales} disabled={cerrada}
                    title={cerrada ? 'Ya pasó el cierre de inscripción' : undefined}
                    onChange={(e) => setF({ ...f, cupos_totales: e.target.value })} />
           </label>
-          <label className="ad-campo">Guía turístico
-            <select required value={f.guia_id} onChange={(e) => setF({ ...f, guia_id: e.target.value })}>
-              <option value="" disabled>Elige un guía</option>
-              {guias.map((g) => <option key={g.id} value={g.id}>{g.nombre}</option>)}
-            </select>
-          </label>
+          <SelectorGuia guias={guiasEdit} valor={f.guia_id} onChange={(v) => setF({ ...f, guia_id: v })} />
           <div className="ad-acciones">
             <button className="btn sm" type="submit" disabled={ocupado}>Guardar</button>
             <button className="btn sec sm" type="button" onClick={() => setEditando(false)}>Cancelar</button>
@@ -801,9 +849,16 @@ function Salida({ s, guias, horaSalida, ocupado, accion }) {
             {cerrada && 'Ya pasó el cierre de inscripción: los cupos ya no se pueden modificar.'}
           </p>
         </form>
+      ) : cambiando ? (
+        <CambioForzado s={s} ocupado={ocupado} accion={accion} onCerrar={() => setCambiando(false)} />
       ) : editable && (
         <div className="ad-acciones">
           <button className="btn sec sm" type="button" onClick={abrir} disabled={ocupado}>Editar</button>
+          {s.reservas_activas > 0 && (
+            <button className="btn sec sm" type="button" onClick={() => { setEditando(false); setCambiando(true); }} disabled={ocupado}>
+              Cambiar itinerario
+            </button>
+          )}
           {/* Al llegar el cierre de inscripción la salida se desactiva sola: ya no hay botones para activarla */}
           {!cerrada && (
             <button className="btn sec sm" type="button" onClick={alternar} disabled={ocupado}>
@@ -829,5 +884,106 @@ function Salida({ s, guias, horaSalida, ocupado, accion }) {
         <p>Se eliminará la salida del <strong>{fechaHoraLima(s.fecha_inicio_viaje)}</strong>. Esta acción no se puede deshacer.</p>
       </Confirmar>
     </article>
+  );
+}
+
+// Itinerario de solo lectura, agrupado por día
+function ItinerarioCorto({ itinerario }) {
+  const porDia = {};
+  for (const a of ordenarItinerario(itinerario)) (porDia[Number(a.dia) || 1] ||= []).push(a);
+  return (
+    <div className="ad-nota">
+      {Object.keys(porDia).map((dia) => (
+        <p key={dia} className="muted">
+          <strong>Día {dia}:</strong> {porDia[dia].map((a) => `${a.hora} ${a.descripcion}`).join(' · ')}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------
+// CAMBIO FORZADO del itinerario de una salida con reservas: el gerente edita el itinerario (y si hace falta el
+// día de inicio), escribe el motivo y confirma. Se avisa por correo a cada titular con el motivo y el nuevo
+// itinerario; los que pagaron pueden cancelar con el 100% como saldo a favor (hasta 24 h antes del viaje).
+// ---------------------------------------------
+function CambioForzado({ s, ocupado, accion, onCerrar }) {
+  const [itinerario, setItinerario] = useState(() => normalizarItinerario(s.itinerario));
+  const [dia, setDia] = useState(aDiaLima(s.fecha_inicio_viaje));
+  const [motivo, setMotivo] = useState('');
+  const [error, setError] = useState('');
+  const [confirmar, setConfirmar] = useState(false);
+
+  const hora = horaDeSalida(itinerario);
+  const inicioNuevo = hora && dia ? isoLima(dia, hora) : null;
+  const finNuevo = finDeSalida(dia, itinerario);
+
+  const revisar = (e) => {
+    e.preventDefault();
+    const fallo = revisarItinerario(itinerario)
+      || (!dia ? 'Indica el día de inicio de la salida.' : '')
+      || (motivo.trim().length < 10 ? 'Escribe el motivo del cambio (al menos 10 caracteres): se incluye en el correo a los clientes.' : '');
+    setError(fallo);
+    if (!fallo) setConfirmar(true);
+  };
+
+  const aplicar = async () => {
+    setConfirmar(false);
+    const r = await accion(() => enviar(`/admin/salidas/${s.id}/cambiar-itinerario`, 'POST', {
+      itinerario: ordenarItinerario(itinerario).map((a) => ({ ...a, dia: Number(a.dia), descripcion: a.descripcion.trim() })),
+      dia,
+      motivo: motivo.trim(),
+    }));
+    if (r) onCerrar();
+  };
+
+  return (
+    <form className="sl-cambio" onSubmit={revisar} noValidate>
+      <h3>Cambiar el itinerario de esta salida</h3>
+      <p className="muted ad-nota">
+        Úsalo solo si de verdad hay que cambiar lo que compraron los clientes (un derrumbe, un sitio cerrado, una huelga).
+        Se avisará por correo a los titulares de sus {s.reservas_activas} reserva(s) con el motivo y el nuevo itinerario.
+      </p>
+      <EditorItinerario itinerario={itinerario} onChange={setItinerario} leyenda="Nuevo itinerario de la salida"
+                        nota="La primera actividad marca la nueva hora de inicio y la última, la nueva finalización." />
+      <div className="sl-grid">
+        <label className="ad-campo">Día de inicio
+          <input type="date" required min={hoyLima()} value={dia} onChange={(e) => setDia(e.target.value)} />
+          <small className="muted">Antes: {fechaHoraLima(s.fecha_inicio_viaje)}</small>
+        </label>
+        <div className="ad-campo">Quedaría
+          <strong>{inicioNuevo ? fechaHoraLima(inicioNuevo) : '—'} → {finNuevo ? fechaHoraLima(finNuevo) : '—'}</strong>
+          <small className="muted">Antes terminaba: {s.fecha_fin ? fechaHoraLima(s.fecha_fin) : '—'}</small>
+        </div>
+      </div>
+      <label className="ad-campo">Motivo del cambio (obligatorio, se incluye en el correo)
+        <textarea rows={2} maxLength={500} value={motivo} onChange={(e) => setMotivo(e.target.value)}
+                  placeholder="Por ejemplo: la vía férrea está cerrada por una huelga; el traslado será en bus." />
+      </label>
+      {error && <p className="vp-error" role="alert">{error}</p>}
+      <div className="ad-acciones">
+        <button className="btn sm" type="submit" disabled={ocupado}>Revisar y avisar a los clientes</button>
+        <button className="btn sec sm" type="button" onClick={onCerrar}>Cancelar</button>
+      </div>
+
+      <Confirmar
+        abierto={confirmar}
+        titulo="¿Cambiar el itinerario de esta salida?"
+        confirmar="Sí, cambiar y avisar"
+        volver="No, volver"
+        ocupado={ocupado}
+        onConfirmar={aplicar}
+        onCerrar={() => setConfirmar(false)}
+      >
+        <p>
+          La salida quedará del <strong>{inicioNuevo ? fechaHoraLima(inicioNuevo) : '—'}</strong> al{' '}
+          <strong>{finNuevo ? fechaHoraLima(finNuevo) : '—'}</strong>, con el nuevo itinerario.
+        </p>
+        <p>
+          Se enviará un correo a los titulares de {s.reservas_activas} reserva(s) con el motivo. Quienes ya pagaron
+          podrán cancelar desde "Mis reservas" y recibir el 100% como saldo a favor (hasta 24 horas antes del viaje).
+        </p>
+      </Confirmar>
+    </form>
   );
 }

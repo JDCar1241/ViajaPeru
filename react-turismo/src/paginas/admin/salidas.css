@@ -34,3 +34,14 @@
 .ad-estado--inactiva,.ad-estado--realizada{background:var(--bg);color:var(--muted)}
 .ad-estado--inscripcioncerrada{background:var(--warn-bg);color:var(--warn)}
 .ad-estado--proximamente{background:var(--sky);color:var(--blue)}
+/* Itinerario: marcas "Inicio" (celeste) y "Fin del paquete" (verde) de la primera y la última actividad */
+.ad-marca{display:inline-block;padding:2px 8px;border-radius:999px;background:var(--sky);color:var(--blue);font-size:11px;font-weight:700;white-space:nowrap;align-self:center}
+.ad-marca--fin{background:var(--ok-bg);color:var(--ok)}
+/* Guía ocupado y fechas de la vista previa que chocan con otra salida del guía (rojo) */
+.sl-cruce{color:var(--error);font-size:13px}
+/* Etiqueta "Itinerario propio" (la salida conserva otro itinerario que el del paquete) */
+.sl-propio{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;background:var(--warn-bg);color:var(--warn);font-size:11px;font-weight:700}
+/* Cambio forzado del itinerario de una salida con reservas */
+.sl-cambio{display:grid;gap:12px;padding:14px;border:1px solid var(--warn);border-radius:var(--radio-s);background:#fff}
+.sl-cambio h3{margin:0;color:var(--navy);font-size:16px}
+.sl-historial{margin:0;padding-left:18px;font-size:13px;color:var(--muted)}

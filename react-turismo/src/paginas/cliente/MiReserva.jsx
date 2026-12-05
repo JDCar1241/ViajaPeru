@@ -697,13 +697,27 @@ export default function MiReserva() {
                   </div>
                 </section>
 
-                {/* "ITINERARIO": un bloque por "Día N" con la hora en una pastilla y la actividad */}
+                {/* "ITINERARIO": el de su salida (lo que compró), un bloque por "Día N" con la hora en una pastilla y la actividad.
+                    Si ViajaPerú lo cambió después de la reserva, arriba va el aviso amarillo con el motivo. */}
                 {Array.isArray(reserva.itinerario) && reserva.itinerario.length > 0 && (
                   <section className="mr-seccion">
                     <div className="mr-titulo-seccion">
                       <h2>Itinerario</h2>
                       <p>Actividades del paquete, día por día</p>
                     </div>
+                    {Array.isArray(reserva.cambios_salida) && reserva.cambios_salida.length > 0 && (
+                      <div className="vp-alerta" role="status">
+                        {reserva.cambios_salida.map((c) => (
+                          <p key={c.creado_en}>
+                            <strong>ViajaPerú modificó el itinerario de tu salida el {fechaHoraSalida(c.creado_en)}.</strong>{' '}
+                            Motivo: {c.motivo}
+                          </p>
+                        ))}
+                        {reserva.estado === 'Pagada' && (
+                          <p>Si el cambio no te conviene, puedes cancelar tu reserva hasta 24 horas antes del viaje: te devolvemos el 100% como saldo a favor.</p>
+                        )}
+                      </div>
+                    )}
                     <div className="mr-itinerario">
                       {itinerarioPorDia(reserva.itinerario).map(([dia, actividades]) => (
                         <div key={dia} className="mr-dia">

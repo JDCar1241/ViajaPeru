@@ -214,6 +214,23 @@ export default function Detalle({ id }) {
                         <small>Inscripción hasta el {fechaHora(s.fecha_cierre_inscripcion)}</small>
                       )}
 
+                      {/* Esta salida conserva un itinerario distinto al publicado arriba: se muestra el suyo */}
+                      {Array.isArray(s.itinerario_salida) && s.itinerario_salida.length > 0 && (
+                        <details className="detalle-itinerario-salida">
+                          <summary>Esta salida tiene su propio itinerario</summary>
+                          <ol className="timeline">
+                            {[...s.itinerario_salida]
+                              .sort((a, b) => (Number(a.dia) || 1) - (Number(b.dia) || 1) || String(a.hora).localeCompare(String(b.hora)))
+                              .map((i, j) => (
+                                <li key={j}>
+                                  <strong>Día {Number(i.dia) || 1} · {i.hora}</strong>
+                                  <span>{i.descripcion}</span>
+                                </li>
+                              ))}
+                          </ol>
+                        </details>
+                      )}
+
                       <span
                         className={
                           activa

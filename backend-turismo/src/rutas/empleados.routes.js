@@ -7,6 +7,7 @@ import { EMPRESA } from '../config/empresa.js';
 import { esCorreo, telefonoInternacionalValido, txt, DOCUMENTOS } from '../utils/comunes.js';
 import { verificarDocumento, ErrorServicio } from '../servicios/verificacion-documentos.js';
 import { NACIONALIDADES } from '../utils/nacionalidades.js';
+import { buscarCruces, mensajeCruces, crucesJson, esErrorCruce, MSG_CRUCE } from '../servicios/cruces-guia.js';
 
 // TUR-57 · Gestionar roles y permisos (requiere supabase/20-empleados.sql ... 25-hu010-mejoras.sql)
 //
@@ -704,9 +705,21 @@ router.post('/:id/reasignar', async (req, res, next) => {
     const validas = elegidas.filter((id) => pendientes.some((s) => s.id === id));
     if (!validas.length) return fallo(res, 400, 'Elige al menos una salida pendiente de este guía.');
 
+    // El guía que las recibe no puede quedar en dos salidas a la vez
+    const cruces = await buscarCruces(pendientes
+      .filter((s) => validas.includes(s.id))
+      .map((s) => ({ id: s.id, guia_id: destino, inicio: s.fecha_inicio_viaje, fin: s.fecha_fin })));
+    if (cruces.length) {
+      const mensaje = mensajeCruces(cruces);
+      return res.status(409).json({ error: mensaje, mensaje, codigo: 'CRUCE_GUIA', cruces: crucesJson(cruces) });
+    }
+
     const { data, error } = await supabase.from('salidas').update({ guia_id: destino })
       .in('id', validas).eq('guia_id', actual.id).select('id');
-    if (error) throw error;
+    if (error) {
+      if (esErrorCruce(error)) return fallo(res, 409, MSG_CRUCE);
+      throw error;
+    }
     const n = (data || []).length;
     res.json({ reasignadas: n, mensaje: `${n} salida(s) reasignada(s).`, quedan: pendientes.length - n });
   } catch (e) { next(e); }

@@ -2,12 +2,17 @@
 // El Gerente crea y edita paquetes (nombre, destino, precio en soles, foto e itinerario), programa salidas
 // puntuales o recurrentes con su guía y cupos, y activa o desactiva paquetes. Desactivar cancela las
 // reservas futuras: lo pagado vuelve como saldo a favor y se avisa por correo.
+// El itinerario tiene al menos 2 actividades (inicio y fin): la finalización de cada salida sale de él, cada salida
+// guarda su copia (editar el paquete solo cambia las futuras sin reservas) y un guía no puede estar en dos salidas
+// que se crucen (supabase/27-itinerario-salidas-guias.sql).
+// Al final: el cambio forzado del itinerario de una salida con reservas (HU nueva, aún sin número).
 
 import { describe, test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { bd, ok, err, correo, reiniciar, usuario, crearApp } from './apoyo/entorno.js';
 
 const { default: catalogo, fechasRecurrencia, validarPatron, MAX_CUPOS } = await import('../src/rutas/admin-catalogo.routes.js');
+const { finSegunItinerario } = await import('../src/utils/itinerario.js');
 
 const GUIA = '00000000-0000-4000-8000-00000000a001';
 const Y = new Date().getUTCFullYear() + 1; // año siguiente: todas las fechas son futuras
@@ -24,6 +29,17 @@ const PAQUETE = {
     { dia: 1, hora: '06:30', descripcion: 'Tren a Aguas Calientes' },
   ],
 };
+
+// Como se guarda: ordenado por día y hora. Va del Día 1 06:30 al Día 2 08:00 (25 h 30 min).
+const ORDENADO = [PAQUETE.itinerario[2], PAQUETE.itinerario[1], PAQUETE.itinerario[0]];
+const DURACION_MS = 25.5 * 3_600_000;
+
+// Otra salida del mismo guía, ya guardada (la devuelve la consulta de cruces)
+const ocupada = (inicio, fin, extra = {}) => ({
+  id: 77, guia_id: GUIA, fecha_inicio_viaje: inicio, fecha_fin: fin,
+  paquetes: { codigo: 'PAQ-0003', nombre: 'Valle Sagrado' }, ...extra,
+});
+const esConsultaCruces = (q) => q.accion === 'select' && String(q.columnas).includes('paquetes(codigo');
 
 let app;
 let gerente;
@@ -43,6 +59,7 @@ beforeEach(() => {
     return ok({ id: 9, itinerario: PAQUETE.itinerario, foto_url: PAQUETE.foto_url });
   });
   bd.tabla('salidas', (q) => (q.accion === 'insert' ? ok(q.valores.map((_, i) => ({ id: 100 + i }))) : ok([])));
+  bd.rpc('admin_actualizar_paquete', ok({ id: 9, actualizadas: 0, conservadas: 0 }));
 });
 
 const pedir = (metodo, ruta, body) => app.pedir(metodo, `/api/admin${ruta}`, { token: gerente.token, body });
@@ -78,13 +95,18 @@ describe('HU-009 · Crear y editar paquetes', () => {
     assert.equal(r.cuerpo.errores.foto_url, 'Sube la foto del paquete.');
   });
 
-  test('reglas del itinerario: empieza en el Día 1, hora 24 h y descripción', async () => {
+  test('reglas del itinerario: mínimo 2 actividades, empieza en el Día 1, hora 24 h y descripción', async () => {
+    const fin = { dia: 3, hora: '18:00', descripcion: 'Retorno' };
     const casos = [
-      [[{ dia: 2, hora: '06:00', descripcion: 'x' }], 'El itinerario debe empezar en el Día 1.'],
-      [[{ dia: 1, hora: '6:00', descripcion: 'x' }], 'Cada actividad necesita una hora en formato 24 h (por ejemplo 06:30).'],
-      [[{ dia: 1, hora: '25:00', descripcion: 'x' }], 'Cada actividad necesita una hora en formato 24 h (por ejemplo 06:30).'],
-      [[{ dia: 1, hora: '06:00', descripcion: '' }], 'Cada actividad necesita una descripción (máx. 300 caracteres).'],
-      [[{ dia: 31, hora: '06:00', descripcion: 'x' }], 'Cada actividad necesita un día entre 1 y 30.'],
+      [[], 'El itinerario necesita al menos 2 actividades: la primera marca el inicio del paquete y la última, su fin.'],
+      [[{ dia: 1, hora: '06:00', descripcion: 'Solo una' }], 'El itinerario necesita al menos 2 actividades: la primera marca el inicio del paquete y la última, su fin.'],
+      [[{ dia: 2, hora: '06:00', descripcion: 'x' }, fin], 'El itinerario debe empezar en el Día 1.'],
+      [[{ dia: 1, hora: '6:00', descripcion: 'x' }, fin], 'Cada actividad necesita una hora en formato 24 h (por ejemplo 06:30).'],
+      [[{ dia: 1, hora: '25:00', descripcion: 'x' }, fin], 'Cada actividad necesita una hora en formato 24 h (por ejemplo 06:30).'],
+      [[{ dia: 1, hora: '06:00', descripcion: '' }, fin], 'Cada actividad necesita una descripción (máx. 300 caracteres).'],
+      [[{ dia: 31, hora: '06:00', descripcion: 'x' }, fin], 'Cada actividad necesita un día entre 1 y 30.'],
+      [[{ dia: 1, hora: '06:00', descripcion: 'Salida' }, { dia: 1, hora: '06:00', descripcion: 'Fin' }],
+        'La última actividad (fin del paquete) debe ser posterior a la primera.'],
     ];
     for (const [itinerario, mensaje] of casos) {
       const r = await pedir('POST', '/paquetes', { ...PAQUETE, itinerario });
@@ -102,34 +124,60 @@ describe('HU-009 · Crear y editar paquetes', () => {
     assert.equal(r.cuerpo.errores.foto_url, 'La foto debe ser un enlace http(s) válido.');
   });
 
-  test('editar el costo del paquete (sin cambiar la hora de inicio)', async () => {
+  test('editar el costo del paquete (sin cambiar el itinerario): no toca ninguna salida', async () => {
+    bd.tabla('paquetes', ok({ id: 9, itinerario: ORDENADO, foto_url: PAQUETE.foto_url }));
     const r = await pedir('PUT', '/paquetes/9', { ...PAQUETE, costo: 400 });
     assert.equal(r.status, 200);
     assert.equal(r.cuerpo.mensaje, 'Paquete actualizado.');
-    assert.equal(bd.consultas('paquetes').find((q) => q.accion === 'update').valores.costo, 400);
+    const [args] = bd.llamadas('admin_actualizar_paquete');
+    assert.equal(args.p_id, 9);
+    assert.equal(args.p_datos.costo, 400);
+    assert.deepEqual(args.p_salidas, []);
+    assert.equal(bd.consultas('salidas').length, 0);
   });
 
-  test('si cambia la hora del Día 1, las salidas futuras sin reservas se mueven a la nueva hora', async () => {
-    bd.tabla('salidas', (q) => (q.accion === 'update' ? ok(null) : ok([
-      { id: 50, fecha_inicio_viaje: `${Y}-03-10T11:30:00.000Z`, fecha_apertura_inscripcion: null, fecha_cierre_inscripcion: `${Y}-03-09T11:30:00.000Z`, fecha_fin: null, reservas: [] },
-    ])));
-    const itinerario = PAQUETE.itinerario.map((a) => (a.hora === '06:30' ? { ...a, hora: '05:00' } : a));
+  test('si cambia el itinerario, lo toman las salidas futuras SIN reservas (nueva hora, inscripción corrida y nueva finalización)', async () => {
+    bd.rpc('admin_actualizar_paquete', ok({ id: 9, actualizadas: 1, conservadas: 0 }));
+    bd.tabla('salidas', ok([
+      { id: 50, guia_id: GUIA, fecha_inicio_viaje: `${Y}-03-10T11:30:00.000Z`, fecha_apertura_inscripcion: null,
+        fecha_cierre_inscripcion: `${Y}-03-09T11:30:00.000Z`, fecha_fin: `${Y}-03-11T13:00:00.000Z`, reservas: [] },
+    ]));
+    const itinerario = [...PAQUETE.itinerario.map((a) => (a.hora === '06:30' ? { ...a, hora: '05:00' } : a)),
+      { dia: 3, hora: '12:00', descripcion: 'Llegada a Cusco' }];
     const r = await pedir('PUT', '/paquetes/9', { ...PAQUETE, itinerario });
     assert.equal(r.status, 200);
-    assert.match(r.cuerpo.mensaje, /1 salida\(s\) futura\(s\) pasaron a las 05:00/);
-    const mover = bd.consultas('salidas').find((q) => q.accion === 'update');
-    assert.equal(mover.valores.fecha_inicio_viaje, `${Y}-03-10T10:00:00.000Z`); // 05:00 en Lima
-    assert.equal(mover.valores.fecha_cierre_inscripcion, `${Y}-03-09T10:00:00.000Z`); // se corre lo mismo
+    assert.match(r.cuerpo.mensaje, /1 salida\(s\) futura\(s\) sin reservas tomaron el nuevo itinerario/);
+    const [mover] = bd.llamadas('admin_actualizar_paquete')[0].p_salidas;
+    assert.equal(mover.id, 50);
+    assert.equal(mover.inicio, `${Y}-03-10T10:00:00.000Z`); // 05:00 en Lima
+    assert.equal(mover.cierre, `${Y}-03-09T10:00:00.000Z`); // se corre lo mismo
+    assert.equal(mover.fin, `${Y}-03-12T17:00:00.000Z`); // Día 3, 12:00 en Lima
   });
 
-  test('no se cambia la hora si hay salidas futuras con reservas a otra hora', async () => {
+  test('las salidas con reservas conservan el itinerario que compraron sus clientes', async () => {
+    bd.rpc('admin_actualizar_paquete', ok({ id: 9, actualizadas: 0, conservadas: 0 }));
     bd.tabla('salidas', ok([
-      { id: 50, fecha_inicio_viaje: `${Y}-03-10T11:30:00.000Z`, reservas: [{ estado: 'Pagada' }] },
+      { id: 50, guia_id: GUIA, fecha_inicio_viaje: `${Y}-03-10T11:30:00.000Z`, reservas: [{ estado: 'Pagada' }] },
+      { id: 51, guia_id: GUIA, fecha_inicio_viaje: `${Y}-03-17T11:30:00.000Z`, reservas: [{ estado: 'Cancelada' }] },
     ]));
-    const itinerario = PAQUETE.itinerario.map((a) => (a.hora === '06:30' ? { ...a, hora: '05:00' } : a));
+    const itinerario = PAQUETE.itinerario.filter((a) => a.hora !== '14:00'); // se quita una actividad
+    const r = await pedir('PUT', '/paquetes/9', { ...PAQUETE, itinerario });
+    assert.equal(r.status, 200);
+    assert.deepEqual(bd.llamadas('admin_actualizar_paquete')[0].p_salidas.map((s) => s.id), [51]);
+    assert.match(r.cuerpo.mensaje, /1 salida\(s\) con reservas conservan el itinerario que compraron sus clientes/);
+    assert.equal(r.cuerpo.salidas_conservadas, 1);
+  });
+
+  test('si el nuevo horario deja a un guía en dos salidas a la vez, no se guarda nada (409)', async () => {
+    bd.tabla('salidas', (q) => (String(q.columnas).includes('reservas(')
+      ? ok([{ id: 50, guia_id: GUIA, fecha_inicio_viaje: `${Y}-03-10T11:30:00.000Z`, fecha_cierre_inscripcion: `${Y}-03-09T11:30:00.000Z`, reservas: [] }])
+      : ok([ocupada(`${Y}-03-11T20:00:00.000Z`, `${Y}-03-12T20:00:00.000Z`)])));
+    const itinerario = [...PAQUETE.itinerario, { dia: 2, hora: '20:00', descripcion: 'Cena de despedida' }];
     const r = await pedir('PUT', '/paquetes/9', { ...PAQUETE, itinerario });
     assert.equal(r.status, 409);
-    assert.match(r.cuerpo.mensaje, /salen a las 06:30/);
+    assert.equal(r.cuerpo.codigo, 'CRUCE_GUIA');
+    assert.match(r.cuerpo.mensaje, /PAQ-0003 Valle Sagrado/);
+    assert.equal(bd.llamadas('admin_actualizar_paquete').length, 0);
   });
 
   test('no se elimina un paquete con reservas (409)', async () => {
@@ -232,10 +280,24 @@ describe('HU-009 · Salidas', () => {
     assert.equal(r.cuerpo.mensaje, 'La hora de inicio debe ser 06:30, la de la primera actividad del itinerario (Día 1).');
   });
 
-  test('orden de las fechas: apertura < cierre ≤ inicio < fin', async () => {
+  test('orden de las fechas: apertura < cierre ≤ inicio', async () => {
     assert.match((await pedir('POST', '/paquetes/9/salidas', puntual({ apertura: `${Y}-03-09T18:00` }))).cuerpo.mensaje, /apertura de la inscripción debe ser anterior/);
     assert.match((await pedir('POST', '/paquetes/9/salidas', puntual({ cierre: `${Y}-03-10T07:00` }))).cuerpo.mensaje, /debe cerrar antes/);
-    assert.match((await pedir('POST', '/paquetes/9/salidas', puntual({ fin: `${Y}-03-10T06:30` }))).cuerpo.mensaje, /finalización del viaje debe ser posterior/);
+  });
+
+  test('la finalización sale del itinerario (su última actividad) y la salida guarda su copia del itinerario', async () => {
+    const r = await pedir('POST', '/paquetes/9/salidas', puntual({ fin: `${Y}-12-31T23:00` })); // "fin" ya no se escribe: se ignora
+    assert.equal(r.status, 201);
+    const [fila] = bd.consultas('salidas').find((q) => q.accion === 'insert').valores;
+    assert.equal(fila.fecha_fin, `${Y}-03-11T13:00:00.000Z`); // Día 2, 08:00 en Lima
+    assert.deepEqual(fila.itinerario, PAQUETE.itinerario);
+  });
+
+  test('un paquete con el itinerario incompleto (menos de 2 actividades) no programa salidas', async () => {
+    bd.tabla('paquetes', ok({ id: 9, itinerario: [{ dia: 1, hora: '06:30', descripcion: 'Tren' }] }));
+    const r = await pedir('POST', '/paquetes/9/salidas', puntual());
+    assert.equal(r.status, 409);
+    assert.match(r.cuerpo.mensaje, /necesita al menos 2 actividades/);
   });
 
   test('salidas recurrentes: previsualiza todos los sábados del rango sin guardar nada', async () => {
@@ -251,7 +313,9 @@ describe('HU-009 · Salidas', () => {
     assert.equal(r.cuerpo.salidas.length, sabados);
     const [s] = r.cuerpo.salidas;
     assert.equal(new Date(s.fecha_inicio_viaje) - new Date(s.fecha_cierre_inscripcion), 86_400_000);
-    assert.equal(new Date(s.fecha_fin) - new Date(s.fecha_inicio_viaje), 2 * 86_400_000);
+    assert.equal(new Date(s.fecha_fin) - new Date(s.fecha_inicio_viaje), DURACION_MS); // según el itinerario
+    assert.equal(s.cruce, null);
+    assert.equal(r.cuerpo.cruces, 0);
     assert.equal(bd.consultas('salidas').filter((q) => q.accion === 'insert').length, 0);
   });
 
@@ -393,5 +457,234 @@ describe('HU-009 · Foto del paquete', () => {
     const r = await subir(Buffer.from('<html>no soy una imagen</html>'), 'image/jpeg');
     assert.equal(r.status, 400);
     assert.equal(r.cuerpo.mensaje, 'El archivo no es una imagen JPG, PNG o WebP válida.');
+  });
+});
+
+describe('HU-009 · Un guía no puede estar en dos salidas a la vez', () => {
+  const puntual = (extra = {}) => ({
+    tipo: 'Puntual', apertura: `${Y}-01-01T00:00`, cierre: `${Y}-03-09T18:00`, inicio: `${Y}-03-10T06:30`,
+    cupos_totales: 20, guia_id: GUIA, ...extra,
+  });
+  // La nueva salida va del 10/03 06:30 al 11/03 08:00 (hora de Lima) = 11:30Z a 13:00Z del día siguiente
+  const conOcupada = (inicio, fin, extra) =>
+    bd.tabla('salidas', (q) => (esConsultaCruces(q) ? ok([ocupada(inicio, fin, extra)]) : ok(q.valores?.map?.((_, i) => ({ id: 100 + i })) ?? [])));
+
+  test('si el guía ya tiene otra salida en ese horario: 409 con la salida con la que choca, y no se guarda', async () => {
+    conOcupada(`${Y}-03-11T12:00:00.000Z`, `${Y}-03-11T22:00:00.000Z`);
+    const r = await pedir('POST', '/paquetes/9/salidas', puntual());
+    assert.equal(r.status, 409);
+    assert.equal(r.cuerpo.codigo, 'CRUCE_GUIA');
+    assert.match(r.cuerpo.mensaje, /^El guía ya tiene la salida PAQ-0003 Valle Sagrado/);
+    assert.equal(r.cuerpo.cruces[0].con.id, 77);
+    assert.equal(bd.consultas('salidas').filter((q) => q.accion === 'insert').length, 0);
+  });
+
+  test('la búsqueda cuenta las salidas activas e inactivas del guía, no las canceladas', async () => {
+    await pedir('POST', '/paquetes/9/salidas', puntual());
+    const q = bd.consultas('salidas').find(esConsultaCruces);
+    assert.ok(q.filtros.some(([op, c, v]) => op === 'neq' && c === 'estado' && v === 'Cancelada'));
+    assert.ok(q.filtros.some(([op, c, v]) => op === 'in' && c === 'guia_id' && v.includes(GUIA)));
+  });
+
+  test('sin descanso por ahora: una salida puede empezar justo cuando termina otra del mismo guía', async () => {
+    conOcupada(`${Y}-03-09T11:30:00.000Z`, `${Y}-03-10T11:30:00.000Z`); // termina a las 06:30 del 10/03
+    assert.equal((await pedir('POST', '/paquetes/9/salidas', puntual())).status, 201);
+  });
+
+  test('si otro gerente guardó a la vez, la restricción de la base responde 409', async () => {
+    bd.tabla('salidas', (q) => (q.accion === 'insert'
+      ? err('conflicting key value violates exclusion constraint "salidas_guia_sin_cruces"', '23P01')
+      : ok([])));
+    const r = await pedir('POST', '/paquetes/9/salidas', puntual());
+    assert.equal(r.status, 409);
+    assert.equal(r.cuerpo.mensaje, 'El guía ya tiene otra salida que se cruza con ese horario. Elige otro guía o cambia la fecha.');
+  });
+
+  test('recurrente: la vista previa marca las fechas en que el guía está ocupado', async () => {
+    conOcupada(`${Y}-03-01T00:00:00.000Z`, `${Y}-03-31T00:00:00.000Z`);
+    const r = await pedir('POST', '/paquetes/9/salidas', {
+      tipo: 'Recurrente', patron: { frecuencia: 'semanal', dias: [6] }, hora: '06:30', desde: `${Y}-03-01`, hasta: `${Y}-04-30`,
+      apertura_antes: { dias: 30 }, cierre_antes: { dias: 1 }, cupos_totales: 30, guia_id: GUIA, previsualizar: true,
+    });
+    assert.equal(r.status, 200);
+    const marzo = r.cuerpo.salidas.filter((s) => s.fecha_inicio_viaje < `${Y}-03-30`);
+    assert.ok(marzo.length >= 4 && marzo.every((s) => s.cruce?.codigo === 'PAQ-0003'));
+    assert.ok(r.cuerpo.salidas.filter((s) => s.fecha_inicio_viaje > `${Y}-04-01`).every((s) => s.cruce === null));
+    assert.equal(r.cuerpo.cruces, marzo.length);
+  });
+
+  test('recurrente: tampoco pueden cruzarse entre ellas (viaje más largo que la frecuencia)', async () => {
+    // Sábado 06:30 a domingo 08:00 y domingo 06:30: se cruzan
+    const r = await pedir('POST', '/paquetes/9/salidas', {
+      tipo: 'Recurrente', patron: { frecuencia: 'semanal', dias: [6, 0] }, hora: '06:30', desde: `${Y}-03-01`, hasta: `${Y}-03-14`,
+      apertura_antes: { dias: 30 }, cierre_antes: { dias: 1 }, cupos_totales: 30, guia_id: GUIA,
+    });
+    assert.equal(r.status, 409);
+    assert.match(r.cuerpo.mensaje, /otra salida de esta misma programación/);
+  });
+
+  test('editar una salida: cambiar a un guía ocupado en ese horario: 409', async () => {
+    const OTRO = '00000000-0000-4000-8000-00000000a002';
+    bd.tabla('salidas', (q) => (esConsultaCruces(q)
+      ? ok([ocupada(`${Y}-03-10T12:00:00.000Z`, `${Y}-03-10T20:00:00.000Z`, { guia_id: OTRO })])
+      : ok({ id: 50, paquete_id: 9, cupos_totales: 20, guia_id: GUIA, fecha_inicio_viaje: `${Y}-03-10T11:30:00.000Z`,
+             fecha_fin: `${Y}-03-11T13:00:00.000Z`, itinerario: PAQUETE.itinerario })));
+    const r = await pedir('PUT', '/salidas/50', { guia_id: OTRO });
+    assert.equal(r.status, 409);
+    assert.equal(r.cuerpo.codigo, 'CRUCE_GUIA');
+    assert.equal(bd.llamadas('admin_editar_salida').length, 0);
+  });
+
+  test('editar una salida: al cambiar el día, la finalización se recalcula con SU itinerario', async () => {
+    bd.tabla('salidas', (q) => (esConsultaCruces(q) ? ok([])
+      : ok({ id: 50, paquete_id: 9, cupos_totales: 20, guia_id: GUIA, fecha_inicio_viaje: `${Y}-03-10T11:30:00.000Z`,
+             fecha_fin: `${Y}-03-11T13:00:00.000Z`, itinerario: PAQUETE.itinerario })));
+    bd.rpc('admin_editar_salida', ok({ id: 50 }));
+    const r = await pedir('PUT', '/salidas/50', { inicio: `${Y}-03-20T06:30`, fin: `${Y}-12-31T23:00` });
+    assert.equal(r.status, 200);
+    const [args] = bd.llamadas('admin_editar_salida');
+    assert.equal(args.p_fecha, `${Y}-03-20T11:30:00.000Z`);
+    assert.equal(args.p_fin, `${Y}-03-21T13:00:00.000Z`); // "fin" enviado a mano se ignora
+  });
+});
+
+describe('HU-009 · Guías disponibles', () => {
+  test('sin horario: la lista de guías activos', async () => {
+    bd.tabla('perfiles', ok([{ id: GUIA, nombre: 'Rosa Quispe' }]));
+    const r = await pedir('GET', '/guias');
+    assert.deepEqual(r.cuerpo, [{ id: GUIA, nombre: 'Rosa Quispe' }]);
+  });
+
+  test('con horario: marca los guías ocupados con la salida que ya tienen (sin contar la que se edita)', async () => {
+    const OTRO = '00000000-0000-4000-8000-00000000a002';
+    bd.tabla('perfiles', ok([{ id: GUIA, nombre: 'Rosa Quispe' }, { id: OTRO, nombre: 'Luis Mamani' }]));
+    bd.tabla('salidas', ok([ocupada(`${Y}-03-10T12:00:00.000Z`, `${Y}-03-10T20:00:00.000Z`), ocupada(`${Y}-03-10T12:00:00.000Z`, `${Y}-03-10T20:00:00.000Z`, { id: 50, guia_id: OTRO })]));
+    const r = await pedir('GET', `/guias?inicio=${Y}-03-10T11:30:00.000Z&fin=${Y}-03-11T13:00:00.000Z&excluir=50`);
+    assert.equal(r.status, 200);
+    assert.equal(r.cuerpo[0].ocupado.codigo, 'PAQ-0003');
+    assert.equal(r.cuerpo[1].ocupado, null);
+  });
+
+  test('con un horario inválido: 400', async () => {
+    bd.tabla('perfiles', ok([]));
+    assert.equal((await pedir('GET', `/guias?inicio=${Y}-03-11T00:00:00Z&fin=${Y}-03-10T00:00:00Z`)).status, 400);
+  });
+});
+
+describe('Cambio forzado del itinerario de una salida con reservas (aviso por correo con motivo)', () => {
+  const NUEVO = [
+    { dia: 1, hora: '08:00', descripcion: 'Bus a Ollantaytambo (la vía férrea está cerrada)' },
+    { dia: 1, hora: '13:00', descripcion: 'Visita a la ciudadela' },
+    { dia: 2, hora: '10:00', descripcion: 'Retorno' },
+  ];
+  const cambiar = (extra = {}) => pedir('POST', '/salidas/50/cambiar-itinerario', { itinerario: NUEVO, motivo: 'Huelga en la vía férrea', ...extra });
+
+  beforeEach(() => {
+    bd.tabla('salidas', (q) => (esConsultaCruces(q) ? ok([])
+      : q.accion === 'update' ? ok(null)
+        : ok({ id: 50, guia_id: GUIA, fecha_inicio_viaje: `${Y}-03-10T11:30:00.000Z` })));
+    bd.tabla('salidas_cambios', ok(null));
+    bd.rpc('cambiar_itinerario_salida', ok({
+      cambio_id: 7, paquete: 'Machu Picchu Clásico',
+      inicio_anterior: `${Y}-03-10T11:30:00Z`, fin_anterior: `${Y}-03-11T13:00:00Z`,
+      inicio_nuevo: `${Y}-03-10T13:00:00Z`, fin_nuevo: `${Y}-03-11T15:00:00Z`,
+      itinerario_nuevo: NUEVO,
+      avisos: [
+        { correo: 'a@correo.pe', codigo: 'VP-000015', nombres: 'Ana', estado: 'Pagada' },
+        { correo: 'b@correo.pe', codigo: 'VP-000016', nombres: 'Beto', estado: 'Pendiente' },
+        { correo: null, codigo: 'VP-000017', estado: 'Pagada' },
+      ],
+    }));
+  });
+
+  test('el motivo es obligatorio (mínimo 10 caracteres)', async () => {
+    const r = await cambiar({ motivo: 'Lluvia' });
+    assert.equal(r.status, 400);
+    assert.match(r.cuerpo.mensaje, /motivo del cambio/);
+    assert.equal(bd.llamadas('cambiar_itinerario_salida').length, 0);
+  });
+
+  test('el nuevo itinerario sigue las mismas reglas (mínimo 2 actividades)', async () => {
+    const r = await cambiar({ itinerario: [NUEVO[0]] });
+    assert.equal(r.status, 400);
+    assert.match(r.cuerpo.errores.itinerario, /al menos 2 actividades/);
+  });
+
+  test('guarda el cambio con la nueva hora de inicio y avisa por correo a cada titular con el motivo y el nuevo itinerario', async () => {
+    const r = await cambiar();
+    assert.equal(r.status, 200);
+    const [args] = bd.llamadas('cambiar_itinerario_salida');
+    assert.equal(args.p_salida_id, 50);
+    assert.equal(args.p_inicio, `${Y}-03-10T13:00:00.000Z`); // mismo día, 08:00 en Lima (primera actividad)
+    assert.equal(args.p_motivo, 'Huelga en la vía férrea');
+    assert.equal(args.p_usuario, gerente.id);
+    assert.equal(args.p_itinerario.length, 3);
+
+    assert.equal(r.cuerpo.reservas_avisadas, 3);
+    assert.equal(r.cuerpo.correos_enviados, 2);
+    const porCorreo = Object.fromEntries(correo.enviarCorreo.llamadas.map(([c]) => [c.destinatario, c]));
+    assert.match(porCorreo['a@correo.pe'].asunto, /VP-000015/);
+    assert.match(porCorreo['a@correo.pe'].html, /Huelga en la vía férrea/);
+    assert.match(porCorreo['a@correo.pe'].html, /Bus a Ollantaytambo/);
+    assert.match(porCorreo['a@correo.pe'].html, /100% de lo que pagaste como saldo a favor/);
+    assert.match(porCorreo['b@correo.pe'].html, /aún no está pagada/);
+    const anotar = bd.consultas('salidas_cambios').find((q) => q.accion === 'update');
+    assert.equal(anotar.valores.correos_enviados, 2);
+  });
+
+  test('puede mover el inicio a otro día', async () => {
+    await cambiar({ dia: `${Y}-03-12` });
+    assert.equal(bd.llamadas('cambiar_itinerario_salida')[0].p_inicio, `${Y}-03-12T13:00:00.000Z`);
+  });
+
+  test('si el guía queda en dos salidas a la vez: 409 y no cambia nada', async () => {
+    bd.tabla('salidas', (q) => (esConsultaCruces(q)
+      ? ok([ocupada(`${Y}-03-11T14:00:00.000Z`, `${Y}-03-11T23:00:00.000Z`)])
+      : ok({ id: 50, guia_id: GUIA, fecha_inicio_viaje: `${Y}-03-10T11:30:00.000Z` })));
+    const r = await cambiar();
+    assert.equal(r.status, 409);
+    assert.equal(r.cuerpo.codigo, 'CRUCE_GUIA');
+    assert.equal(bd.llamadas('cambiar_itinerario_salida').length, 0);
+    assert.equal(correo.enviarCorreo.llamadas.length, 0);
+  });
+
+  test('una salida sin reservas no usa el cambio forzado: se edita el itinerario del paquete', async () => {
+    bd.rpc('cambiar_itinerario_salida', err('SALIDA_SIN_RESERVAS'));
+    const r = await cambiar();
+    assert.equal(r.status, 409);
+    assert.match(r.cuerpo.mensaje, /Edita el itinerario del paquete/);
+  });
+
+  test('una salida que ya empezó no se cambia', async () => {
+    bd.rpc('cambiar_itinerario_salida', err('SALIDA_INICIADA'));
+    assert.equal((await cambiar()).status, 409);
+  });
+});
+
+describe('HU-009 · Finalización según el itinerario (finSegunItinerario)', () => {
+  test('Día N de la última actividad, a su hora (hora de Lima)', () => {
+    const inicio = new Date('2027-03-10T11:30:00Z'); // 06:30 en Lima
+    assert.equal(finSegunItinerario(inicio, PAQUETE.itinerario).toISOString(), '2027-03-11T13:00:00.000Z');
+    assert.equal(finSegunItinerario(inicio, [...PAQUETE.itinerario, { dia: 5, hora: '23:59', descripcion: 'x' }]).toISOString(), '2027-03-15T04:59:00.000Z');
+  });
+
+  test('itinerarios antiguos sin día cuentan como Día 1; con menos de 2 actividades no hay finalización', () => {
+    const inicio = new Date('2027-03-10T11:30:00Z');
+    assert.equal(finSegunItinerario(inicio, [{ hora: '06:30', descripcion: 'a' }, { hora: '18:00', descripcion: 'b' }]).toISOString(), '2027-03-10T23:00:00.000Z');
+    assert.equal(finSegunItinerario(inicio, [{ dia: 1, hora: '06:30', descripcion: 'a' }]), null);
+    assert.equal(finSegunItinerario(inicio, [{ dia: 1, hora: '6 am', descripcion: 'a' }, { dia: 1, hora: '18:00', descripcion: 'b' }]), null);
+  });
+});
+
+describe('HU-009 · Lo que el cliente compró no cambia', () => {
+  test('editar los cupos de una salida antigua no cambia su finalización (aunque el itinerario diga otra)', async () => {
+    bd.tabla('salidas', (q) => (esConsultaCruces(q) ? ok([])
+      : ok({ id: 50, paquete_id: 9, cupos_totales: 20, guia_id: GUIA, fecha_inicio_viaje: `${Y}-03-10T11:30:00+00:00`,
+             fecha_fin: `${Y}-03-12T23:00:00+00:00`, itinerario: PAQUETE.itinerario })));
+    bd.rpc('admin_editar_salida', ok({ id: 50 }));
+    const r = await pedir('PUT', '/salidas/50', { cupos_totales: 25, inicio: `${Y}-03-10T06:30` });
+    assert.equal(r.status, 200);
+    assert.equal(bd.llamadas('admin_editar_salida')[0].p_fin, null);
+    assert.equal(bd.consultas('salidas').filter(esConsultaCruces).length, 0); // ni guía ni horario cambian
   });
 });

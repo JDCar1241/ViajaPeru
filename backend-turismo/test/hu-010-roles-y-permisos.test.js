@@ -112,8 +112,10 @@ beforeEach(() => {
   });
   // Salidas pendientes del guía (lista) y reasignación (update)
   bd.tabla('salidas', (q) => {
+    // Una por semana: un guía no puede tener dos salidas a la vez
     const lista = salidasTabla || Array.from({ length: salidasDelGuia }, (_, i) => ({
-      id: 100 + i, fecha_inicio_viaje: '2027-03-10T11:30:00Z', fecha_fin: '2027-03-12T11:30:00Z', estado: 'Activa',
+      id: 100 + i, fecha_inicio_viaje: `2027-03-${String(10 + 7 * i).padStart(2, '0')}T11:30:00Z`,
+      fecha_fin: `2027-03-${String(12 + 7 * i).padStart(2, '0')}T11:30:00Z`, estado: 'Activa',
       cupos_totales: 20, cupos_disponibles: 15, paquetes: { nombre: 'Machu Picchu' },
     }));
     if (q.accion === 'update') {
@@ -517,6 +519,27 @@ describe('CP-11 · Se intenta desactivar o cambiar el rol de un guía con salida
     const q = bd.consultas('salidas').find((x) => x.accion === 'update');
     assert.equal(q.valores.guia_id, otro.id);
     assert.ok(q.filtros.some(([op, c, v]) => op === 'eq' && c === 'guia_id' && v === guiaU.id));
+  });
+
+  test('C3: no se reasigna a un guía que ya tiene otra salida en ese horario (409 con el cruce)', async () => {
+    const otro = usuario('Guia');
+    personal.push(ficha(otro));
+    salidasDelGuia = 2;
+    const pendientes = bd.estado.tablas.get('salidas');
+    bd.tabla('salidas', (q) => {
+      // Consulta de cruces: el otro guía ya tiene una salida del 11 al 13 de marzo
+      if (q.filtros.some(([op, c]) => op === 'in' && c === 'guia_id')) {
+        return ok([{ id: 900, guia_id: otro.id, fecha_inicio_viaje: '2027-03-11T11:30:00Z', fecha_fin: '2027-03-13T11:30:00Z',
+                     paquetes: { codigo: 'PAQ-0007', nombre: 'Valle Sagrado' } }]);
+      }
+      return pendientes(q);
+    });
+    const r = await app.pedir('POST', `/api/empleados/${guiaU.id}/reasignar`, { token: principal.token, body: { guia_id: otro.id } });
+    assert.equal(r.status, 409);
+    assert.equal(r.cuerpo.codigo, 'CRUCE_GUIA');
+    assert.match(r.cuerpo.mensaje, /PAQ-0007 Valle Sagrado/);
+    assert.deepEqual(r.cuerpo.cruces.map((c) => c.id), [100]); // la del 17 de marzo no choca
+    assert.equal(bd.consultas('salidas').filter((x) => x.accion === 'update').length, 0);
   });
 
   test('C3: no se reasigna al mismo guía ni a uno desactivado', async () => {

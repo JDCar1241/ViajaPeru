@@ -2,9 +2,15 @@ import { randomUUID } from 'node:crypto';
 import express, { Router } from 'express';
 import { supabase } from '../config/supabase.js';
 import { requiereSesion, fallo } from '../middlewares/auth.middleware.js';
-import { ROLES_ADMIN, idValido, txt } from '../utils/comunes.js';
+import { ROLES_ADMIN, idValido, txt, esFechaISO } from '../utils/comunes.js';
 import { enviarCorreo } from '../servicios/correo.js';
 import { EMPRESA } from '../config/empresa.js';
+import {
+  RE_HORA, validarItinerario, horaInicio, finSegunItinerario, fechaLima, horaLima, diaLima,
+} from '../utils/itinerario.js';
+import {
+  buscarCruces, ocupacionGuias, mensajeCruces, crucesJson, esErrorCruce, MSG_CRUCE,
+} from '../servicios/cruces-guia.js';
 
 // HU-009 · Gestionar catálogo de paquetes (solo Administrador).
 // Requiere supabase/09-catalogo.sql (y 08 para salidas.guia_id).
@@ -49,18 +55,8 @@ async function borrarFoto(url) {
   if (error) console.error('No se pudo borrar la foto', ruta, error.message);
 }
 
-const MAX_ACTIVIDADES = 40;
-const MAX_DIAS = 30;
-const RE_HORA = /^([01]\d|2[0-3]):[0-5]\d$/; // 24 h: 00:00 a 23:59
-
-// Orden cronológico: día y luego hora. Si coinciden, se respeta el orden en que se escribieron.
-const ordenarItinerario = (it) =>
-  it
-    .map((a, k) => ({ a, k }))
-    .sort((x, y) => (Number(x.a.dia) || 1) - (Number(y.a.dia) || 1)
-      || String(x.a.hora).localeCompare(String(y.a.hora))
-      || x.k - y.k)
-    .map(({ a }) => a);
+// Reservas que todavía cuentan (las de la salida que el cliente compró o está comprando)
+const ESTADOS_ACTIVOS = ['Borrador', 'Pendiente', 'Pagada'];
 
 const esUuid = (v) => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 
@@ -101,32 +97,11 @@ function validarPaquete(b = {}) {
   const aclaraciones = txt(b.aclaraciones);
   if (aclaraciones.length > 2000) errores.aclaraciones = 'Las aclaraciones no pueden pasar de 2000 caracteres.';
 
-  // Itinerario obligatorio. Cada actividad: { dia: 1..30, hora: "HH:mm" (24 h), descripcion }.
-  // Se guarda ordenado por día y hora. La primera actividad (Día 1) marca la hora de las salidas.
-  let itinerario = [];
-  if (!Array.isArray(b.itinerario)) {
-    errores.itinerario = 'Agrega el itinerario del paquete.';
-  } else {
-    itinerario = b.itinerario.map((i) => ({
-      dia: Number(i?.dia),
-      hora: txt(i?.hora),
-      descripcion: txt(i?.descripcion),
-    }));
-    if (itinerario.length === 0) {
-      errores.itinerario = 'El paquete debe tener al menos una actividad en el itinerario.';
-    } else if (itinerario.length > MAX_ACTIVIDADES) {
-      errores.itinerario = `El itinerario puede tener como máximo ${MAX_ACTIVIDADES} actividades.`;
-    } else if (itinerario.some((i) => !Number.isInteger(i.dia) || i.dia < 1 || i.dia > MAX_DIAS)) {
-      errores.itinerario = `Cada actividad necesita un día entre 1 y ${MAX_DIAS}.`;
-    } else if (itinerario.some((i) => !RE_HORA.test(i.hora))) {
-      errores.itinerario = 'Cada actividad necesita una hora en formato 24 h (por ejemplo 06:30).';
-    } else if (itinerario.some((i) => !i.descripcion || i.descripcion.length > 300)) {
-      errores.itinerario = 'Cada actividad necesita una descripción (máx. 300 caracteres).';
-    } else {
-      itinerario = ordenarItinerario(itinerario);
-      if (itinerario[0].dia !== 1) errores.itinerario = 'El itinerario debe empezar en el Día 1.';
-    }
-  }
+  // Itinerario obligatorio, con al menos 2 actividades { dia: 1..30, hora: "HH:mm" (24 h), descripcion }.
+  // Se guarda ordenado por día y hora. La primera actividad (Día 1) marca la hora de inicio de las salidas
+  // y la última, el fin del paquete: con ellas se calcula la finalización de cada salida.
+  const { error: errorItinerario, itinerario } = validarItinerario(b.itinerario);
+  if (errorItinerario) errores.itinerario = errorItinerario;
 
   if (Object.keys(errores).length) return { errores };
   return {
@@ -139,33 +114,19 @@ function validarPaquete(b = {}) {
   };
 }
 
-// "YYYY-MM-DDTHH:mm" en hora de Lima (UTC-5, sin horario de verano) -> Date
-// Hora de la primera actividad del itinerario (Día 1), o null si no hay itinerario válido.
-// La hora de inicio de cada salida debe coincidir con ella.
-const horaInicio = (itinerario) => {
-  const primera = Array.isArray(itinerario) && itinerario.length ? ordenarItinerario(itinerario)[0] : null;
-  return primera && RE_HORA.test(primera.hora) ? primera.hora : null;
-};
-
-// Date -> "HH:mm" y "YYYY-MM-DD" en hora de Lima
-const horaLima = (d) =>
-  new Date(d).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Lima' });
-const diaLima = (d) => new Date(d).toLocaleDateString('en-CA', { timeZone: 'America/Lima' });
-
-async function horaDelPaquete(paqueteId) {
-  const { data, error } = await supabase.from('paquetes').select('itinerario').eq('id', paqueteId).maybeSingle();
-  if (error) throw error;
-  return data ? horaInicio(data.itinerario) : null;
-}
-
-const MSG_SIN_ITINERARIO = 'El paquete no tiene itinerario guardado: la hora de salida es la de su primera actividad. Guarda el itinerario primero.';
+// La hora de inicio de cada salida es la de la primera actividad de su itinerario (Día 1) y su finalización,
+// la de la última actividad (utils/itinerario.js). Un paquete sin un itinerario completo no programa salidas.
+const MSG_SIN_ITINERARIO =
+  'Completa el itinerario del paquete y guárdalo: necesita al menos 2 actividades (la primera marca el inicio ' +
+  'de las salidas y la última, su fin).';
 const msgHora = (hora) => `La hora de inicio debe ser ${hora}, la de la primera actividad del itinerario (Día 1).`;
+const itinerarioCompleto = (it) => !validarItinerario(it).error;
 
-function fechaLima(v) {
-  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)) return null;
-  const d = new Date(`${v}:00-05:00`);
-  return Number.isNaN(d.getTime()) ? null : d;
-}
+// 409 con la lista de cruces (la pantalla marca cada fecha en conflicto)
+const conCruces = (res, cruces) => {
+  const mensaje = mensajeCruces(cruces);
+  return res.status(409).json({ error: mensaje, mensaje, codigo: 'CRUCE_GUIA', cruces: crucesJson(cruces) });
+};
 
 export const MAX_CUPOS = 40; // cupos por salida (un bus turístico mediano)
 const MSG_CUPOS = `Los cupos deben ser un número entero entre 1 y ${MAX_CUPOS}.`;
@@ -289,67 +250,67 @@ router.put('/paquetes/:id', async (req, res, next) => {
     if (e1) throw e1;
     if (!anterior) return fallo(res, 404, 'Paquete no encontrado.');
 
-    // La hora de cada salida debe ser la de la primera actividad (Día 1). Solo si esa hora CAMBIA, las
-    // salidas futuras sin reservas pasan a la nueva hora; si alguna con reservas sale a otra hora, no se
-    // permite el cambio. Si la hora no cambia no se revisa nada (una salida antigua con otra hora no
-    // bloquea editar el resto del paquete).
-    const horaNueva = horaInicio(valores.itinerario);
-    const cambiaHora = horaNueva !== horaInicio(anterior.itinerario);
-    const { data: futuras, error: e2 } = !cambiaHora ? { data: [], error: null } : await supabase
+    // Cada salida guarda su copia del itinerario: lo que compraron sus clientes no cambia.
+    // Si el itinerario CAMBIA, solo lo toman las salidas futuras SIN reservas: pasan a la nueva hora de inicio
+    // (inscripción corrida lo mismo) y a la nueva finalización. Las que tienen reservas lo conservan; para
+    // cambiarlas está el cambio forzado con aviso a los clientes (POST /salidas/:id/cambiar-itinerario).
+    const cambiaItinerario = JSON.stringify(valores.itinerario) !== JSON.stringify(anterior.itinerario);
+    const { data: futuras, error: e2 } = !cambiaItinerario ? { data: [], error: null } : await supabase
       .from('salidas')
-      .select('id, fecha_inicio_viaje, fecha_apertura_inscripcion, fecha_cierre_inscripcion, fecha_fin, reservas(estado)')
+      .select('id, guia_id, fecha_inicio_viaje, fecha_apertura_inscripcion, fecha_cierre_inscripcion, fecha_fin, reservas(estado)')
       .eq('paquete_id', id)
       .neq('estado', 'Cancelada')
       .gt('fecha_inicio_viaje', new Date().toISOString());
     if (e2) throw e2;
 
-    const distintas = (futuras || []).filter((x) => horaLima(x.fecha_inicio_viaje) !== horaNueva);
-    const conReservas = distintas.filter((x) =>
-      (x.reservas || []).some((r) => ['Borrador', 'Pendiente', 'Pagada'].includes(r.estado)));
-    if (conReservas.length) {
-      const horas = [...new Set(conReservas.map((x) => horaLima(x.fecha_inicio_viaje)))].join(', ');
-      return fallo(res, 409,
-        `La primera actividad del Día 1 marca la hora de salida, y ${conReservas.length} salida(s) futura(s) con reservas ` +
-        `salen a las ${horas}. Usa esa hora en la primera actividad.`);
-    }
+    const libres = (futuras || []).filter((x) => !(x.reservas || []).some((r) => ESTADOS_ACTIVOS.includes(r.estado)));
+    let conservadas = (futuras || []).length - libres.length;
+    const horaNueva = horaInicio(valores.itinerario);
 
-    // Mover cada salida conserva sus distancias: inscripción y finalización se corren lo mismo que el inicio
-    const mover = distintas.map((x) => {
-      const nuevo = fechaLima(`${diaLima(x.fecha_inicio_viaje)}T${horaNueva}`);
-      const delta = nuevo ? nuevo.getTime() - new Date(x.fecha_inicio_viaje).getTime() : 0;
+    const mover = libres.map((x) => {
+      const inicio = fechaLima(`${diaLima(x.fecha_inicio_viaje)}T${horaNueva}`);
+      const delta = inicio.getTime() - new Date(x.fecha_inicio_viaje).getTime();
       const correr = (v) => (v ? new Date(new Date(v).getTime() + delta).toISOString() : null);
       return {
-        id: x.id, nuevo,
-        cambios: {
-          fecha_inicio_viaje: nuevo ? nuevo.toISOString() : null,
-          fecha_apertura_inscripcion: correr(x.fecha_apertura_inscripcion),
-          fecha_cierre_inscripcion: correr(x.fecha_cierre_inscripcion),
-          fecha_fin: correr(x.fecha_fin),
-        },
+        id: x.id, guia_id: x.guia_id, inicio,
+        fin: finSegunItinerario(inicio, valores.itinerario),
+        apertura: correr(x.fecha_apertura_inscripcion),
+        cierre: correr(x.fecha_cierre_inscripcion),
       };
     });
-    if (mover.some((m) => !m.nuevo || m.nuevo <= new Date())) {
+    if (mover.some((m) => m.inicio <= new Date())) {
       return fallo(res, 409, 'Con la nueva hora, alguna salida quedaría en el pasado. Revisa la hora de la primera actividad.');
     }
 
-    // El nuevo precio solo afecta a las reservas que se hagan desde ahora (cada reserva guarda su total)
-    const { data, error } = await supabase.from('paquetes').update(valores).eq('id', id).select('id').maybeSingle();
-    if (error) throw error;
-    if (!data) return fallo(res, 404, 'Paquete no encontrado.');
+    // Con el nuevo horario, ¿algún guía queda en dos salidas a la vez?
+    const cruces = await buscarCruces(mover);
+    if (cruces.length) return conCruces(res, cruces);
+
+    // Todo en una transacción: datos del paquete y salidas movidas.
+    // El nuevo precio solo afecta a las reservas que se hagan desde ahora (cada reserva guarda su total).
+    const { data, error } = await supabase.rpc('admin_actualizar_paquete', {
+      p_id: id,
+      p_datos: valores,
+      p_salidas: mover.map((m) => ({ id: m.id, inicio: m.inicio.toISOString(), fin: m.fin.toISOString(), apertura: m.apertura, cierre: m.cierre })),
+    });
+    if (error) {
+      if ((error.message || '').includes('PAQUETE_NO_ENCONTRADO')) return fallo(res, 404, 'Paquete no encontrado.');
+      if (esErrorCruce(error)) return fallo(res, 409, MSG_CRUCE);
+      if (faltaSql(error)) return noDisponible(res);
+      throw error;
+    }
 
     if (anterior.foto_url && anterior.foto_url !== valores.foto_url) await borrarFoto(anterior.foto_url);
 
-    for (const m of mover) {
-      const { error: e3 } = await supabase.from('salidas').update(m.cambios).eq('id', m.id);
-      if (e3) console.error('No se pudo mover la salida', m.id, e3.message);
+    const movidas = Number(data?.actualizadas ?? mover.length);
+    conservadas += Number(data?.conservadas ?? 0); // recibieron una reserva mientras tanto
+    let mensaje = 'Paquete actualizado.';
+    if (movidas) mensaje += ` ${movidas} salida(s) futura(s) sin reservas tomaron el nuevo itinerario.`;
+    if (conservadas) {
+      mensaje += ` ${conservadas} salida(s) con reservas conservan el itinerario que compraron sus clientes` +
+        ' (si de verdad hay que cambiarlo, usa "Cambiar itinerario" en esa salida: se avisa a los clientes).';
     }
-
-    res.json({
-      id,
-      mensaje: mover.length
-        ? `Paquete actualizado. ${mover.length} salida(s) futura(s) pasaron a las ${horaNueva}.`
-        : 'Paquete actualizado.',
-    });
+    res.json({ id, salidas_actualizadas: movidas, salidas_conservadas: conservadas, mensaje });
   } catch (e) { next(e); }
 });
 
@@ -497,13 +458,15 @@ router.post(
 // =============================================
 
 // POST /api/admin/paquetes/:id/salidas
-// Puntual:     { tipo: 'Puntual', inicio, apertura, cierre, fin, cupos_totales, guia_id }
+// Puntual:     { tipo: 'Puntual', inicio, apertura, cierre, cupos_totales, guia_id }
 //              (fechas "YYYY-MM-DDTHH:mm" en hora de Lima)
 // Recurrente:  { tipo: 'Recurrente', patron, hora: "HH:mm", desde: "YYYY-MM-DD", hasta: "YYYY-MM-DD",
-//                apertura_antes: { dias, horas }, cierre_antes: { dias, horas }, duracion: { dias, horas },
+//                apertura_antes: { dias, horas }, cierre_antes: { dias, horas },
 //                cupos_totales, guia_id, previsualizar?: true }
 //   Cada fecha del patrón es el inicio de una salida; la apertura y el cierre de la inscripción se
-//   calculan hacia atrás y la finalización hacia adelante. Con previsualizar no se guarda nada.
+//   calculan hacia atrás. La finalización sale del itinerario (su última actividad), no se escribe.
+//   Con previsualizar no se guarda nada y cada fecha indica si el guía ya está ocupado ("cruce").
+//   El guía no puede tener otra salida que se cruce: si la hay, 409 con la lista ("cruces").
 router.post('/paquetes/:id/salidas', async (req, res, next) => {
   try {
     const paqueteId = idValido(req.params.id);
@@ -513,8 +476,9 @@ router.post('/paquetes/:id/salidas', async (req, res, next) => {
     const { data: paquete, error: eP } = await supabase.from('paquetes').select('id, itinerario').eq('id', paqueteId).maybeSingle();
     if (eP) throw eP;
     if (!paquete) return fallo(res, 404, 'Paquete no encontrado.');
+    if (!itinerarioCompleto(paquete.itinerario)) return fallo(res, 409, MSG_SIN_ITINERARIO);
     const horaItinerario = horaInicio(paquete.itinerario);
-    if (!horaItinerario) return fallo(res, 409, MSG_SIN_ITINERARIO);
+    const finDe = (inicio) => finSegunItinerario(inicio, paquete.itinerario);
 
     const cupos = b.cupos_totales;
     if (!cuposValidos(cupos)) return fallo(res, 400, MSG_CUPOS);
@@ -540,10 +504,8 @@ router.post('/paquetes/:id/salidas', async (req, res, next) => {
 
       const aperturaAntes = desfase(b.apertura_antes);
       const cierreAntes = desfase(b.cierre_antes);
-      const duracion = desfase(b.duracion, { minimo: HORA_MS });
       if (aperturaAntes === null || cierreAntes === null) return fallo(res, 400, 'Indica cuántos días y horas antes abre y cierra la inscripción.');
       if (aperturaAntes <= cierreAntes) return fallo(res, 400, 'La inscripción debe abrir antes de que cierre.');
-      if (duracion === null) return fallo(res, 400, 'Indica la duración del viaje (al menos 1 hora).');
 
       for (const inicio of fechasRecurrencia(patron, b.hora, b.desde, b.hasta)) {
         const cierre = new Date(inicio.getTime() - cierreAntes);
@@ -552,7 +514,7 @@ router.post('/paquetes/:id/salidas', async (req, res, next) => {
           inicio,
           apertura: new Date(inicio.getTime() - aperturaAntes),
           cierre,
-          fin: new Date(inicio.getTime() + duracion),
+          fin: finDe(inicio),
         });
       }
       if (salidas.length > MAX_SALIDAS_POR_PATRON) {
@@ -562,33 +524,38 @@ router.post('/paquetes/:id/salidas', async (req, res, next) => {
       const inicio = fechaLima(b.inicio);
       const apertura = fechaLima(b.apertura);
       const cierre = fechaLima(b.cierre);
-      const fin = fechaLima(b.fin);
-      if (!inicio || !apertura || !cierre || !fin) {
-        return fallo(res, 400, 'Indica la apertura y el cierre de la inscripción, y el inicio y la finalización del viaje.');
+      if (!inicio || !apertura || !cierre) {
+        return fallo(res, 400, 'Indica la apertura y el cierre de la inscripción, y el inicio del viaje.');
       }
       if (horaLima(inicio) !== horaItinerario) return fallo(res, 400, msgHora(horaItinerario));
       if (!(apertura < cierre)) return fallo(res, 400, 'La apertura de la inscripción debe ser anterior a su cierre.');
       if (cierre > inicio) return fallo(res, 400, 'La inscripción debe cerrar antes (o en el momento) del inicio del viaje.');
-      if (!(fin > inicio)) return fallo(res, 400, 'La finalización del viaje debe ser posterior a su inicio.');
       if (cierre <= ahora) return fallo(res, 400, 'El cierre de la inscripción debe ser una fecha futura.');
-      salidas = [{ inicio, apertura, cierre, fin }];
+      salidas = [{ inicio, apertura, cierre, fin: finDe(inicio) }];
     }
 
     if (!salidas.length) {
       return fallo(res, 400, 'El patrón no genera ninguna salida futura con la inscripción abierta. Revisa las fechas.');
     }
 
-    const vista = salidas.map((x) => ({
-      fecha_inicio_viaje: iso(x.inicio), fecha_apertura_inscripcion: iso(x.apertura),
-      fecha_cierre_inscripcion: iso(x.cierre), fecha_fin: iso(x.fin),
-    }));
-    if (b.previsualizar === true) return res.json({ salidas: vista, omitidas });
+    const cruces = await buscarCruces(salidas.map((x) => ({ guia_id: guia, inicio: x.inicio, fin: x.fin })));
+    const vista = salidas.map((x) => {
+      const cruce = cruces.find((c) => c.propuesta.inicio === x.inicio);
+      return {
+        fecha_inicio_viaje: iso(x.inicio), fecha_apertura_inscripcion: iso(x.apertura),
+        fecha_cierre_inscripcion: iso(x.cierre), fecha_fin: iso(x.fin),
+        ...(b.previsualizar === true ? { cruce: cruce ? cruce.salida : null } : {}),
+      };
+    });
+    if (b.previsualizar === true) return res.json({ salidas: vista, omitidas, cruces: cruces.length });
+    if (cruces.length) return conCruces(res, cruces);
 
     const grupo = b.tipo === 'Recurrente' ? randomUUID() : null;
     const { data, error } = await supabase
       .from('salidas')
       .insert(vista.map((x) => ({
         ...x,
+        itinerario: paquete.itinerario, // copia: lo que compren sus clientes no cambia al editar el paquete
         paquete_id: paqueteId,
         cupos_totales: cupos,
         cupos_disponibles: cupos,
@@ -600,6 +567,7 @@ router.post('/paquetes/:id/salidas', async (req, res, next) => {
       .select('id');
     if (error) {
       if (faltaSql(error)) return noDisponible(res);
+      if (esErrorCruce(error)) return fallo(res, 409, MSG_CRUCE);
       if (error.code === '23514') return fallo(res, 400, 'Las fechas de la salida no son válidas.');
       throw error;
     }
@@ -627,9 +595,10 @@ const ERRORES_SALIDA = {
 };
 
 // PUT /api/admin/salidas/:id
-// { inicio?, apertura?, cierre?, fin? ("YYYY-MM-DDTHH:mm" Lima), cupos_totales?, guia_id?, estado? ('Activa'|'Inactiva') }
+// { inicio?, apertura?, cierre? ("YYYY-MM-DDTHH:mm" Lima), cupos_totales?, guia_id?, estado? ('Activa'|'Inactiva') }
 // El guía no se puede quitar. Los cupos se pueden cambiar hasta el cierre de inscripción (nunca por
 // debajo de lo reservado) y una salida inactiva solo se reactiva si su inscripción no cerró.
+// La finalización no se escribe: sale del itinerario de la salida (su última actividad).
 router.put('/salidas/:id', async (req, res, next) => {
   try {
     const id = idValido(req.params.id);
@@ -637,7 +606,7 @@ router.put('/salidas/:id', async (req, res, next) => {
     const b = req.body || {};
 
     const fechas = {};
-    for (const [campo, clave] of [['inicio', 'p_fecha'], ['apertura', 'p_apertura'], ['cierre', 'p_cierre'], ['fin', 'p_fin']]) {
+    for (const [campo, clave] of [['inicio', 'p_fecha'], ['apertura', 'p_apertura'], ['cierre', 'p_cierre']]) {
       if (b[campo] !== undefined && b[campo] !== null && b[campo] !== '') {
         const f = fechaLima(b[campo]);
         if (!f) return fallo(res, 400, 'Revisa las fechas de la salida.');
@@ -645,14 +614,26 @@ router.put('/salidas/:id', async (req, res, next) => {
       }
     }
 
-    const { data: actual, error: e0 } = await supabase.from('salidas').select('id, paquete_id, cupos_totales').eq('id', id).maybeSingle();
+    const { data: actual, error: e0 } = await supabase
+      .from('salidas')
+      .select('id, paquete_id, cupos_totales, guia_id, fecha_inicio_viaje, fecha_fin, itinerario')
+      .eq('id', id).maybeSingle();
     if (e0) throw e0;
     if (!actual) return fallo(res, 404, 'La salida no existe.');
 
+    // La hora de inicio es la de la primera actividad del itinerario DE ESTA SALIDA
     if (fechas.p_fecha) {
-      const hora = await horaDelPaquete(actual.paquete_id);
-      if (!hora) return fallo(res, 409, MSG_SIN_ITINERARIO);
+      if (!itinerarioCompleto(actual.itinerario)) return fallo(res, 409, MSG_SIN_ITINERARIO);
+      const hora = horaInicio(actual.itinerario);
       if (horaLima(fechas.p_fecha) !== hora) return fallo(res, 400, msgHora(hora));
+    }
+    // La finalización se recalcula solo si cambia el inicio (sin reservas) o si no tenía: una salida antigua
+    // con reservas conserva la que vieron sus clientes al comprar.
+    const inicio = fechas.p_fecha || actual.fecha_inicio_viaje;
+    const cambiaInicio = fechas.p_fecha && new Date(fechas.p_fecha).getTime() !== new Date(actual.fecha_inicio_viaje).getTime();
+    if (cambiaInicio || !actual.fecha_fin) {
+      const fin = finSegunItinerario(inicio, actual.itinerario);
+      if (fin) fechas.p_fin = fin.toISOString();
     }
 
     // Una salida antigua con más cupos que el límite puede conservarlos; no se puede subir de 40.
@@ -663,6 +644,16 @@ router.put('/salidas/:id', async (req, res, next) => {
     if (b.guia_id !== undefined && !esUuid(b.guia_id)) return fallo(res, 400, 'El guía elegido no es válido.');
     if (b.estado !== undefined && !['Activa', 'Inactiva'].includes(b.estado)) {
       return fallo(res, 400, 'El estado debe ser Activa o Inactiva.');
+    }
+
+    // Si cambia el guía o el horario, el guía no puede quedar en dos salidas a la vez
+    const guia = b.guia_id ?? actual.guia_id;
+    const finFinal = fechas.p_fin || actual.fecha_fin;
+    const mismoMomento = (a, z) => (a && z ? new Date(a).getTime() === new Date(z).getTime() : a === z);
+    const cambiaHorario = !mismoMomento(inicio, actual.fecha_inicio_viaje) || !mismoMomento(finFinal, actual.fecha_fin);
+    if ((guia !== actual.guia_id || cambiaHorario) && guia && finFinal) {
+      const cruces = await buscarCruces([{ id, guia_id: guia, inicio, fin: finFinal }]);
+      if (cruces.length) return conCruces(res, cruces);
     }
 
     const { data, error } = await supabase.rpc('admin_editar_salida', {
@@ -679,6 +670,7 @@ router.put('/salidas/:id', async (req, res, next) => {
     if (error) {
       const clave = Object.keys(ERRORES_SALIDA).find((k) => (error.message || '').includes(k));
       if (clave) return fallo(res, ...ERRORES_SALIDA[clave]);
+      if (esErrorCruce(error)) return fallo(res, 409, MSG_CRUCE);
       if (faltaSql(error)) return noDisponible(res);
       throw error;
     }
@@ -707,16 +699,155 @@ router.delete('/salidas/:id', async (req, res, next) => {
 });
 
 // =============================================
-// GUÍAS disponibles para asignar a una salida
-// GET /api/admin/guias
+// CAMBIO FORZADO DEL ITINERARIO DE UNA SALIDA CON RESERVAS
+// POST /api/admin/salidas/:id/cambiar-itinerario   { itinerario, dia?: "YYYY-MM-DD", motivo }
+// Para cuando de verdad hay que cambiar lo que los clientes ya compraron (un derrumbe, un sitio cerrado,
+// una huelga). El motivo es obligatorio, el cambio queda en el historial (salidas_cambios) y se avisa por
+// correo a cada titular con el itinerario nuevo. "dia" mueve el inicio a otra fecha (por defecto, el mismo día);
+// la hora de inicio y la finalización salen del nuevo itinerario. El guía no puede quedar en dos salidas a la vez.
 // =============================================
 
-router.get('/guias', async (_req, res, next) => {
+const MSG_MOTIVO = 'Escribe el motivo del cambio (entre 10 y 500 caracteres): se incluye en el correo a los clientes.';
+
+const ERRORES_CAMBIO = {
+  SALIDA_NO_ENCONTRADA: [404, 'La salida no existe.'],
+  SALIDA_CANCELADA: [409, 'La salida está cancelada y ya no se puede modificar.'],
+  SALIDA_INICIADA: [409, 'La salida ya empezó: su itinerario ya no se puede cambiar.'],
+  FECHA_PASADA: [400, 'El nuevo inicio de la salida debe ser una fecha futura.'],
+  MOTIVO_OBLIGATORIO: [400, MSG_MOTIVO],
+  ITINERARIO_INVALIDO: [400, 'Revisa el itinerario: necesita al menos 2 actividades y la última debe ser posterior a la primera.'],
+  SALIDA_SIN_RESERVAS: [409, 'Esta salida no tiene reservas: su itinerario es el del paquete. Edita el itinerario del paquete.'],
+  SIN_CAMBIOS: [400, 'El itinerario y la fecha son los mismos que ya tiene la salida.'],
+  FECHAS_INVALIDAS: [409, 'Con el nuevo inicio, la inscripción cerraría antes de abrir. Revisa la fecha de la salida.'],
+};
+
+// Itinerario agrupado por día, para el correo
+const itinerarioHtml = (it) => {
+  const dias = {};
+  for (const a of it || []) (dias[Number(a.dia) || 1] ||= []).push(a);
+  return Object.keys(dias).map(Number).sort((x, y) => x - y).map((dia) => `
+    <p style="margin:12px 0 4px"><strong>Día ${dia}</strong></p>
+    <ul style="margin:0;padding-left:18px">
+      ${dias[dia].map((a) => `<li><strong>${escHtml(a.hora)}</strong> ${escHtml(a.descripcion)}</li>`).join('')}
+    </ul>`).join('');
+};
+
+function correoCambio(d, aviso, motivo) {
+  const pagada = aviso.estado === 'Pagada';
+  const cambiaFecha = new Date(d.inicio_anterior).getTime() !== new Date(d.inicio_nuevo).getTime()
+    || new Date(d.fin_anterior || 0).getTime() !== new Date(d.fin_nuevo || 0).getTime();
+  return {
+    destinatario: aviso.correo,
+    asunto: `Cambio en el itinerario de tu reserva ${aviso.codigo} - ${EMPRESA.nombre}`,
+    html: `
+      <div style="font-family:Arial,sans-serif;color:#0F1B2D;max-width:600px;margin:auto">
+        <h2 style="color:#0A2540">Cambiamos el itinerario de tu viaje</h2>
+        <p>Hola ${escHtml(aviso.nombres || '')}, tuvimos que modificar el itinerario de <strong>${escHtml(d.paquete)}</strong>
+           de tu reserva <strong>${escHtml(aviso.codigo)}</strong>.</p>
+        <p><strong>Motivo:</strong> ${escHtml(motivo)}</p>
+        ${cambiaFecha
+          ? `<p><strong>Antes:</strong> del ${escHtml(fechaLarga(d.inicio_anterior))}${d.fin_anterior ? ` al ${escHtml(fechaLarga(d.fin_anterior))}` : ''}<br>
+             <strong>Ahora:</strong> del ${escHtml(fechaLarga(d.inicio_nuevo))}${d.fin_nuevo ? ` al ${escHtml(fechaLarga(d.fin_nuevo))}` : ''}</p>`
+          : `<p>Las fechas no cambian: del ${escHtml(fechaLarga(d.inicio_nuevo))}${d.fin_nuevo ? ` al ${escHtml(fechaLarga(d.fin_nuevo))}` : ''}.</p>`}
+        <h3 style="color:#0A2540;margin-bottom:0">Nuevo itinerario</h3>
+        ${itinerarioHtml(d.itinerario_nuevo)}
+        <hr style="border:none;border-top:1px solid #dde3ea;margin:20px 0">
+        ${pagada
+          ? `<p>Si el cambio no te conviene, puedes cancelar tu reserva desde <strong>"Mis reservas"</strong> hasta 24 horas antes
+             del viaje: te devolvemos el <strong>100% de lo que pagaste como saldo a favor</strong>, para usarlo en cualquier otro paquete.</p>`
+          : '<p>Tu reserva aún no está pagada: revisa el nuevo itinerario antes de completar el pago.</p>'}
+        <p>Si tienes dudas, responde a este correo o comunícate con nosotros. Lamentamos las molestias.</p>
+      </div>`,
+  };
+}
+
+router.post('/salidas/:id/cambiar-itinerario', async (req, res, next) => {
+  try {
+    const id = idValido(req.params.id);
+    if (!id) return fallo(res, 400, 'La salida no es válida.');
+    const b = req.body || {};
+
+    const { error: eIt, itinerario } = validarItinerario(b.itinerario);
+    if (eIt) return res.status(400).json({ error: eIt, mensaje: eIt, errores: { itinerario: eIt } });
+    const motivo = txt(b.motivo);
+    if (motivo.length < 10 || motivo.length > 500) return fallo(res, 400, MSG_MOTIVO);
+
+    const { data: actual, error: e0 } = await supabase
+      .from('salidas').select('id, guia_id, fecha_inicio_viaje').eq('id', id).maybeSingle();
+    if (e0) throw e0;
+    if (!actual) return fallo(res, 404, 'La salida no existe.');
+
+    const dia = b.dia === undefined || b.dia === null || b.dia === '' ? diaLima(actual.fecha_inicio_viaje) : String(b.dia);
+    if (!esFechaISO(dia)) return fallo(res, 400, 'Indica el día de inicio de la salida.');
+    const inicio = fechaLima(`${dia}T${horaInicio(itinerario)}`);
+    if (inicio <= new Date()) return fallo(res, 400, ERRORES_CAMBIO.FECHA_PASADA[1]);
+    const fin = finSegunItinerario(inicio, itinerario);
+
+    if (actual.guia_id) {
+      const cruces = await buscarCruces([{ id, guia_id: actual.guia_id, inicio, fin }]);
+      if (cruces.length) return conCruces(res, cruces);
+    }
+
+    const { data, error } = await supabase.rpc('cambiar_itinerario_salida', {
+      p_salida_id: id, p_itinerario: itinerario, p_inicio: inicio.toISOString(), p_motivo: motivo, p_usuario: req.usuario.id,
+    });
+    if (error) {
+      const clave = Object.keys(ERRORES_CAMBIO).find((k) => (error.message || '').includes(k));
+      if (clave) return fallo(res, ...ERRORES_CAMBIO[clave]);
+      if (esErrorCruce(error)) return fallo(res, 409, MSG_CRUCE);
+      if (faltaSql(error)) return noDisponible(res);
+      throw error;
+    }
+
+    // Aviso a cada titular (no detiene la respuesta si alguno falla)
+    const avisos = data?.avisos || [];
+    let enviados = 0;
+    await Promise.all(avisos.filter((a) => a.correo).map(async (a) => {
+      try {
+        await enviarCorreo(correoCambio(data, a, motivo));
+        enviados++;
+      } catch (e) {
+        console.error(`Salida ${id}: no se pudo avisar del cambio a ${a.correo}:`, e.message || e);
+      }
+    }));
+    if (data?.cambio_id) {
+      const { error: eC } = await supabase.from('salidas_cambios').update({ correos_enviados: enviados }).eq('id', data.cambio_id);
+      if (eC) console.error('No se pudo anotar los correos del cambio', data.cambio_id, eC.message);
+    }
+
+    res.json({
+      cambio_id: data?.cambio_id ?? null,
+      reservas_avisadas: avisos.length,
+      correos_enviados: enviados,
+      mensaje: `Itinerario de la salida cambiado. Se avisó por correo a ${enviados} de ${avisos.length} reserva(s).`,
+    });
+  } catch (e) { next(e); }
+});
+
+// =============================================
+// GUÍAS disponibles para asignar a una salida
+// GET /api/admin/guias                                  -> [{ id, nombre }]
+// GET /api/admin/guias?inicio=ISO&fin=ISO&excluir=50     -> [{ id, nombre, ocupado: salida | null }]
+//   "ocupado" es la salida que ya tiene el guía en ese horario (la pantalla lo muestra y no deja elegirlo).
+//   "excluir" es la salida que se está editando (no se cruza consigo misma).
+// =============================================
+
+router.get('/guias', async (req, res, next) => {
   try {
     // Solo guías con la cuenta activa (TUR-57)
     const { data, error } = await supabase.from('perfiles').select('id, nombre').eq('rol', 'Guia').eq('activo', true).order('nombre');
     if (error) throw error;
-    res.json(data || []);
+    const guias = data || [];
+
+    const { inicio, fin } = req.query;
+    if (!inicio && !fin) return res.json(guias);
+    const di = new Date(String(inicio || ''));
+    const df = new Date(String(fin || ''));
+    if (Number.isNaN(di.getTime()) || Number.isNaN(df.getTime()) || df <= di) {
+      return fallo(res, 400, 'Indica el inicio y el fin de la salida.');
+    }
+    const ocupacion = await ocupacionGuias(di, df, { excluir: idValido(req.query.excluir) });
+    res.json(guias.map((g) => ({ ...g, ocupado: ocupacion.get(g.id) || null })));
   } catch (e) { next(e); }
 });
 
