@@ -27,7 +27,7 @@ import Confirmar from '../../componentes/Confirmar.jsx';
 // cuando tiene al menos una salida; cada salida define su fecha, su inscripción (apertura y cierre), puntual o
 // recurrente, y su finalización sale del itinerario; guía obligatorio y sin cruces de horario con sus otras salidas.
 // Cada salida guarda su copia del itinerario: editar el paquete solo cambia las salidas futuras sin reservas.
-const VACIO = { nombre: '', destino: '', costo: '', moneda: 'PEN', foto_url: '', aclaraciones: '', itinerario: ITINERARIO_INICIAL };
+const VACIO = { nombre: '', destino: '', costo: '', moneda: 'PEN', foto_url: '', aclaraciones: '', edad_minima: '0', itinerario: ITINERARIO_INICIAL };
 
 // Datos antiguos: sin día (-> Día 1) y con horas escritas a mano (-> "HH:mm")
 const normalizarItinerario = (it) =>
@@ -81,6 +81,7 @@ export default function AdminPaquete({ id }) {
           moneda: p.moneda || 'PEN',
           foto_url: p.foto_url || '',
           aclaraciones: p.aclaraciones || '',
+          edad_minima: String(p.edad_minima ?? 0),
           itinerario: normalizarItinerario(p.itinerario),
         });
         setInfo({ codigo: p.codigo || '', activo: p.activo !== false });
@@ -160,6 +161,7 @@ export default function AdminPaquete({ id }) {
       const cuerpo = {
         ...form,
         costo: Number(form.costo),
+        edad_minima: Number(form.edad_minima || 0),
         itinerario: itinerario.map((a) => ({ ...a, dia: Number(a.dia), descripcion: a.descripcion.trim() })),
       };
       if (nuevo) {
@@ -252,6 +254,10 @@ export default function AdminPaquete({ id }) {
           <Texto etiqueta="Precio por persona (S/)" valor={form.costo}
                  onChange={cambiar('costo')} error={errores.costo}
                  type="number" min="1" step="0.01" inputMode="decimal" required />
+          {/* A6 · Edad mínima: cada pasajero debe tenerla el día del viaje (0 = sin límite) */}
+          <Texto etiqueta="Edad mínima de los pasajeros (0 = sin límite)" valor={form.edad_minima}
+                 onChange={cambiar('edad_minima')} error={errores.edad_minima}
+                 type="number" min="0" max="99" step="1" inputMode="numeric" />
           {errores.moneda && <p className="vp-error">{errores.moneda}</p>}
         </div>
 
@@ -719,6 +725,11 @@ function Salida({ s, guias, ocupado, accion }) {
   const [cambiando, setCambiando] = useState(false);
   const [f, setF] = useState(null);
   const [confirmarEliminar, setConfirmarEliminar] = useState(false);
+  // A1 · Cancelar la salida (con motivo; se avisa a los clientes) y confirmar el "Desactivar" con reservas
+  const [confirmarCancelar, setConfirmarCancelar] = useState(false);
+  const [motivoCancelar, setMotivoCancelar] = useState('');
+  const [errorCancelar, setErrorCancelar] = useState('');
+  const [confirmarDesactivar, setConfirmarDesactivar] = useState(false);
 
   const reservados = s.cupos_totales - s.cupos_disponibles;
   const etiqueta = estadoSalida(s);
@@ -757,8 +768,21 @@ function Salida({ s, guias, ocupado, accion }) {
     });
   };
 
-  const alternar = () =>
+  const alternar = () => {
+    setConfirmarDesactivar(false);
     accion(() => enviar(`/admin/salidas/${s.id}`, 'PUT', { estado: s.estado === 'Activa' ? 'Inactiva' : 'Activa' }));
+  };
+  // Desactivar una salida con reservas: se aclara que esas reservas siguen vigentes (para anularlas, "Cancelar salida")
+  const pedirAlternar = () => (s.estado === 'Activa' && s.reservas_activas > 0 ? setConfirmarDesactivar(true) : alternar());
+
+  const cancelarSalida = async () => {
+    if (motivoCancelar.trim().length < 10) {
+      setErrorCancelar('Escribe el motivo (al menos 10 caracteres): se incluye en el correo a los clientes.');
+      return;
+    }
+    setConfirmarCancelar(false);
+    await accion(() => enviar(`/admin/salidas/${s.id}/cancelar`, 'POST', { motivo: motivoCancelar.trim() }));
+  };
 
   const eliminar = () => {
     setConfirmarEliminar(false);
@@ -861,15 +885,59 @@ function Salida({ s, guias, ocupado, accion }) {
           )}
           {/* Al llegar el cierre de inscripción la salida se desactiva sola: ya no hay botones para activarla */}
           {!cerrada && (
-            <button className="btn sec sm" type="button" onClick={alternar} disabled={ocupado}>
-              {s.estado === 'Activa' ? 'Desactivar' : 'Activar'}
+            <button className="btn sec sm" type="button" onClick={pedirAlternar} disabled={ocupado}
+                    title={s.estado === 'Activa' ? 'Deja de venderse; sus reservas siguen vigentes' : undefined}>
+              {s.estado === 'Activa' ? 'Desactivar venta' : 'Activar venta'}
             </button>
           )}
+          <button className="btn sec sm ad-peligro" type="button" disabled={ocupado}
+                  onClick={() => { setMotivoCancelar(''); setErrorCancelar(''); setConfirmarCancelar(true); }}>
+            Cancelar salida
+          </button>
           {s.reservas === 0 && (
             <button className="btn sec sm ad-peligro" type="button" onClick={() => setConfirmarEliminar(true)} disabled={ocupado}>Eliminar</button>
           )}
         </div>
       )}
+
+      {/* Ventana "¿Cancelar esta salida?" (A1): motivo obligatorio */}
+      <Confirmar
+        abierto={confirmarCancelar}
+        titulo="¿Cancelar esta salida?"
+        confirmar="Sí, cancelar salida"
+        volver="No, volver"
+        peligro
+        ocupado={ocupado}
+        onConfirmar={cancelarSalida}
+        onCerrar={() => setConfirmarCancelar(false)}
+      >
+        <p>La salida del <strong>{fechaHoraLima(s.fecha_inicio_viaje)}</strong> no se realizará.</p>
+        <p>
+          {s.reservas_activas > 0
+            ? `Se cancelarán sus ${s.reservas_activas} reserva(s): lo pagado vuelve al 100% como saldo a favor y se avisa por correo a cada titular con el motivo.`
+            : 'No tiene reservas activas.'}{' '}
+          El guía queda libre para otra salida. Esta acción no se puede deshacer.
+        </p>
+        <label className="ad-campo">Motivo (obligatorio, se incluye en el correo)
+          <textarea rows={2} maxLength={500} value={motivoCancelar}
+                    placeholder="Por ejemplo: huaico en la carretera; las autoridades cerraron la vía."
+                    onChange={(e) => { setMotivoCancelar(e.target.value); setErrorCancelar(''); }} />
+        </label>
+        {errorCancelar && <p className="vp-error" role="alert">{errorCancelar}</p>}
+      </Confirmar>
+
+      {/* Ventana "¿Desactivar la venta?" cuando la salida ya tiene reservas */}
+      <Confirmar
+        abierto={confirmarDesactivar}
+        titulo="¿Desactivar la venta de esta salida?"
+        confirmar="Sí, dejar de vender"
+        volver="No, volver"
+        onConfirmar={alternar}
+        onCerrar={() => setConfirmarDesactivar(false)}
+      >
+        <p>La salida dejará de venderse, pero sus {s.reservas_activas} reserva(s) <strong>siguen vigentes</strong> y el viaje se realiza.</p>
+        <p>Si el viaje no se va a realizar, usa <strong>Cancelar salida</strong>: así se devuelve lo pagado como saldo y se avisa a los clientes.</p>
+      </Confirmar>
 
       {/* Ventana "¿Eliminar esta salida?" */}
       <Confirmar

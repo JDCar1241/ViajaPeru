@@ -4,6 +4,11 @@ import { requiereSesion, fallo } from '../middlewares/auth.middleware.js';
 import { ROLES_CAJA } from '../utils/comunes.js';
 import { validarReserva, paraRpc } from '../validaciones/reservas.validacion.js';
 import { verificarPasajeros } from '../servicios/verificacion-documentos.js';
+import { pasajerosEnOtroViaje, mensajePasajerosEnOtroViaje } from '../servicios/pasajeros-viajes.js';
+
+// A8 · Una reserva presencial sin pagar vence en 1 hora y sus cupos vuelven a la salida
+// (liberar_reservas_vencidas, supabase/16-apartar-cupos.sql). En caja se cobra en el momento.
+export const MINUTOS_PAGO_PRESENCIAL = 60;
 
 const router = Router();
 
@@ -19,12 +24,16 @@ router.post('/', requiereSesion(ROLES_CAJA), async (req, res, next) => {
 
     // La edad se calcula con la fecha de la salida
     const { data: salida, error: errSalida } = await supabase
-      .from('salidas').select('fecha_inicio_viaje').eq('id', salidaId).maybeSingle();
+      .from('salidas').select('fecha_inicio_viaje, paquetes(edad_minima)').eq('id', salidaId).maybeSingle();
     if (errSalida) throw errSalida;
     if (!salida) return fallo(res, 404, 'La salida no existe.');
 
-    const v = validarReserva(body, salida.fecha_inicio_viaje);
+    const v = validarReserva(body, salida.fecha_inicio_viaje, { edadMinima: salida.paquetes?.edad_minima || 0 });
     if (v.error) return fallo(res, 400, v.error);
+
+    // A3 · Ningún pasajero puede tener otro viaje que se cruce (al personal se le muestra cuál es)
+    const cruces = await pasajerosEnOtroViaje(salidaId, [v.cliente, ...v.acompanantes]);
+    if (cruces.length) return fallo(res, 409, mensajePasajerosEnOtroViaje(cruces, { conDetalle: true }));
 
     // Que cada documento corresponda a ese nombre (DNI -> RENIEC, CE -> Migraciones,
     // pasaporte -> MRZ), igual que en la reserva online. Menores que no figuran: se aceptan.
@@ -50,9 +59,14 @@ router.post('/', requiereSesion(ROLES_CAJA), async (req, res, next) => {
       if (m.includes('DATOS_INVALIDOS') || error.code === '23514') return fallo(res, 400, 'Los datos de la reserva no son válidos.');
       throw error;
     }
+    // A8 · Plazo para pagar en caja
+    const expiraEn = new Date(Date.now() + MINUTOS_PAGO_PRESENCIAL * 60_000).toISOString();
+    const { error: eExp } = await supabase.from('reservas').update({ expira_en: expiraEn }).eq('id', data.id).eq('estado', 'Pendiente');
+    if (eExp) console.error('No se pudo fijar el plazo de pago de la reserva presencial', data.id, eExp.message);
+
     // Moneda y precio fijados por la base (17-moneda.sql)
     const { data: fila } = await supabase
-      .from('reservas').select('total, moneda, total_moneda, tipo_cambio').eq('id', data.id).maybeSingle();
+      .from('reservas').select('total, moneda, total_moneda, tipo_cambio, expira_en').eq('id', data.id).maybeSingle();
     res.status(201).json({ ...data, ...(fila || {}) });
   } catch (e) { next(e); }
 });

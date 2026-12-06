@@ -82,7 +82,8 @@ function aplicarMrz(p, quien) {
 // Valida los datos personales y calcula la mayoría de edad.
 // exigirMrz: false solo para el titular que reserva con los datos de su propia cuenta
 // (su pasaporte ya se validó con la MRZ al crear la cuenta).
-function revisar(p, quien, fechaSalida, exigirMrz = true) {
+// edadMinima: la del paquete (0 = sin límite). Se compara con la edad que tendrá el día del viaje.
+function revisar(p, quien, fechaSalida, exigirMrz = true, edadMinima = 0) {
   const regla = DOCUMENTOS[p.tipo_documento];
 
   if (!regla) {
@@ -124,10 +125,19 @@ function revisar(p, quien, fechaSalida, exigirMrz = true) {
     return `Revisa la fecha de nacimiento ${quien}.`;
   }
 
+  if (edadMinima > 0 && edad < edadMinima) {
+    return `Este paquete es para mayores de ${edadMinima} años y ${nombreDe(p, quien)} tendrá ${edad} ` +
+      `${edad === 1 ? 'año' : 'años'} el día del viaje.`;
+  }
+
   p.es_menor = edad < MAYORIA_EDAD;
 
   return '';
 }
+
+// "Ana Pérez (acompañante 2)" para los mensajes
+const nombreDe = (p, quien) =>
+  [p.nombres, p.apellidos].filter(Boolean).join(' ') + ` (${quien.replace(/^del? /, '')})`;
 
 // Se conserva "dni" por compatibilidad con la función SQL crear_reserva.
 // Nacionalidad: la de la MRZ (pasaporte); con DNI es peruana; con CE no se conoce.
@@ -141,7 +151,9 @@ export const paraRpc = (p) => {
 //
 // opciones.telefonoValido  permite personalizar la validación telefónica.
 // opciones.titularSinMrz   true si el titular viene de la cuenta del cliente (no se le pide MRZ).
+// opciones.edadMinima      edad mínima del paquete (0 = sin límite), para el titular y cada acompañante.
 export function validarReserva(body, fechaSalida, opciones = {}) {
+  const edadMinima = Number(opciones.edadMinima) || 0;
   const { cliente: c, acompanantes } = body || {};
 
   if (!esObjeto(c)) {
@@ -159,7 +171,7 @@ export function validarReserva(body, fechaSalida, opciones = {}) {
     telefono: txt(c.telefono),
   };
 
-  let msg = revisar(cliente, 'del cliente', fechaSalida, !opciones.titularSinMrz);
+  let msg = revisar(cliente, 'del cliente', fechaSalida, !opciones.titularSinMrz, edadMinima);
 
   if (msg) return { error: msg };
 
@@ -204,7 +216,7 @@ export function validarReserva(body, fechaSalida, opciones = {}) {
 
     const a = { ...persona(raw), telefono: txt(raw.telefono) };
 
-    msg = revisar(a, `del acompañante ${i + 1}`, fechaSalida);
+    msg = revisar(a, `del acompañante ${i + 1}`, fechaSalida, true, edadMinima);
 
     if (msg) return { error: msg };
 

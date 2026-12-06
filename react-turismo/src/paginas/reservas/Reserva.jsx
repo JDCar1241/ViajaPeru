@@ -468,6 +468,8 @@ export default function Reserva({ paqueteId, salidaId }) {
   const apartadoIniciado = useRef(null); // salida para la que ya se pidió el apartado inicial
   const [err, setErr] = useState({});
   const [fallo, setFallo] = useState('');
+  // A7 · Otra reserva de la cuenta sin pagar (el Backend no deja apartar hasta pagarla o descartarla)
+  const [sinPagar, setSinPagar] = useState(null); // { id, codigo, paquete }
   const [enviando, setEnviando] = useState(false);
 
   async function cargar() {
@@ -518,6 +520,7 @@ export default function Reserva({ paqueteId, salidaId }) {
         setAcomp(Array.from({ length: r.num_personas - 1 }, nuevoAcompanante));
       } catch (e) {
         setFallo(e.message || 'No pudimos apartar tu cupo.');
+        setSinPagar(e.codigo === 'RESERVA_SIN_PAGAR' ? e.datos?.reserva || null : null);
       } finally {
         setCargaApartado('listo');
       }
@@ -703,8 +706,25 @@ export default function Reserva({ paqueteId, salidaId }) {
 
   // Aparta (o devuelve) cupos hasta tener "n" personas en total. El stock se descuenta al instante:
   // si no alcanza, el Backend responde 409 y no se agrega nada.
+  // A7 · Botón "Descartarla y reservar aquí": libera los cupos de la otra reserva sin pagar y aparta en esta salida
+  async function descartarYApartar() {
+    if (!sinPagar) return;
+    setApartando(true);
+    try {
+      await pedir(`/portal-cliente/reservas/${sinPagar.id}/descartar`, { method: 'POST' });
+      setSinPagar(null);
+    } catch (ex) {
+      setFallo(ex.message || 'No pudimos descartar la otra reserva.');
+      setApartando(false);
+      return;
+    }
+    setApartando(false);
+    await apartarPersonas(1 + acomp.length);
+  }
+
   async function apartarPersonas(n) {
     setFallo('');
+    setSinPagar(null);
     setApartando(true);
     try {
       const r = await pedir('/portal-cliente/reservas/apartar', {
@@ -715,6 +735,7 @@ export default function Reserva({ paqueteId, salidaId }) {
       return true;
     } catch (ex) {
       setFallo(ex.message || 'No pudimos apartar los cupos.');
+      setSinPagar(ex.codigo === 'RESERVA_SIN_PAGAR' ? ex.datos?.reserva || null : null);
       return false;
     } finally {
       setApartando(false);
@@ -953,14 +974,26 @@ export default function Reserva({ paqueteId, salidaId }) {
         {esCliente && !apartado && (
           <div className="vp-alerta vp-sin-cupos" role="alert">
             <span>{fallo || 'No tienes cupos apartados en esta salida.'}</span>
-            <button
-              type="button"
-              className="vp-btn vp-btn--borde"
-              disabled={apartando}
-              onClick={() => apartarPersonas(1 + acomp.length)}
-            >
-              {apartando ? 'Apartando…' : 'Volver a apartar mis cupos'}
-            </button>
+            {sinPagar ? (
+              <>
+                {/* A7 · Tiene otra reserva sin pagar: pagarla o descartarla para reservar esta salida */}
+                {sinPagar.estado === 'Pendiente' && (
+                  <a className="vp-btn vp-btn--borde" href={`#/mi-reserva/${sinPagar.id}`}>Ver {sinPagar.codigo} y pagarla</a>
+                )}
+                <button type="button" className="vp-btn vp-btn--borde" disabled={apartando} onClick={descartarYApartar}>
+                  {apartando ? 'Procesando…' : 'Descartarla y reservar aquí'}
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="vp-btn vp-btn--borde"
+                disabled={apartando}
+                onClick={() => apartarPersonas(1 + acomp.length)}
+              >
+                {apartando ? 'Apartando…' : 'Volver a apartar mis cupos'}
+              </button>
+            )}
           </div>
         )}
       </header>

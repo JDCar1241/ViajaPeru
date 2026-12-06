@@ -161,3 +161,38 @@ describe('HU-011 · Marcar asistencia', () => {
     assert.equal(respuestas.at(-1), 429);
   });
 });
+
+describe('HU-011 · La salida que conduce el guía (G1) y cuándo se marca la asistencia (G3)', () => {
+  const ITINERARIO = [{ dia: 1, hora: '06:30', descripcion: 'Recojo en la agencia' }, { dia: 1, hora: '18:00', descripcion: 'Retorno a la agencia' }];
+  const conSalida = (inicio) => bd.tabla('salidas', (q) => {
+    if (q.valorEq('id') !== 3) return ok(q.valorEq('id') === 4 ? { id: 4, guia_id: 'otro' } : null);
+    return ok({ id: 3, guia_id: guiaU.id, fecha_inicio_viaje: inicio, fecha_fin: null, estado: 'Activa', itinerario: ITINERARIO,
+                cupos_totales: 20, paquetes: { codigo: 'PAQ-0001', nombre: 'Machu Picchu Clásico', destino: 'Cusco', aclaraciones: 'Llevar DNI' } });
+  });
+
+  test('ve el itinerario de su salida, el paquete y si ya puede marcar asistencia', async () => {
+    conSalida(new Date(Date.now() + 86_400_000).toISOString()); // mañana
+    const r = await pedir('GET', '/salidas/3');
+    assert.equal(r.status, 200);
+    assert.equal(r.cuerpo.itinerario[1].descripcion, 'Retorno a la agencia');
+    assert.equal(r.cuerpo.paquete.codigo, 'PAQ-0001');
+    assert.equal(r.cuerpo.puede_marcar, false);
+  });
+
+  test('una vez iniciada la salida, ya puede marcar', async () => {
+    conSalida(new Date(Date.now() - 60_000).toISOString());
+    assert.equal((await pedir('GET', '/salidas/3')).cuerpo.puede_marcar, true);
+  });
+
+  test('no ve el detalle de una salida que no es suya (403)', async () => {
+    conSalida(new Date().toISOString());
+    assert.equal((await pedir('GET', '/salidas/4')).status, 403);
+  });
+
+  test('marcar antes de la hora de inicio: 409', async () => {
+    bd.rpc('marcar_asistencia', err('VIAJE_NO_INICIADO'));
+    const r = await pedir('POST', '/salidas/3/asistencia', { reserva_id: 15, presente: true });
+    assert.equal(r.status, 409);
+    assert.equal(r.cuerpo.mensaje, 'La asistencia se marca desde la hora de inicio de la salida.');
+  });
+});

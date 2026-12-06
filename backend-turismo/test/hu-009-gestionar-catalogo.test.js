@@ -688,3 +688,50 @@ describe('HU-009 · Lo que el cliente compró no cambia', () => {
     assert.equal(bd.consultas('salidas').filter(esConsultaCruces).length, 0); // ni guía ni horario cambian
   });
 });
+
+describe('Cancelar una salida (A1)', () => {
+  const cancelar = (body) => pedir('POST', '/salidas/50/cancelar', body);
+
+  test('el motivo es obligatorio', async () => {
+    const r = await cancelar({ motivo: 'Lluvia' });
+    assert.equal(r.status, 400);
+    assert.equal(bd.llamadas('cancelar_salida').length, 0);
+  });
+
+  test('cancela sus reservas, lo pagado vuelve al 100% como saldo y avisa a cada titular con el motivo', async () => {
+    bd.rpc('cancelar_salida', ok({
+      salida_id: 50, paquete: 'Machu Picchu Clásico', fecha_inicio_viaje: `${Y}-03-10T11:30:00Z`,
+      avisos: [
+        { correo: 'a@correo.pe', codigo: 'VP-000015', nombres: 'Ana', estado_anterior: 'Pagada', saldo_acreditado: 700 },
+        { correo: 'b@correo.pe', codigo: 'VP-000016', nombres: 'Beto', estado_anterior: 'Pendiente', saldo_acreditado: 0 },
+      ],
+    }));
+    const r = await cancelar({ motivo: 'Huaico en la carretera a Ollantaytambo' });
+    assert.equal(r.status, 200);
+    assert.deepEqual(bd.llamadas('cancelar_salida')[0], { p_salida_id: 50, p_usuario: gerente.id, p_motivo: 'Huaico en la carretera a Ollantaytambo' });
+    assert.equal(r.cuerpo.reservas_canceladas, 2);
+    assert.equal(r.cuerpo.correos_enviados, 2);
+    const porCorreo = Object.fromEntries(correo.enviarCorreo.llamadas.map(([c]) => [c.destinatario, c.html]));
+    assert.match(porCorreo['a@correo.pe'], /Huaico en la carretera/);
+    assert.match(porCorreo['a@correo.pe'], /S\/\s*700\.00/);
+    assert.match(porCorreo['a@correo.pe'], /saldo a favor/);
+    assert.match(porCorreo['b@correo.pe'], /pendiente de pago/);
+  });
+
+  test('una salida que ya empezó no se cancela', async () => {
+    bd.rpc('cancelar_salida', err('SALIDA_INICIADA'));
+    assert.equal((await cancelar({ motivo: 'Motivo suficientemente largo' })).status, 409);
+  });
+});
+
+describe('Edad mínima del paquete (A6)', () => {
+  test('se guarda con el paquete (0 = sin límite) y debe ser un entero de 0 a 99', async () => {
+    assert.equal((await pedir('POST', '/paquetes', { ...PAQUETE, edad_minima: 12 })).status, 201);
+    assert.equal(bd.consultas('paquetes').find((q) => q.accion === 'insert').valores.edad_minima, 12);
+    assert.equal((await pedir('POST', '/paquetes', PAQUETE)).status, 201);
+    assert.equal(bd.consultas('paquetes').filter((q) => q.accion === 'insert')[1].valores.edad_minima, 0);
+    const r = await pedir('POST', '/paquetes', { ...PAQUETE, edad_minima: 120 });
+    assert.equal(r.status, 400);
+    assert.match(r.cuerpo.errores.edad_minima, /entre 0 \(sin límite\) y 99/);
+  });
+});

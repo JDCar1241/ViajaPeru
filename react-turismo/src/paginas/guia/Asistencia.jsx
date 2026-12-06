@@ -21,11 +21,25 @@ const normal = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').t
 const hora = (v) =>
   new Date(v).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima' });
 
+const fechaHora = (v) =>
+  new Date(v).toLocaleString('es-PE', {
+    weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima',
+  });
+
+// G1 · Itinerario de la salida agrupado por día: [[dia, [actividades]]]
+const porDia = (it) => {
+  const grupos = {};
+  for (const a of Array.isArray(it) ? it : []) (grupos[Number(a.dia) || 1] ||= []).push(a);
+  return Object.keys(grupos).map(Number).sort((a, b) => a - b)
+    .map((d) => [d, grupos[d].sort((x, y) => String(x.hora).localeCompare(String(y.hora)))]);
+};
+
 export default function Asistencia({ id }) {
   const sesion = useSesion();
   const rol = sesion?.usuario?.rol;
 
   const [pasajeros, setPasajeros] = useState([]);
+  const [salida, setSalida] = useState(null); // G1 · paquete, inicio y fin, itinerario
   const [estado, setEstado] = useState('cargando'); // cargando | listo | error
   const [error, setError] = useState('');
   const [aviso, setAviso] = useState('');
@@ -61,6 +75,7 @@ export default function Asistencia({ id }) {
     if (!ROLES.includes(rol)) return;
 
     cargar();
+    pedir(`/guia/salidas/${id}`).then(setSalida).catch(() => setSalida(null));
     const reloj = setInterval(() => {
       if (document.visibilityState === 'visible') cargar(true);
     }, REFRESCO_MS);
@@ -72,8 +87,12 @@ export default function Asistencia({ id }) {
     return <main><div className="error"><strong>Esta sección es solo para guías turísticos.</strong></div></main>;
   }
 
+  // G3 · La asistencia se marca desde la hora de inicio de la salida (la pantalla se vuelve a dibujar cada 10 s)
+  const puedeMarcar = !salida || (salida.estado !== 'Cancelada' && new Date(salida.fecha_inicio_viaje) <= new Date());
+
   // Botón "Check-in" / "Deshacer" de un pasajero
   async function marcar(p) {
+    if (!puedeMarcar) return;
     const clave = claveDe(p);
     if (guardandoRef.current[clave]) return;
 
@@ -132,6 +151,38 @@ export default function Asistencia({ id }) {
       {/* Enlace "← Mis salidas" y título */}
       <a className="volver" href="#/guia">← Mis salidas</a>
       <h1>Asistencia de pasajeros</h1>
+
+      {/* G1 · LA SALIDA: paquete, inicio y fin, itinerario (desplegable) y aclaraciones del paquete */}
+      {salida && (
+        <section className="gu-viaje">
+          <strong>{[salida.paquete?.codigo, salida.paquete?.nombre].filter(Boolean).join(' · ')}</strong>
+          <span className="muted">
+            {salida.paquete?.destino} · Inicio {fechaHora(salida.fecha_inicio_viaje)}
+            {salida.fecha_fin ? ` · Termina ${fechaHora(salida.fecha_fin)}` : ''}
+          </span>
+          {salida.itinerario?.length > 0 && (
+            <details>
+              <summary>Itinerario de la salida</summary>
+              {porDia(salida.itinerario).map(([dia, acts]) => (
+                <div key={dia} className="gu-dia">
+                  <strong>Día {dia}</strong>
+                  <ul>{acts.map((a, k) => <li key={k}><b>{a.hora}</b> {a.descripcion}</li>)}</ul>
+                </div>
+              ))}
+            </details>
+          )}
+          {salida.paquete?.aclaraciones && <p className="muted gu-aclaraciones">{salida.paquete.aclaraciones}</p>}
+        </section>
+      )}
+
+      {/* G3 · Antes de la hora de inicio no se puede marcar asistencia */}
+      {salida && !puedeMarcar && (
+        <p className="vp-alerta" role="status">
+          {salida.estado === 'Cancelada'
+            ? 'Esta salida fue cancelada.'
+            : `La asistencia se marca desde la hora de inicio de la salida (${fechaHora(salida.fecha_inicio_viaje)}).`}
+        </p>
+      )}
 
       {estado === 'cargando' && <div className="skeleton" />}
 
@@ -209,7 +260,7 @@ export default function Asistencia({ id }) {
                       type="button"
                       className={'btn sm' + (presente ? ' sec' : '')}
                       onClick={() => marcar(p)}
-                      disabled={Boolean(guardando[clave])}
+                      disabled={Boolean(guardando[clave]) || !puedeMarcar}
                       aria-pressed={presente}
                     >
                       {presente ? 'Deshacer' : 'Check-in'}

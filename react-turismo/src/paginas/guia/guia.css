@@ -110,3 +110,12 @@
   .gu-pasajero__accion { grid-template-columns: 1fr auto; align-items: center; justify-items: stretch; }
   .gu-pasajero__accion .btn { width: 100%; }
 }
+
+/* G1 · Recuadro de la salida en "Asistencia": paquete, inicio y fin, itinerario desplegable y aclaraciones */
+.gu-viaje { display: grid; gap: 4px; margin: 8px 0 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.gu-viaje summary { cursor: pointer; color: var(--blue); font-weight: 600; margin-top: 4px; }
+.gu-dia { margin-top: 8px; }
+.gu-dia ul { margin: 4px 0 0; padding-left: 18px; font-size: 14px; }
+.gu-aclaraciones { margin: 4px 0 0; font-size: 13px; white-space: pre-line; }
+/* Etiqueta verde "En curso" en la tarjeta de una salida que ya empezó */
+.gu-en-curso { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 99px; background: var(--ok-bg); color: var(--ok); font-size: 11px; text-transform: none; }

@@ -23,6 +23,7 @@ const RENIEC = {
 let app;
 let cliente;
 let borrador; // fila de la reserva en estado Borrador
+let reservaSinPagar; // A7: otra reserva de la cuenta sin pagar (o null)
 
 before(async () => {
   app = await crearApp([['/api/portal-cliente', portal], ['/api/clientes', registro], ['/api/auth', auth]]);
@@ -36,10 +37,13 @@ beforeEach(() => {
   factiliza.consultarPersona.responder(async (_t, n) => RENIEC[n] || null);
 
   borrador = { id: 40, estado: 'Borrador', num_personas: 2, expira_en: isoEnDias(0.01), salidas: { fecha_inicio_viaje: isoEnDias(20) } };
-  bd.tabla('reservas', (q) =>
-    String(q.columnas).includes('salidas(fecha_inicio_viaje)')
-      ? ok(q.valorEq('creado_por') === cliente.id ? borrador : null)
-      : ok({ total: 700, moneda: 'PEN', total_moneda: null, tipo_cambio: null }));
+  reservaSinPagar = null;
+  bd.tabla('reservas', (q) => {
+    if (String(q.columnas).includes('salidas(fecha_inicio_viaje')) return ok(q.valorEq('creado_por') === cliente.id ? borrador : null);
+    if (String(q.columnas).includes('salidas(paquetes(nombre))')) return ok(reservaSinPagar); // A7
+    return ok({ total: 700, moneda: 'PEN', total_moneda: null, tipo_cambio: null });
+  });
+  bd.rpc('pasajeros_en_otro_viaje', ok([])); // A3
 
   bd.rpc('apartar_cupos', ok({ id: 40, estado: 'Borrador', expira_en: isoEnDias(0.02) }));
   bd.rpc('completar_reserva', ok({ id: 40, codigo: 'VP-000040', estado: 'Pendiente' }));
@@ -277,5 +281,66 @@ describe('HU-004 · Paso 2: completar la reserva', () => {
     const consulta = bd.consultas('clientes')[0];
     assert.equal(consulta.valorEq('tipo_documento'), 'DNI');
     assert.equal(consulta.valorEq('dni'), '45678912');
+  });
+});
+
+describe('Reglas de la compra: una reserva sin pagar por cuenta (A7)', () => {
+  test('con otra reserva sin pagar en otra salida no se apartan cupos: 409 con esa reserva', async () => {
+    reservaSinPagar = { id: 33, estado: 'Pendiente', salida_id: 8, expira_en: isoEnDias(0.01), salidas: { paquetes: { nombre: 'Paracas Full Day' } } };
+    const r = await apartar({ salida_id: 3, personas: 1 });
+    assert.equal(r.status, 409);
+    assert.equal(r.cuerpo.codigo, 'RESERVA_SIN_PAGAR');
+    assert.equal(r.cuerpo.reserva.codigo, 'VP-000033');
+    assert.match(r.cuerpo.mensaje, /Paracas Full Day/);
+    assert.equal(bd.llamadas('apartar_cupos').length, 0);
+    // La búsqueda no cuenta la misma salida (ahí apartar_cupos ajusta el mismo borrador)
+    const q = bd.consultas('reservas').find((x) => String(x.columnas).includes('salidas(paquetes(nombre))'));
+    assert.ok(q.filtros.some(([op, c, v]) => op === 'neq' && c === 'salida_id' && v === 3));
+  });
+
+  test('descartar una reserva sin pagar: vence al instante y sus cupos vuelven a la salida', async () => {
+    bd.tabla('reservas', (q) => (q.accion === 'update' ? ok({ id: 33, salida_id: 8 }) : ok(null)));
+    bd.rpc('liberar_reservas_vencidas', ok(1));
+    const r = await app.pedir('POST', '/api/portal-cliente/reservas/33/descartar', { token: cliente.token });
+    assert.equal(r.status, 200);
+    const q = bd.consultas('reservas').find((x) => x.accion === 'update');
+    assert.ok(new Date(q.valores.expira_en) < new Date(Date.now() - 2 * 60_000)); // pasado el margen de 2 min
+    assert.equal(q.valorEq('creado_por'), cliente.id);
+    assert.ok(q.filtros.some(([op, c, v]) => op === 'in' && c === 'estado' && v.includes('Pendiente') && !v.includes('Pagada')));
+    assert.deepEqual(bd.llamadas('liberar_reservas_vencidas')[0], { p_salida_id: 8 });
+  });
+
+  test('no se descarta una reserva pagada o ajena: 409', async () => {
+    bd.tabla('reservas', ok(null));
+    const r = await app.pedir('POST', '/api/portal-cliente/reservas/33/descartar', { token: cliente.token });
+    assert.equal(r.status, 409);
+  });
+});
+
+describe('Reglas de la compra: edad mínima del paquete (A6) y pasajeros en otro viaje (A3)', () => {
+  test('un acompañante menor que la edad mínima del paquete (el día del viaje): 400 con su nombre', async () => {
+    borrador.salidas = { fecha_inicio_viaje: isoEnDias(20), paquetes: { edad_minima: 12 } };
+    const r = await completar(completo({ acompanantes: [{ ...ACOMPANANTE, fecha_nacimiento: nacimientoConEdad(8) }] }));
+    assert.equal(r.status, 400);
+    assert.match(r.cuerpo.mensaje, /^Este paquete es para mayores de 12 años y Ana Pérez Ruiz \(acompañante 1\) tendrá 8 años el día del viaje\.$/);
+    assert.equal(bd.llamadas('completar_reserva').length, 0);
+  });
+
+  test('sin edad mínima (0) cualquier edad puede viajar con un adulto', async () => {
+    borrador.salidas = { fecha_inicio_viaje: isoEnDias(20), paquetes: { edad_minima: 0 } };
+    const r = await completar(completo({ acompanantes: [{ ...ACOMPANANTE, fecha_nacimiento: nacimientoConEdad(1) }] }));
+    assert.equal(r.status, 201);
+  });
+
+  test('si un pasajero ya tiene otro viaje que se cruza: 409 sin mostrar la reserva de otra persona', async () => {
+    bd.rpc('pasajeros_en_otro_viaje', ok([{ tipo_documento: 'DNI', numero: '71234567', reserva_id: 9, codigo: 'VP-000009', paquete: 'Paracas', fecha_inicio_viaje: isoEnDias(20) }]));
+    const r = await completar(completo());
+    assert.equal(r.status, 409);
+    assert.match(r.cuerpo.mensaje, /^Ana Pérez Ruiz \(DNI 71234567\) ya tiene otro viaje que se cruza con esta salida\./);
+    assert.doesNotMatch(r.cuerpo.mensaje, /VP-000009|Paracas/);
+    const [args] = bd.llamadas('pasajeros_en_otro_viaje');
+    assert.equal(args.p_excluir_reserva, 40);
+    assert.deepEqual(args.p_documentos.map((d) => d.numero), ['45678912', '71234567']);
+    assert.equal(bd.llamadas('completar_reserva').length, 0);
   });
 });

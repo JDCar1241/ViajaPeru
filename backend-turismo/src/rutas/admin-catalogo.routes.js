@@ -97,6 +97,12 @@ function validarPaquete(b = {}) {
   const aclaraciones = txt(b.aclaraciones);
   if (aclaraciones.length > 2000) errores.aclaraciones = 'Las aclaraciones no pueden pasar de 2000 caracteres.';
 
+  // A6 · Edad mínima de los pasajeros (0 = sin límite), cumplida el día del viaje
+  const edadMinima = b.edad_minima === undefined || b.edad_minima === null || b.edad_minima === '' ? 0 : Number(b.edad_minima);
+  if (!Number.isInteger(edadMinima) || edadMinima < 0 || edadMinima > 99) {
+    errores.edad_minima = 'La edad mínima debe ser un número entero entre 0 (sin límite) y 99.';
+  }
+
   // Itinerario obligatorio, con al menos 2 actividades { dia: 1..30, hora: "HH:mm" (24 h), descripcion }.
   // Se guarda ordenado por día y hora. La primera actividad (Día 1) marca la hora de inicio de las salidas
   // y la última, el fin del paquete: con ellas se calcula la finalización de cada salida.
@@ -110,6 +116,7 @@ function validarPaquete(b = {}) {
       foto_url: foto || null,
       aclaraciones: aclaraciones || null,
       itinerario,
+      edad_minima: edadMinima,
     },
   };
 }
@@ -695,6 +702,80 @@ router.delete('/salidas/:id', async (req, res, next) => {
     if (!data) return fallo(res, 404, 'La salida no existe.');
 
     res.json({ mensaje: 'Salida eliminada.' });
+  } catch (e) { next(e); }
+});
+
+// =============================================
+// A1 · CANCELAR UNA SALIDA
+// POST /api/admin/salidas/:id/cancelar   { motivo }
+// Por fuerza mayor (clima, vías cerradas, disposiciones de las autoridades) o por no alcanzar el mínimo de viajeros.
+// Sus reservas se cancelan: lo pagado vuelve al 100% como saldo a favor (sin importar cuánto falte para el viaje),
+// las no pagadas se anulan sin cobro, y se avisa por correo a cada titular con el motivo. El guía queda libre.
+// (Desactivar una salida solo la quita de la venta: sus reservas siguen vigentes.)
+// =============================================
+
+const ERRORES_CANCELAR = {
+  SALIDA_NO_ENCONTRADA: [404, 'La salida no existe.'],
+  SALIDA_CANCELADA: [409, 'La salida ya está cancelada.'],
+  SALIDA_INICIADA: [409, 'La salida ya empezó: no se puede cancelar.'],
+  MOTIVO_OBLIGATORIO: [400, 'Escribe el motivo de la cancelación (entre 10 y 500 caracteres): se incluye en el correo a los clientes.'],
+};
+
+function correoCancelacionSalida(d, aviso, motivo) {
+  const pagada = aviso.estado_anterior === 'Pagada' && Number(aviso.saldo_acreditado) > 0;
+  return {
+    destinatario: aviso.correo,
+    asunto: `Tu reserva ${aviso.codigo} fue cancelada - ${EMPRESA.nombre}`,
+    html: `
+      <div style="font-family:Arial,sans-serif;color:#0F1B2D;max-width:600px;margin:auto">
+        <h2 style="color:#0A2540">Cancelamos la salida de tu viaje</h2>
+        <p>Hola ${escHtml(aviso.nombres || '')}, lamentamos informarte que ${escHtml(EMPRESA.nombre)} canceló la salida de
+           <strong>${escHtml(d.paquete)}</strong> del ${escHtml(fechaLarga(d.fecha_inicio_viaje))}, por lo que tu reserva
+           <strong>${escHtml(aviso.codigo)}</strong> quedó cancelada.</p>
+        <p><strong>Motivo:</strong> ${escHtml(motivo)}</p>
+        ${pagada
+          ? `<p>Te acreditamos <strong>${escHtml(solesTxt(aviso.saldo_acreditado))}</strong> como <strong>saldo a favor</strong>,
+             el 100% de lo que pagaste. Puedes usarlo para reservar otra salida de este u otro paquete desde "Mis reservas".</p>`
+          : '<p>Tu reserva estaba pendiente de pago, así que no se realizó ningún cobro.</p>'}
+        <p>Si tienes dudas, responde a este correo o comunícate con nosotros. Lamentamos las molestias.</p>
+      </div>`,
+  };
+}
+
+router.post('/salidas/:id/cancelar', async (req, res, next) => {
+  try {
+    const id = idValido(req.params.id);
+    if (!id) return fallo(res, 400, 'La salida no es válida.');
+    const motivo = txt(req.body?.motivo);
+    if (motivo.length < 10 || motivo.length > 500) return fallo(res, ...ERRORES_CANCELAR.MOTIVO_OBLIGATORIO);
+
+    const { data, error } = await supabase.rpc('cancelar_salida', { p_salida_id: id, p_usuario: req.usuario.id, p_motivo: motivo });
+    if (error) {
+      const clave = Object.keys(ERRORES_CANCELAR).find((k) => (error.message || '').includes(k));
+      if (clave) return fallo(res, ...ERRORES_CANCELAR[clave]);
+      if (faltaSql(error)) return noDisponible(res);
+      throw error;
+    }
+
+    // Aviso a cada titular (no detiene la respuesta si alguno falla)
+    const avisos = data?.avisos || [];
+    let enviados = 0;
+    await Promise.all(avisos.filter((a) => a.correo).map(async (a) => {
+      try {
+        await enviarCorreo(correoCancelacionSalida(data, a, motivo));
+        enviados++;
+      } catch (e) {
+        console.error(`Salida ${id}: no se pudo avisar de la cancelación a ${a.correo}:`, e.message || e);
+      }
+    }));
+
+    const pagadas = avisos.filter((a) => a.estado_anterior === 'Pagada').length;
+    res.json({
+      id, estado: 'Cancelada', reservas_canceladas: avisos.length, correos_enviados: enviados,
+      mensaje: avisos.length
+        ? `Salida cancelada. Se cancelaron ${avisos.length} reserva(s) (${pagadas} pagada(s): lo pagado volvió al 100% como saldo a favor) y se avisó por correo a ${enviados}.`
+        : 'Salida cancelada. No tenía reservas.',
+    });
   } catch (e) { next(e); }
 });
 

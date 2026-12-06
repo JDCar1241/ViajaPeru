@@ -14,6 +14,7 @@ import {
 } from '../utils/comunes.js';
 import { generarPdf } from '../servicios/comprobante.pdf.js';
 import { liberarVencidas, vencida, MINUTOS_APARTADO, MINUTOS_PAGO } from '../servicios/vencimientos.js';
+import { pasajerosEnOtroViaje, mensajePasajerosEnOtroViaje } from '../servicios/pasajeros-viajes.js';
 import { esUsd, tipoCambioDe, aCentimosUsd } from '../utils/moneda.js';
 import { comprobanteCompletoDeReserva } from '../servicios/representacion-comprobante.js';
 import { validarComprador } from './comprobantes.routes.js';
@@ -979,6 +980,15 @@ router.post('/reservas/apartar', async (req, res, next) => {
       return fallo(res, 400, `Indica cuántas personas viajan (de 1 a ${MAX_PERSONAS}).`);
     }
 
+    // A7 · Una sola reserva sin pagar a la vez por cuenta (evita acaparar cupos con reservas que no se pagan).
+    // En la misma salida no cuenta: apartar_cupos ajusta ese mismo borrador.
+    const otra = await reservaSinPagar(req.usuario.id, salidaId);
+    if (otra) {
+      const mensaje = `Ya tienes la reserva ${otra.codigo} sin pagar (${otra.paquete}). Págala o descártala antes de ` +
+        'reservar otra salida: así nadie bloquea cupos que no va a usar.';
+      return res.status(409).json({ error: mensaje, mensaje, codigo: 'RESERVA_SIN_PAGAR', reserva: otra });
+    }
+
     // Titular provisional: la cuenta. Al completar se puede elegir otro titular.
     const c = usuario.cliente;
     if (!c.tipo_documento || !c.dni || !c.nombres || !c.apellidos || !c.correo || !c.telefono) {
@@ -1052,7 +1062,7 @@ router.post('/reservas/:id/completar', async (req, res, next) => {
     // El borrador debe ser de esta cuenta y seguir vigente (la base lo vuelve a comprobar con la fila bloqueada)
     const { data: borrador, error: errBorrador } = await supabase
       .from('reservas')
-      .select('id, estado, num_personas, expira_en, salidas(fecha_inicio_viaje)')
+      .select('id, estado, num_personas, expira_en, salida_id, salidas(fecha_inicio_viaje, paquetes(edad_minima))')
       .eq('id', id)
       .eq('creado_por', req.usuario.id)
       .maybeSingle();
@@ -1077,8 +1087,13 @@ router.post('/reservas/:id/completar', async (req, res, next) => {
       telefonoValido,
       // Con los datos de la cuenta, el pasaporte ya se validó con la MRZ al registrarse.
       titularSinMrz: !t.modoManual,
+      edadMinima: borrador.salidas?.paquetes?.edad_minima || 0, // A6
     });
     if (v.error) return fallo(res, 400, v.error);
+
+    // A3 · Ningún pasajero puede tener otro viaje que se cruce con esta salida
+    const cruces = await pasajerosEnOtroViaje(borrador.salida_id, [v.cliente, ...v.acompanantes], { excluirReserva: id });
+    if (cruces.length) return fallo(res, 409, mensajePasajerosEnOtroViaje(cruces));
 
     // Que cada documento corresponda a ese nombre (DNI -> RENIEC, CE -> Migraciones,
     // pasaporte -> MRZ). El titular con los datos de la cuenta ya se verificó al registrarse.
@@ -1114,6 +1129,59 @@ router.post('/reservas/:id/completar', async (req, res, next) => {
       .from('reservas').select('total, moneda, total_moneda, tipo_cambio').eq('id', id).maybeSingle();
 
     res.status(201).json({ ...data, ...(fila || {}) });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// A7 · Reserva de esta cuenta sin pagar y todavía vigente (Borrador o Pendiente) en OTRA salida, o null
+async function reservaSinPagar(usuarioId, salidaId) {
+  const { data, error } = await supabase
+    .from('reservas')
+    .select('id, estado, salida_id, expira_en, salidas(paquetes(nombre))')
+    .eq('creado_por', usuarioId)
+    .in('estado', ['Borrador', 'Pendiente'])
+    .neq('salida_id', salidaId)
+    .gt('expira_en', new Date().toISOString())
+    .order('id', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  return {
+    id: data.id,
+    codigo: `VP-${String(data.id).padStart(6, '0')}`,
+    estado: data.estado,
+    salida_id: data.salida_id,
+    paquete: data.salidas?.paquetes?.nombre || 'otro paquete',
+    expira_en: data.expira_en,
+  };
+}
+
+// POST /api/portal-cliente/reservas/:id/descartar
+// El cliente descarta una reserva suya que aún no pagó (Borrador o Pendiente): sus cupos vuelven a la salida al
+// instante (pasa a 'Vencida', igual que si se le acabara el tiempo). No hay cobro que devolver.
+router.post('/reservas/:id/descartar', async (req, res, next) => {
+  try {
+    const id = idValido(req.params.id);
+    if (!id) return fallo(res, 400, 'El número de reserva no es válido.');
+
+    // Se adelanta el vencimiento (con el margen de 2 minutos de liberar_reservas_vencidas) y se libera ya
+    const { data, error } = await supabase
+      .from('reservas')
+      .update({ expira_en: new Date(Date.now() - 3 * 60_000).toISOString() })
+      .eq('id', id)
+      .eq('creado_por', req.usuario.id)
+      .in('estado', ['Borrador', 'Pendiente'])
+      .select('id, salida_id')
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) return fallo(res, 409, 'Esta reserva no existe, no es tuya o ya no está sin pagar.');
+
+    const { error: eL } = await supabase.rpc('liberar_reservas_vencidas', { p_salida_id: data.salida_id });
+    if (eL) throw eL;
+
+    res.json({ id, estado: 'Vencida', mensaje: 'Reserva descartada: sus cupos quedaron libres.' });
   } catch (e) {
     next(e);
   }

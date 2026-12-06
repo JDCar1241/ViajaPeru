@@ -135,7 +135,7 @@ router.post('/:id/pagos', requiereSesion(ROLES), async (req, res, next) => {
     if (eRes) throw eRes;
     if (!reserva) return fallo(res, 404, 'La reserva no existe.');
     if (reserva.estado !== 'Pendiente') return fallo(res, 409, 'Esta reserva ya no está pendiente de pago.');
-    if (vencida(reserva.expira_en)) return fallo(res, 409, 'El plazo para pagar esta reserva online venció y sus cupos se liberaron.');
+    if (vencida(reserva.expira_en)) return fallo(res, 409, 'El plazo para pagar esta reserva venció (1 hora en caja, o el de la compra online) y sus cupos se liberaron. Registra una reserva nueva.');
 
     const sumaCent = pagos.reduce((a, p) => a + Math.round(p.monto * 100), 0);
     if (sumaCent !== Math.round(Number(reserva.total) * 100)) {
@@ -219,7 +219,7 @@ router.post('/:id/pagos', requiereSesion(ROLES), async (req, res, next) => {
       const m = error.message || '';
       if (m.includes('RESERVA_NO_ENCONTRADA')) return fallo(res, 404, 'La reserva no existe.');
       if (m.includes('RESERVA_NO_PENDIENTE') || error.code === '23505') return fallo(res, 409, 'Esta reserva ya no está pendiente de pago.');
-      if (m.includes('RESERVA_VENCIDA')) return fallo(res, 409, 'El plazo para pagar esta reserva online venció y sus cupos se liberaron.');
+      if (m.includes('RESERVA_VENCIDA')) return fallo(res, 409, 'El plazo para pagar esta reserva venció (1 hora en caja, o el de la compra online) y sus cupos se liberaron. Registra una reserva nueva.');
       if (m.includes('MONTO_NO_COINCIDE')) return fallo(res, 400, 'La suma de los pagos debe ser igual al total de la reserva.');
       if (m.includes('DATOS_INVALIDOS') || error.code === '23514') return fallo(res, 400, 'Los datos del pago no son válidos.');
       throw error;

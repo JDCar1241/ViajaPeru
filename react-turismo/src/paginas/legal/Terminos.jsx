@@ -8,7 +8,7 @@ import { useEmpresa } from '../../servicios/empresa.js';
 // =====================================================================================
 
 // Fecha gris "Última actualización: ..." bajo el título (también en Cancelaciones)
-export const ACTUALIZADO = '29 de noviembre de 2026';
+export const ACTUALIZADO = '6 de diciembre de 2026';
 
 // Quién vende: lista con viñetas (Nombre comercial, Titular, RUC, Dirección, Correo, Teléfono).
 // Se muestra en Términos, Cancelaciones y Libro de Reclamaciones.
@@ -119,9 +119,10 @@ export default function Terminos() {
       <section id="comprobante" className="tarjeta">
         <h2>5. Comprobante</h2>
         <p>
-          Al aprobarse el pago emitimos tu boleta a nombre del titular de la reserva y te la enviamos por correo en PDF.
-          También puedes verla y descargarla cuando quieras desde <a href="#/mis-reservas">Mis reservas</a>.
-          Si necesitas factura, solicítala en nuestra oficina indicando tu RUC antes de pagar.
+          Antes de pagar eliges el comprobante: <strong>boleta</strong> a nombre del titular de la reserva, o{' '}
+          <strong>factura</strong> indicando el RUC y la razón social de tu empresa (en línea o en nuestra oficina). Al aprobarse
+          el pago lo emitimos y te lo enviamos por correo en PDF. También puedes verlo y descargarlo cuando quieras desde{' '}
+          <a href="#/mis-reservas">Mis reservas</a>. Una vez emitido, el comprobante no se puede cambiar de boleta a factura.
         </p>
       </section>
 

@@ -78,6 +78,39 @@ router.get('/salidas', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// G1 · GET /api/guia/salidas/:id  -> la salida que el guía va a conducir: paquete, inicio y fin, su itinerario
+// (la copia de la salida: lo que compraron los pasajeros), las aclaraciones y si ya se puede marcar asistencia.
+router.get('/salidas/:id', async (req, res, next) => {
+  try {
+    const id = idValido(req.params.id);
+    if (!id) return fallo(res, 400, 'La salida no es válida.');
+
+    const v = await comprobarSalida(req, id);
+    if (v.error) return fallo(res, v.estado, v.error);
+
+    const { data, error } = await supabase
+      .from('salidas')
+      .select('id, fecha_inicio_viaje, fecha_fin, estado, itinerario, cupos_totales, cupos_disponibles, paquetes(codigo, nombre, destino, aclaraciones)')
+      .eq('id', id)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) return fallo(res, 404, 'La salida no existe.');
+
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      id: data.id,
+      fecha_inicio_viaje: data.fecha_inicio_viaje,
+      fecha_fin: data.fecha_fin,
+      estado: data.estado,
+      itinerario: Array.isArray(data.itinerario) ? data.itinerario : [],
+      cupos_totales: data.cupos_totales,
+      paquete: data.paquetes || null,
+      // G3 · La asistencia se marca desde que la salida empieza
+      puede_marcar: data.estado !== 'Cancelada' && new Date(data.fecha_inicio_viaje) <= new Date(),
+    });
+  } catch (e) { next(e); }
+});
+
 // GET /api/guia/salidas/:id/pasajeros
 router.get('/salidas/:id/pasajeros', async (req, res, next) => {
   try {
@@ -134,6 +167,8 @@ router.post('/salidas/:id/asistencia', limitarMarcas, async (req, res, next) => 
       if (m.includes('RESERVA_NO_ENCONTRADA')) return fallo(res, 404, 'El pasajero no pertenece a esta salida.');
       if (m.includes('ACOMPANANTE_NO_ENCONTRADO')) return fallo(res, 404, 'El acompañante no pertenece a esta reserva.');
       if (m.includes('RESERVA_NO_PAGADA')) return fallo(res, 409, 'La reserva de este pasajero no está pagada.');
+      if (m.includes('VIAJE_NO_INICIADO')) return fallo(res, 409, 'La asistencia se marca desde la hora de inicio de la salida.');
+      if (m.includes('SALIDA_CANCELADA')) return fallo(res, 409, 'Esta salida fue cancelada.');
       if (faltaSql(error)) return fallo(res, 503, 'El control de asistencia aún no está disponible.');
       throw error;
     }

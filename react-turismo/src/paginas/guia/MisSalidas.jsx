@@ -126,7 +126,13 @@ export default function MisSalidas() {
               // "Guía: ..." (solo el gerente) y el contador "abordados/esperados" (verde cuando están todos)
               <a key={s.id} className="gu-salida" href={`#/guia/salida/${s.id}`}>
                 <div>
-                  <span className="gu-fecha">{fechaHora(s.fecha_inicio_viaje)}</span>
+                  <span className="gu-fecha">
+                    {fechaHora(s.fecha_inicio_viaje)}{s.fecha_fin ? ` → ${fechaHora(s.fecha_fin)}` : ''}
+                    {/* G1 · Salida que ya empezó y todavía no termina */}
+                    {new Date(s.fecha_inicio_viaje) <= new Date() && (!s.fecha_fin || new Date(s.fecha_fin) > new Date()) && (
+                      <span className="gu-en-curso">En curso</span>
+                    )}
+                  </span>
                   <strong>{s.paquete?.nombre}</strong>
                   <span className="muted">{s.paquete?.destino}</span>
                   {rol === 'Administrador' && (
