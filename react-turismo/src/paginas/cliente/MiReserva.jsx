@@ -3,12 +3,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { pedir } from '../../servicios/api.js';
 import { useSesion } from '../../servicios/auth.js';
 import { pedirTokenTarjeta, pedirTokenYape, YAPE_MAX_CENTIMOS, CULQI_KEY, PAGO_YAPE, PAGO_USD } from '../../servicios/culqi-front.js';
+import { PAGO_PAYPAL } from '../../servicios/paypal-front.js';
+import BotonesPaypal from '../../componentes/BotonesPaypal.jsx';
 import { esCorreo } from '../../utils/validaciones.js';
 import './MiReserva.css';
 import Confirmar from '../../componentes/Confirmar.jsx';
 import Icono from '../../componentes/Icono.jsx';
 import CuentaRegresiva from '../../componentes/CuentaRegresiva.jsx';
-import { esUsd, totalReserva } from '../../utils/moneda.js';
+import { esUsd, totalReserva, dolaresFmt } from '../../utils/moneda.js';
 
 // =====================================================================================
 // Pantalla "DETALLE DE RESERVA" del cliente (#/mi-reserva/15; botón "Ver detalle" o "Pagar ahora" de Mis reservas).
@@ -17,7 +19,7 @@ import { esUsd, totalReserva } from '../../utils/moneda.js';
 //   franja con la foto, el nombre y el código · dos columnas:
 //     IZQUIERDA: "Información de tu viaje" (6 datos con ícono), "Itinerario" y "Pasajeros".
 //     DERECHA (panel "RESUMEN ECONÓMICO"): totales y, según el estado:
-//       pendiente -> formulario de pago (saldo a favor, boleta/factura, tarjeta)
+//       pendiente -> formulario de pago (saldo a favor, boleta/factura, tarjeta o PayPal)
 //       pagada    -> "Reserva pagada", "Ver mi comprobante" y "Cancelar reserva"
 //       cancelada -> "Reserva cancelada"
 //   Avisos verde/rojo al final y la ventana "¿Seguro que quieres cancelar la reserva?".
@@ -32,11 +34,9 @@ function moneda(valor, tipo = 'PEN') {
   });
 }
 
+// "US$ 93.33" desde céntimos
 function dolares(centimos) {
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-  }).format(centimos / 100);
+  return dolaresFmt(centimos / 100);
 }
 
 function fecha(valor) {
@@ -193,8 +193,8 @@ export default function MiReserva() {
   }, [sesion, cargarReserva]);
 
   useEffect(() => {
-    // Sin cobros en dólares no hace falta el tipo de cambio
-    if (!sesion || !id || !PAGO_USD) { setCargandoCambio(false); return; }
+    // Sin cobros en dólares (tarjeta en USD o PayPal) no hace falta el tipo de cambio
+    if (!sesion || !id || !(PAGO_USD || PAGO_PAYPAL)) { setCargandoCambio(false); return; }
 
     let activo = true;
 
@@ -270,6 +270,13 @@ export default function MiReserva() {
     ? Math.round(Number(reserva.total_moneda) * 100)
     : tipoCambio
       ? Math.round(restoSoles / tipoCambio)
+      : 0;
+
+  // PayPal cobra siempre el TOTAL en dólares (no se combina con el saldo a favor)
+  const montoPaypal = reservaUsd
+    ? Math.round(Number(reserva.total_moneda) * 100)
+    : tipoCambio
+      ? Math.round(totalSoles / tipoCambio)
       : 0;
 
   const montoMostrado = monedaPago === 'USD'
@@ -480,9 +487,10 @@ export default function MiReserva() {
         }
       );
 
+      // respuesta.mensaje ya empieza con "Pago realizado correctamente." (y dice si la boleta llegó por correo)
       setMensaje(
-        `¡Pago realizado correctamente! ${
-          respuesta?.mensaje || 'Tu reserva está pagada.'
+        `${
+          respuesta?.mensaje || 'Pago realizado correctamente. Tu reserva está pagada.'
         }${
           respuesta?.saldo_utilizado > 0
             ? ` Se usaron ${moneda(respuesta.saldo_utilizado)} de tu saldo a favor.`
@@ -504,6 +512,38 @@ export default function MiReserva() {
         setPagando(false);
         setEsperandoTarjeta(false);
       }
+    }
+  }
+
+  // Botón amarillo "PayPal": crea la orden por el total en dólares (antes revisa la factura)
+  async function crearOrdenPaypal() {
+    setError('');
+    setMensaje('');
+    try {
+      const faltaFactura = errorFactura();
+      if (faltaFactura) throw new Error(faltaFactura);
+      const orden = await pedir(`/portal-cliente/reservas/${id}/paypal/orden`, { method: 'POST' });
+      return orden.id;
+    } catch (e) {
+      setError(e.message || 'No pudimos iniciar el pago con PayPal.');
+      throw e; // PayPal cierra su ventana
+    }
+  }
+
+  // El cliente aprobó en la ventana de PayPal: el Backend verifica la orden, la cobra y emite el comprobante
+  async function aprobarPaypal(ordenId) {
+    setPagando(true);
+    try {
+      const respuesta = await pedir(`/portal-cliente/reservas/${id}/pagar`, {
+        method: 'POST',
+        body: JSON.stringify({ paypal_orden: ordenId, comprobante: comprobanteElegido() }),
+      });
+      setMensaje(respuesta?.mensaje || 'Pago realizado correctamente. Tu reserva está pagada.');
+      await cargarReserva();
+    } catch (e) {
+      setError(e.message || 'No pudimos procesar el pago con PayPal. Revisa el estado de tu reserva antes de volver a intentarlo.');
+    } finally {
+      setPagando(false);
     }
   }
 
@@ -947,8 +987,8 @@ export default function MiReserva() {
                     {!soloSaldo && (
                     <>
 
-                    {/* "Medio de pago": botones "Tarjeta" y "Yape" (solo si Yape está activado; hoy está apagado) */}
-                    {PAGO_YAPE && (
+                    {/* "Medio de pago": botones "Tarjeta", "Yape" y "PayPal" (solo los que estén activados) */}
+                    {(PAGO_YAPE || PAGO_PAYPAL) && (
                     <>
                     <label>Medio de pago</label>
 
@@ -965,6 +1005,7 @@ export default function MiReserva() {
                         <small>Pago seguro con Culqi</small>
                       </button>
 
+                      {PAGO_YAPE && (
                       <button
                         type="button"
                         className={`mr-opcion ${metodoPago === 'Yape' ? 'mr-opcion-activa' : ''}`}
@@ -976,6 +1017,21 @@ export default function MiReserva() {
                         <strong>Yape</strong>
                         <small>Con código de aprobación</small>
                       </button>
+                      )}
+
+                      {PAGO_PAYPAL && (
+                      <button
+                        type="button"
+                        className={`mr-opcion ${metodoPago === 'PayPal' ? 'mr-opcion-activa' : ''}`}
+                        onClick={() => seleccionarMetodo('PayPal')}
+                        disabled={pagando || esperandoTarjeta}
+                        aria-pressed={metodoPago === 'PayPal'}
+                      >
+                        <span><Icono nombre="globo" tamano={24} /></span>
+                        <strong>PayPal</strong>
+                        <small>Se cobra en dólares</small>
+                      </button>
+                      )}
                     </div>
                     </>
                     )}
@@ -1142,6 +1198,44 @@ export default function MiReserva() {
 
                         <small className="mr-seguridad">
                           <Icono nombre="candado" tamano={14} /> Pago con Yape procesado de forma segura mediante Culqi.
+                        </small>
+                      </>
+                    )}
+
+                    {/* PAGO CON PAYPAL: importe en dólares y los botones de PayPal (no se combina con el saldo a favor) */}
+                    {metodoPago === 'PayPal' && (
+                      <>
+                        {usarSaldo ? (
+                          <div className="mr-alerta mr-alerta-error" role="alert">
+                            El saldo a favor no se combina con PayPal. Desmarca "Usar mi saldo a favor" o paga con tarjeta.
+                          </div>
+                        ) : !montoPaypal ? (
+                          <div className="mr-alerta mr-alerta-error" role="alert">
+                            {cargandoCambio ? 'Calculando el importe en dólares…' : 'No hay un tipo de cambio disponible para pagar con PayPal.'}
+                          </div>
+                        ) : (
+                          <>
+                            <div className="mr-cobro">
+                              <span>Importe a pagar con PayPal</span>
+                              <strong>{dolares(montoPaypal)}</strong>
+                            </div>
+                            <div className="mr-cambio">
+                              PayPal cobra en dólares
+                              {!reservaUsd && tipoCambio ? ` (tipo de cambio: S/ ${tipoCambio.toFixed(2)} por US$ 1)` : ''}.
+                              Te enviamos el comprobante al correo de tu cuenta.
+                            </div>
+                            {pagando && <p className="mr-paypal-cargando" role="status">Procesando pago…</p>}
+                            <BotonesPaypal
+                              crearOrden={crearOrdenPaypal}
+                              alAprobar={aprobarPaypal}
+                              alError={(m) => setError((prev) => prev || m)}
+                              alCancelar={() => setError('Cerraste la ventana de PayPal sin pagar. Puedes intentarlo de nuevo.')}
+                            />
+                          </>
+                        )}
+
+                        <small className="mr-seguridad">
+                          <Icono nombre="candado" tamano={14} /> Pago procesado de forma segura por PayPal.
                         </small>
                       </>
                     )}

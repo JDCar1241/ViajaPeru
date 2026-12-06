@@ -26,6 +26,13 @@ import {
   reembolsar,
   ErrorPasarela,
 } from '../config/culqi.js';
+import {
+  paypalConfigurado,
+  crearOrden as crearOrdenPaypal,
+  obtenerOrden as obtenerOrdenPaypal,
+  capturarOrden as capturarOrdenPaypal,
+  reembolsarCaptura as reembolsarPaypal,
+} from '../config/paypal.js';
 
 const router = Router();
 
@@ -427,6 +434,49 @@ router.get('/ruc/:numero', limitarRuc, async (req, res, next) => {
   }
 });
 
+// POST /api/portal-cliente/reservas/:id/paypal/orden  ->  { id, centimos_usd, tipo_cambio }
+// Crea la orden de PayPal por el total de la reserva en DÓLARES (PayPal no acepta soles).
+// El cliente la aprueba en la ventana de PayPal y luego el Front llama a /pagar con { paypal_orden: id }.
+router.post('/reservas/:id/paypal/orden', limitarPago, async (req, res, next) => {
+  try {
+    if (!paypalConfigurado()) return fallo(res, 400, 'Por ahora el pago con PayPal no está disponible.');
+
+    const id = idValido(req.params.id);
+    if (!id) return fallo(res, 400, 'El número de reserva no es válido.');
+
+    const propiedad = await comprobarPropiedad(req, id);
+    if (propiedad.error) return fallo(res, 404, propiedad.error);
+
+    const { data: reserva, error } = await supabase.rpc('obtener_reserva', { p_id: id });
+    if (error) throw error;
+    if (!reserva) return fallo(res, 404, 'No se encontró la reserva.');
+    if (reserva.estado !== 'Pendiente') return fallo(res, 409, 'Esta reserva ya no está pendiente de pago.');
+    if (vencida(reserva.expira_en)) return fallo(res, 409, MSG_PLAZO_PAGO);
+
+    const total = Number(reserva.total);
+    if (!dosDecimales(total) || total <= 0) return fallo(res, 400, 'El importe de la reserva no es válido.');
+
+    // Mismo cálculo que /pagar: si no coincide al cobrar, la orden se rechaza sin mover dinero
+    const tc = tipoCambioDe(reserva, esUsd(reserva) ? null : await tipoCambioUsd());
+    if (!tc) return fallo(res, 503, 'El tipo de cambio no está configurado.');
+    const centimosUsd = aCentimosUsd(Math.round(total * 100), reserva, tc);
+    if (centimosUsd <= 0) return fallo(res, 400, 'El importe en dólares es demasiado pequeño.');
+
+    const ordenId = await crearOrdenPaypal({
+      centimosUsd,
+      reservaId: id,
+      descripcion: `Reserva ${reserva.codigo || id} - ViajaPeru`,
+    });
+    res.status(201).json({ id: ordenId, centimos_usd: centimosUsd, tipo_cambio: tc });
+  } catch (e) {
+    if (e instanceof ErrorPasarela) {
+      console.error('PayPal no creó la orden:', e.detalle || e);
+      return fallo(res, 502, e.message);
+    }
+    next(e);
+  }
+});
+
 // POST /api/portal-cliente/reservas/:id/pagar
 // { token?, moneda?: 'PEN' | 'USD', usar_saldo?: boolean,
 //   comprobante?: { tipo: 'Boleta' } | { tipo: 'Factura', comprador: { tipo_documento: 'RUC', numero_documento, nombre, direccion } } }
@@ -437,12 +487,17 @@ router.get('/ruc/:numero', limitarRuc, async (req, res, next) => {
 router.post('/reservas/:id/pagar', limitarPago, async (req, res, next) => {
   let cargoId = null;
   let centimos = 0;
+  let pagoRegistrado = false; // desde aquí el cargo ya respalda un pago guardado: nunca se reembolsa
+  // PayPal: el cliente ya aprobó la orden en la ventana de PayPal; aquí se verifica y se cobra (siempre en USD)
+  const ordenPaypal = txt(req.body?.paypal_orden);
+  const esPaypal = ordenPaypal !== '';
 
   const devolverCargo = async () => {
     if (!cargoId) return;
 
     try {
-      await reembolsar({ cargoId, centimos });
+      if (esPaypal) await reembolsarPaypal({ capturaId: cargoId, centimos });
+      else await reembolsar({ cargoId, centimos });
       console.warn(`Reembolso OK. Reserva ${req.params.id}`);
       cargoId = null;
     } catch (e) {
@@ -465,7 +520,7 @@ router.post('/reservas/:id/pagar', limitarPago, async (req, res, next) => {
     }
 
     const token = txt(req.body?.token);
-    const moneda = req.body?.moneda || 'PEN';
+    const moneda = esPaypal ? 'USD' : req.body?.moneda || 'PEN';
     const esYape = token.startsWith('ype_');
     const usarSaldo = req.body?.usar_saldo === true;
 
@@ -474,7 +529,13 @@ router.post('/reservas/:id/pagar', limitarPago, async (req, res, next) => {
     }
 
     // Medios habilitados por Culqi en el comercio (hoy: solo tarjeta en soles). Ver .env.example
-    if (moneda === 'USD' && process.env.CULQI_USD !== 'true') {
+    if (esPaypal) {
+      if (!paypalConfigurado()) return fallo(res, 400, 'Por ahora el pago con PayPal no está disponible.');
+      if (!/^[A-Z0-9]{10,40}$/.test(ordenPaypal)) return fallo(res, 400, 'La orden de PayPal no es válida.');
+      if (usarSaldo) {
+        return fallo(res, 400, 'El saldo a favor no se combina con PayPal. Usa tu saldo con tarjeta o paga todo con PayPal.');
+      }
+    } else if (moneda === 'USD' && process.env.CULQI_USD !== 'true') {
       return fallo(res, 400, 'Por ahora los pagos en línea se cobran solo en soles.');
     }
     if (esYape && process.env.CULQI_YAPE !== 'true') {
@@ -556,10 +617,10 @@ router.post('/reservas/:id/pagar', limitarPago, async (req, res, next) => {
 
     if (restoCent > 0) {
       // Culqi no cobra menos de S/ 1.00 (amount < 100 céntimos -> parameter_error)
-      if (restoCent < MIN_CARGO_CENT) {
+      if (!esPaypal && restoCent < MIN_CARGO_CENT) {
         return fallo(res, 400, 'El monto mínimo para pagar con tarjeta es S/ 1.00. Si usas tu saldo a favor, el resto a pagar con tarjeta debe ser de al menos S/ 1.00.');
       }
-      if (!/^(tkn|ype)_[A-Za-z0-9_]{4,60}$/.test(token)) {
+      if (!esPaypal && !/^(tkn|ype)_[A-Za-z0-9_]{4,60}$/.test(token)) {
         return fallo(res, 400, 'El token de pago no es válido.');
       }
 
@@ -597,7 +658,18 @@ router.post('/reservas/:id/pagar', limitarPago, async (req, res, next) => {
       }
 
       try {
-        cargo = await crearCargo({
+        if (esPaypal) {
+          // Antes de cobrar: la orden debe ser de ESTA reserva, estar aprobada y ser por el importe exacto
+          const orden = await obtenerOrdenPaypal(ordenPaypal);
+          if (orden.reservaId !== String(id) || orden.moneda !== 'USD' || orden.centimos !== centimos) {
+            console.error('Orden de PayPal que no corresponde:', { reserva: id, centimos, orden });
+            return fallo(res, 409, 'El importe de la reserva cambió. Vuelve a pagar con PayPal.');
+          }
+          if (orden.estado !== 'APPROVED') {
+            return fallo(res, 409, 'Aún no aprobaste el pago en la ventana de PayPal.');
+          }
+          cargo = await capturarOrdenPaypal(ordenPaypal);
+        } else cargo = await crearCargo({
           centimos,
           moneda,
           email,
@@ -615,7 +687,7 @@ router.post('/reservas/:id/pagar', limitarPago, async (req, res, next) => {
         if (e instanceof ErrorPasarela) {
           if (e.detalle?.sin_respuesta) {
             console.error(
-              'Culqi no respondió. Revisar su panel antes de reintentar.',
+              esPaypal ? 'PayPal no respondió al capturar. Revisar su panel.' : 'Culqi no respondió. Revisar su panel antes de reintentar.',
               id,
               e.detalle
             );
@@ -623,7 +695,7 @@ router.post('/reservas/:id/pagar', limitarPago, async (req, res, next) => {
             return fallo(res, 504, e.message);
           }
 
-          console.error('Culqi rechazó el cargo:', e.detalle || e);
+          console.error(esPaypal ? 'PayPal rechazó la captura:' : 'Culqi rechazó el cargo:', e.detalle || e);
 
           return fallo(res, 402, e.message);
         }
@@ -643,7 +715,7 @@ router.post('/reservas/:id/pagar', limitarPago, async (req, res, next) => {
           await devolverCargo();
         }
 
-        return fallo(res, 402, esYape ? 'El pago con Yape no fue aprobado.' : 'El pago con tarjeta no fue aprobado.');
+        return fallo(res, 402, esPaypal ? 'El pago con PayPal no fue aprobado.' : esYape ? 'El pago con Yape no fue aprobado.' : 'El pago con tarjeta no fue aprobado.');
       }
 
       const monedaCargo = String(
@@ -680,7 +752,9 @@ router.post('/reservas/:id/pagar', limitarPago, async (req, res, next) => {
 
     // ---- Registrar el pago (si falla con un cargo ya hecho, se devuelve el dinero) ----
     const lineaTarjeta = cargoId
-      ? [esYape
+      ? [esPaypal
+          ? { metodo: 'PayPal', monto: restoCent / 100, referencia: cargoId }
+          : esYape
           ? { metodo: 'QR', medio: 'Yape', monto: restoCent / 100, referencia: cargoId }
           : { metodo: 'Tarjeta', monto: restoCent / 100, referencia: cargoId }]
       : [];
@@ -729,6 +803,10 @@ router.post('/reservas/:id/pagar', limitarPago, async (req, res, next) => {
         return fallo(res, 400, 'El importe de la reserva cambió.');
       }
 
+      if (esPaypal && errPago.code === '23514') {
+        console.error('La base no acepta el método PayPal: falta ejecutar supabase/28-paypal.sql');
+      }
+
       if (
         mensaje.includes('DATOS_INVALIDOS') ||
         mensaje.includes('MONTO_SALDO_INVALIDO') ||
@@ -745,6 +823,7 @@ router.post('/reservas/:id/pagar', limitarPago, async (req, res, next) => {
 
       throw errPago;
     }
+    pagoRegistrado = true;
 
     if (cargoId) {
       const { error: errMoneda } = await supabase
@@ -788,6 +867,8 @@ router.post('/reservas/:id/pagar', limitarPago, async (req, res, next) => {
         : null,
     });
   } catch (e) {
+    // Error inesperado con la tarjeta ya cobrada y el pago SIN registrar: se devuelve el dinero
+    if (!pagoRegistrado) await devolverCargo();
     next(e);
   }
 });

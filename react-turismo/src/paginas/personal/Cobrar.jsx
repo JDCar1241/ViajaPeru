@@ -3,7 +3,7 @@ import './cobros.css';
 import './comprobante.css';
 import { pedir } from '../../servicios/api.js';
 import { useSesion } from '../../servicios/auth.js';
-import { soles, cent, esUsd, totalReservaDetalle } from '../../utils/moneda.js';
+import { soles, cent, esUsd, totalReservaDetalle, dolaresFmt } from '../../utils/moneda.js';
 import { esCorreo } from '../../utils/validaciones.js';
 import { pedirTokenTarjeta, PAGO_USD } from '../../servicios/culqi-front.js';
 
@@ -22,7 +22,7 @@ const METODOS = [['Efectivo', 'Efectivo'], ['Tarjeta', 'Tarjeta']];
 const nueva = (monto = '') => ({ metodo: 'Efectivo', monto, recibido: '', moneda: 'PEN' });
 const fecha = (v) => new Date(v).toLocaleDateString('es-PE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Lima' });
 // Dólares a partir de céntimos de dólar
-const dolares = (c) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(c / 100);
+const dolares = (c) => dolaresFmt(c / 100); // "US$ 93.33" desde céntimos
 
 export default function Cobrar({ id }) {
   const sesion = useSesion();

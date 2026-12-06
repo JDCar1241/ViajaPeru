@@ -3,8 +3,9 @@ import './admin.css';
 import './salidas.css';
 import { pedir } from '../../servicios/api.js';
 import { useSesion } from '../../servicios/auth.js';
-import { fechaHoraLima, soles } from './fechas.js';
-import { dolaresFmt } from '../../utils/moneda.js';
+import { fechaHoraLima } from './fechas.js';
+import { useMonedaVista, precioVista } from '../../servicios/moneda-vista.js';
+import TipoCambio from './TipoCambio.jsx';
 
 // Pantalla "CATÁLOGO DE PAQUETES" del gerente (#/admin/paquetes; menú → "Gestionar catálogo"). Estilos "ad-*" en admin.css.
 // Encabezado con el botón "Nuevo paquete", buscador "Nombre o destino" y una FILA por paquete
@@ -18,6 +19,7 @@ export default function AdminPaquetes() {
   const [estado, setEstado] = useState('cargando');
   const [error, setError] = useState('');
   const [q, setQ] = useState('');
+  const { tc } = useMonedaVista(); // para mostrar cada precio también en la otra moneda
 
   const cargar = useCallback(async () => {
     setEstado('cargando');
@@ -58,6 +60,9 @@ export default function AdminPaquetes() {
         </div>
         <a className="btn" href="#/admin/paquete/nuevo">Nuevo paquete</a>
       </div>
+
+      {/* Recuadro "Tipo de cambio: S/ 3.75 por US$ 1" con el botón "Cambiar" */}
+      <TipoCambio />
 
       {/* Buscador "Nombre o destino" (filtra mientras se escribe) */}
       <label className="fld ad-buscar">Buscar
@@ -107,7 +112,11 @@ export default function AdminPaquetes() {
                     : 'Sin salidas a la venta'}
                 </span>
               </div>
-              <span className="ad-precio">{p.moneda === 'USD' ? dolaresFmt(p.costo) : soles(p.costo)}</span>
+              {/* Precio real del paquete y, debajo, su equivalente aproximado en la otra moneda */}
+              <span className="ad-precio">
+                {precioVista(p.costo, p.moneda, p.moneda, tc).principal}
+                {tc && <small className="precio-ref">{precioVista(p.costo, p.moneda, p.moneda, tc).referencia}</small>}
+              </span>
             </a>
           ))}
         </div>

@@ -958,3 +958,16 @@
   font-size: 11px;
   line-height: 1.4;
 }
+
+/* Botones de PayPal (amarillo "PayPal" y negro "Tarjeta de débito o crédito") y el texto "Cargando PayPal…" */
+.mr-paypal {
+  min-height: 56px;
+  margin-top: 8px;
+}
+
+.mr-paypal-cargando {
+  margin: 8px 0;
+  font-size: 14px;
+  color: var(--muted);
+  text-align: center;
+}

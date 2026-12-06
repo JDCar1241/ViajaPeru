@@ -212,3 +212,14 @@ td .btn{min-height:38px;font-size:14px}
 /* Aviso amarillo centrado "pendiente de pago" y aviso de estado centrado (pantalla de pago) */
 .aviso--pendiente{background:var(--warn-bg);color:var(--warn);width:min(100%,40rem);text-align:center}
 .aviso--estado{width:min(100%,40rem);text-align:center}
+
+/* Selector "S/ | US$" (catálogo y detalle): en qué moneda se ven los precios */
+.sel-moneda{display:inline-flex;padding:3px;border:1px solid var(--line-d);border-radius:999px;background:#fff}
+.sel-moneda__op{min-width:48px;padding:6px 14px;border:0;border-radius:999px;background:none;font:700 14px "Figtree",sans-serif;color:var(--muted);cursor:pointer}
+.sel-moneda__op--activa{background:var(--blue);color:#fff}
+.sel-moneda__op:not(.sel-moneda__op--activa):hover{color:var(--blue)}
+/* Catálogo: título a la izquierda y selector a la derecha */
+.cat-cabecera{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px}
+.cat-cabecera h1{margin-bottom:12px}
+/* Precio original en gris bajo el precio convertido ("Precio en soles: S/ 350.00") */
+.precio-ref{display:block;font-size:12px;font-weight:500;color:var(--muted)}

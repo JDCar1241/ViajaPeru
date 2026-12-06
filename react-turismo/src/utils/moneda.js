@@ -1,6 +1,8 @@
 // Formato de los importes que se ven en pantalla: "S/ 350.00" y "US$ 95.00" (tarjetas, totales, comprobantes).
 export const soles = (n) => new Intl.NumberFormat('es-PE', { style: 'currency', currency: 'PEN' }).format(Number(n) || 0);
-export const dolaresFmt = (n) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(n) || 0);
+// "US$ 95.00" (no "$": en Perú el símbolo solo podría confundirse)
+export const dolaresFmt = (n) =>
+  'US$ ' + new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(n) || 0);
 // Trabajamos en céntimos para evitar errores de decimales
 export const cent = (v) => Math.round((parseFloat(v) || 0) * 100);
 

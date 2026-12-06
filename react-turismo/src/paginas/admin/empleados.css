@@ -39,9 +39,9 @@
 
 /* Botón "Crear empleado" (abajo del formulario de nuevo empleado) en azul.
    Al editar, el botón dice "Guardar cambios" y se queda azul (no lleva esta clase). */
-.em-btn-crear{background:#08e20f;border-color:var(--blue)}             /* azul #B3261E */
-.em-btn-crear:hover{background:var(--blue-d);border-color:var(--blue-d)}                 /* rojo más oscuro al pasar el mouse */
-.em-btn-crear:focus-visible{outline:3px solid rgba(255, 181, 71, 1);outline-offset:2px} /* contorno al llegar con la tecla Tab */
+.em-btn-crear{background:var(--blue);border-color:var(--blue)}                          /* azul de la marca */
+.em-btn-crear:hover{background:var(--blue-d);border-color:var(--blue-d)}                 /* azul más oscuro al pasar el mouse */
+.em-btn-crear:focus-visible{outline:3px solid var(--sun);outline-offset:2px} /* contorno al llegar con la tecla Tab */
 
 /* Los botones de cada fila pueden pasar a una segunda línea si no caben (Editar, Desactivar, Salidas, Restablecer clave...) */
 .em-acciones{flex-wrap:wrap}
