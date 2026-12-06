@@ -3,6 +3,7 @@
 // Reemplaza (mock.module) todo lo externo, así las pruebas no tocan la base, ni cobran, ni envían correos:
 //   config/supabase.js     -> Supabase simulado (supabase-falso.js)
 //   config/culqi.js        -> pasarela simulada (crearCargo, reembolsar)
+//   config/paypal.js       -> PayPal simulado (crearOrden, obtenerOrden, capturarOrden, reembolsarCaptura)
 //   servicios/factiliza.js -> RENIEC / Migraciones / SUNAT simulados (consultarPersona, consultarFactiliza)
 //   servicios/correo.js    -> envío de correos simulado (enviarCorreo)
 //
@@ -64,6 +65,15 @@ export const culqi = {
   reembolsar: espia(async () => ({ id: 'ref_test' })),
 };
 
+// PayPal: por defecto configurado; la orden se aprueba y se captura por el monto pedido (USD)
+export const paypal = {
+  configurado: espia(() => true),
+  crearOrden: espia(async () => 'ORDEN5O190127TN364715T'),
+  obtenerOrden: espia(async () => ({ estado: 'APPROVED', reservaId: '15', moneda: 'USD', centimos: 10000 })),
+  capturarOrden: espia(async () => ({ id: 'CAPTURA7XY12345', amount: 10000, currency: 'USD', outcome: { type: 'venta_exitosa' } })),
+  reembolsarCaptura: espia(async () => ({ id: 'REEMBOLSO1' })),
+};
+
 // RENIEC / Migraciones: por defecto el documento no figura (null)
 export const factiliza = {
   consultarPersona: espia(async () => null),
@@ -82,6 +92,15 @@ mock.module(url('../../src/config/supabase.js'), {
 mock.module(url('../../src/config/culqi.js'), {
   exports: { ErrorPasarela, crearCargo: culqi.crearCargo, reembolsar: culqi.reembolsar },
 });
+mock.module(url('../../src/config/paypal.js'), {
+  exports: {
+    paypalConfigurado: paypal.configurado,
+    crearOrden: paypal.crearOrden,
+    obtenerOrden: paypal.obtenerOrden,
+    capturarOrden: paypal.capturarOrden,
+    reembolsarCaptura: paypal.reembolsarCaptura,
+  },
+});
 mock.module(url('../../src/servicios/factiliza.js'), {
   exports: {
     ErrorServicio,
@@ -96,7 +115,7 @@ mock.module(url('../../src/servicios/correo.js'), {
 // Deja todo como al inicio (llamar en beforeEach)
 export function reiniciar() {
   bd.reiniciar();
-  for (const f of [culqi.crearCargo, culqi.reembolsar, factiliza.consultarPersona, factiliza.consultarFactiliza, correo.enviarCorreo]) {
+  for (const f of [culqi.crearCargo, culqi.reembolsar, ...Object.values(paypal), factiliza.consultarPersona, factiliza.consultarFactiliza, correo.enviarCorreo]) {
     f.reiniciar();
   }
 }
