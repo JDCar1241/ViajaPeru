@@ -10,7 +10,7 @@ import './MiReserva.css';
 import Confirmar from '../../componentes/Confirmar.jsx';
 import Icono from '../../componentes/Icono.jsx';
 import CuentaRegresiva from '../../componentes/CuentaRegresiva.jsx';
-import { esUsd, totalReserva } from '../../utils/moneda.js';
+import { esUsd, totalReserva, dolaresFmt } from '../../utils/moneda.js';
 
 // =====================================================================================
 // Pantalla "DETALLE DE RESERVA" del cliente (#/mi-reserva/15; botón "Ver detalle" o "Pagar ahora" de Mis reservas).
@@ -34,11 +34,9 @@ function moneda(valor, tipo = 'PEN') {
   });
 }
 
+// "US$ 93.33" desde céntimos
 function dolares(centimos) {
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-  }).format(centimos / 100);
+  return dolaresFmt(centimos / 100);
 }
 
 function fecha(valor) {

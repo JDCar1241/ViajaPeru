@@ -132,3 +132,11 @@
   .ad-actividad--cabecera { display: none; }
   .ad-panel { padding: 16px; }
 }
+
+/* Recuadro "Tipo de cambio" del catálogo (TipoCambio.jsx) */
+.ad-tc { margin: 20px 0 0; padding: 14px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); }
+.ad-tc__fila { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.ad-tc__form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.ad-tc__form .fld { min-width: 140px; flex: 0 0 140px; }
+.ad-tc p { margin: 10px 0 0; }
+.ad-precio { text-align: right; } /* precio real y, debajo, el equivalente en la otra moneda */

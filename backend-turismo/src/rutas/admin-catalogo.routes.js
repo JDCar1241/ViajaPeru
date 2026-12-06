@@ -197,6 +197,48 @@ async function guiaValido(id) {
 // =============================================
 
 // GET /api/admin/paquetes
+// ============================================
+// TIPO DE CAMBIO (soles por dólar) que usa todo el sistema: precios en US$ del catálogo, reservas de
+// paquetes en dólares (cada reserva FIJA el suyo al crearse: cambiarlo no afecta reservas ya hechas)
+// y cobros en dólares (PayPal / tarjeta en USD).
+// GET /api/admin/tipo-cambio  ->  { usd, actualizado_en }
+// PUT /api/admin/tipo-cambio  { usd: 3.75 }
+// ============================================
+const TC_MIN = 1;
+const TC_MAX = 20; // mismo rango que validan cobros, catálogo y la base (17-moneda.sql)
+
+router.get('/tipo-cambio', async (_req, res, next) => {
+  try {
+    const { data, error } = await supabase
+      .from('configuracion').select('valor, actualizado_en').eq('clave', 'tipo_cambio_usd').maybeSingle();
+    if (error) throw error;
+    const usd = Number(data?.valor);
+    res.json({ usd: Number.isFinite(usd) ? usd : null, actualizado_en: data?.actualizado_en || null });
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.put('/tipo-cambio', async (req, res, next) => {
+  try {
+    const texto = String(req.body?.usd ?? '').trim();
+    const usd = Number(texto);
+    if (!/^\d{1,2}(\.\d{1,4})?$/.test(texto) || usd < TC_MIN || usd > TC_MAX) {
+      return fallo(res, 400, `Escribe el tipo de cambio en soles por dólar (entre ${TC_MIN} y ${TC_MAX}, hasta 4 decimales). Ej.: 3.75`);
+    }
+    const { data, error } = await supabase
+      .from('configuracion')
+      .upsert({ clave: 'tipo_cambio_usd', valor: String(usd), actualizado_en: new Date().toISOString() }, { onConflict: 'clave' })
+      .select('valor, actualizado_en')
+      .single();
+    if (error) throw error;
+    console.warn(`Tipo de cambio actualizado a ${usd} por ${req.usuario.id}`);
+    res.json({ usd: Number(data.valor), actualizado_en: data.actualizado_en });
+  } catch (e) {
+    next(e);
+  }
+});
+
 router.get('/paquetes', async (_req, res, next) => {
   try {
     const { data, error } = await supabase.rpc('admin_listar_paquetes');

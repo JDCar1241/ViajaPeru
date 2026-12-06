@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { listarPaquetes } from '../../servicios/api';
-import { moneda, cupos } from '../../utils/utils';
+import { cupos } from '../../utils/utils';
+import SelectorMoneda from '../../componentes/SelectorMoneda.jsx';
+import { useMonedaVista, precioVista } from '../../servicios/moneda-vista.js';
 
 // =====================================================================================
 // Pantalla CATÁLOGO (#/paquetes): título "Encuentra tu próximo viaje", barra celeste de filtros,
@@ -13,8 +15,10 @@ const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Li
 const POR_PAGINA = 9; // se envía como limit; offset = (pagina - 1) * limit
 const INICIAL = { lugar: '', fecha_desde: '', fecha_hasta: '', orden: 'costo|asc' };
 
-// TARJETA de un paquete: foto (o recuadro celeste "Sin foto"), nombre, cupos en azul, precio y "Ver detalle"
-function Tarjeta({ p }) {
+// TARJETA de un paquete: foto (o recuadro celeste "Sin foto"), nombre, cupos en azul, precio y "Ver detalle".
+// El precio se ve en la moneda del selector "S/ | US$"; si se convirtió, debajo va el precio original en gris.
+function Tarjeta({ p, vista, tc }) {
+  const precio = precioVista(p.costo, p.moneda, vista, tc);
   return (
     <article className="card">
       {p.foto_url
@@ -24,7 +28,10 @@ function Tarjeta({ p }) {
         <h3>{p.nombre}</h3>
         <span className="pill">{cupos(p.cupos_disponibles)}</span>
         <div className="pie">
-          <span className="precio">{moneda(p.costo, p.moneda)}</span>
+          <span className="precio">
+            {precio.principal}
+            {precio.referencia && <small className="precio-ref">{precio.referencia}</small>}
+          </span>
           <a className="btn" href={`#/paquete/${p.id}`}>Ver detalle</a>
         </div>
       </div>
@@ -41,6 +48,7 @@ export default function Catalogo() {
   const [lista, setLista] = useState(null);          // null = cargando
   const [error, setError] = useState(false);
   const [intento, setIntento] = useState(0);
+  const { vista, tc } = useMonedaVista(); // selector "S/ | US$"
 
   // Pide los paquetes al servidor cada vez que se pulsa "Buscar", se cambia de página o "Reintentar"
   useEffect(() => {
@@ -62,8 +70,11 @@ export default function Catalogo() {
 
   return (
     <>
-      {/* Título y subtítulo gris */}
-      <h1>Encuentra tu próximo viaje</h1>
+      {/* Título, subtítulo gris y, a la derecha, el selector "S/ | US$" */}
+      <div className="cat-cabecera">
+        <h1>Encuentra tu próximo viaje</h1>
+        <SelectorMoneda />
+      </div>
       <p className="muted" style={{ margin: 0 }}>Solo mostramos salidas activas y futuras.</p>
 
       {/* BARRA CELESTE DE FILTROS: Lugar, Fecha desde, Fecha hasta, Ordenar por y botón "Buscar" */}
@@ -113,7 +124,7 @@ export default function Catalogo() {
         {/* Cuadrícula de tarjetas y, debajo, "Anterior · Página N · Siguiente" */}
         {!error && lista && lista.length > 0 && (
           <>
-            <div className="grid">{lista.map(p => <Tarjeta key={p.id} p={p} />)}</div>
+            <div className="grid">{lista.map(p => <Tarjeta key={p.id} p={p} vista={vista} tc={tc} />)}</div>
             <nav className="paginacion" aria-label="Paginación">
               <button className="btn sec" disabled={pagina === 1} onClick={() => setPagina(pagina - 1)}>Anterior</button>
               <span>Página {pagina}</span>

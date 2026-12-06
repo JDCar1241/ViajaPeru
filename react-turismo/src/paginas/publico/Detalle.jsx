@@ -6,7 +6,9 @@
 // =====================================================================================
 import { useEffect, useState } from 'react';
 import { obtenerPaquete } from '../../servicios/api';
-import { moneda, fecha } from '../../utils/utils';
+import { fecha } from '../../utils/utils';
+import SelectorMoneda from '../../componentes/SelectorMoneda.jsx';
+import { useMonedaVista, precioVista } from '../../servicios/moneda-vista.js';
 import './Detalle.css';
 
 // Fecha y hora en hora de Lima (TUR-54: cada salida define su hora)
@@ -17,6 +19,7 @@ export default function Detalle({ id }) {
   const [p, setP] = useState(null);
   const [estado, setEstado] = useState('cargando');
   const [intento, setIntento] = useState(0);
+  const { vista, tc } = useMonedaVista(); // selector "S/ | US$" (los hooks van antes de los "return" tempranos)
 
   // Obtener los datos del paquete.
   useEffect(() => {
@@ -82,6 +85,7 @@ export default function Detalle({ id }) {
   }, {});
   const dias = Object.keys(porDia).map(Number).sort((a, b) => a - b);
   const salidas = Array.isArray(p.salidas) ? p.salidas : [];
+  const precioDet = precioVista(p.costo, p.moneda, vista, tc);
 
 
   // Botón "Reservar" de una salida: abre la compra en línea de esa salida
@@ -128,10 +132,13 @@ export default function Detalle({ id }) {
           </p>
         </div>
 
+        {/* Recuadro "Precio por persona" en la moneda del selector "S/ | US$" (el original debajo, si se convirtió) */}
         <div className="detalle-precio">
+          <SelectorMoneda />
           <small>Precio por persona</small>
 
-          <strong>{moneda(p.costo, p.moneda)}</strong>
+          <strong>{precioDet.principal}</strong>
+          {precioDet.referencia && <small className="precio-ref">{precioDet.referencia}</small>}
         </div>
       </section>
 

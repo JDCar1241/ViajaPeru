@@ -421,3 +421,7 @@
 .detalle-itinerario-salida .timeline {
   margin-top: 8px;
 }
+
+/* Selector "S/ | US$" dentro del recuadro del precio */
+.detalle-precio .sel-moneda { margin-bottom: 10px; }
+.detalle-precio .precio-ref { margin: 4px 0 0; font-weight: 500; }
