@@ -1,5 +1,5 @@
 -- ViajaPeru · Ronda de reglas de negocio (antes de las pruebas con "clientes")
--- Ejecutar completo en Supabase > SQL Editor, DESPUÉS de 27-itinerario-salidas-guias.sql. Se puede repetir sin problema.
+-- Ejecutar completo en Supabase > SQL Editor, DESPUÉS de 28-paypal.sql. Se puede repetir sin problema.
 -- Ejecutarlo ANTES de desplegar el Backend.
 --
 --   A1  El gerente puede CANCELAR UNA SALIDA (clima, vías cerradas, autoridades...): con motivo, se cancelan sus

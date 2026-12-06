@@ -1,7 +1,7 @@
 import { supabase } from '../config/supabase.js';
 
 // A3 · Un pasajero no puede estar en dos viajes que se crucen (ni dos veces en la misma salida).
-// Se revisan titulares y acompañantes de reservas Pendientes o Pagadas (supabase/28-cancelar-salida-edad-pasajeros.sql).
+// Se revisan titulares y acompañantes de reservas Pendientes o Pagadas (supabase/29-cancelar-salida-edad-pasajeros.sql).
 // Lo usan la compra online (al completar la reserva) y la reserva presencial (caja).
 
 const NOMBRE_DOC = { DNI: 'DNI', CE: 'carné de extranjería', PASAPORTE: 'pasaporte' };

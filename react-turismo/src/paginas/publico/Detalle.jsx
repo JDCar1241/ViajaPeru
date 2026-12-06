@@ -139,7 +139,6 @@ export default function Detalle({ id }) {
 
           <strong>{precioDet.principal}</strong>
           {precioDet.referencia && <small className="precio-ref">{precioDet.referencia}</small>}
-          <strong>{moneda(p.costo, p.moneda)}</strong>
           {/* A6 · Edad mínima del paquete (cada pasajero debe tenerla el día del viaje) */}
           {Number(p.edad_minima) > 0 && <small>Edad mínima: {p.edad_minima} años</small>}
         </div>
