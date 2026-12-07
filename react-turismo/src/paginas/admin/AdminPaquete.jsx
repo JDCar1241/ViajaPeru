@@ -4,7 +4,7 @@ import { pedir } from '../../servicios/api.js';
 import { useSesion } from '../../servicios/auth.js';
 import {
   fechaHoraLima, hoyLima, aInputLima, aDiaLima, ahoraLima, MAX_CUPOS, horaDeSalida,
-  normalizarHora, ordenarItinerario, ordenarPorHora, revisarItinerario, esDeVariosDias, finDeSalida, duracionTexto, isoLima, salidaOcupada,
+  normalizarHora, ordenarItinerario, ordenarPorHora, sumarDias, revisarItinerario, esDeVariosDias, finDeSalida, duracionTexto, isoLima, salidaOcupada,
   ITINERARIO_INICIAL,
 } from './fechas.js';
 import './salidas.css';
@@ -498,6 +498,12 @@ const RECURRENTE_VACIA = {
 
 const entero = (v) => Number.parseInt(v, 10) || 0;
 
+// Primer día que se puede elegir para el inicio: hoy, si la hora de inicio todavía no pasó; si no, mañana
+const primerDiaPosible = (hora) => {
+  const hoy = hoyLima();
+  return hora && ahoraLima().slice(11, 16) >= hora ? sumarDias(hoy, 1) : hoy;
+};
+
 // Guías con su ocupación en el horario [inicio, fin): cada uno trae "ocupado" (la salida con la que choca) o null.
 // Sin horario, la lista simple. "excluir" es la salida que se está editando.
 function useGuiasLibres(guias, inicio, fin, excluir) {
@@ -597,11 +603,16 @@ function Salidas({ paqueteId, salidas, guias, itinerario, recargar }) {
   const programar = async (e) => {
     e.preventDefault();
     if (tipo === 'Puntual') {
-      // Revisión en pantalla (el Backend vuelve a validar): apertura < cierre <= inicio
+      // Revisión en pantalla (el Backend vuelve a validar): ahora <= apertura < cierre <= inicio. Nada en el pasado.
       const inicio = puntual.dia ? `${puntual.dia}T${horaSalida}` : '';
+      const ahora = ahoraLima();
       const fallo = !puntual.apertura || !puntual.cierre || !inicio
         ? 'Completa la apertura y el cierre de la inscripción y el día de inicio.'
-        : puntual.apertura >= puntual.cierre
+        : inicio <= ahora
+          ? `El inicio del viaje (${horaSalida} del día elegido) ya pasó: elige una fecha futura.`
+          : puntual.cierre <= ahora
+            ? 'El cierre de la inscripción debe ser una fecha futura.'
+            : puntual.apertura >= puntual.cierre
           ? 'La apertura de la inscripción debe ser anterior a su cierre.'
           : puntual.cierre > inicio
             ? 'La inscripción debe cerrar antes (o en el momento) del inicio del viaje.'
@@ -668,16 +679,16 @@ function Salidas({ paqueteId, salidas, guias, itinerario, recargar }) {
           {tipo === 'Puntual' ? (
             <div className="sl-grid">
               <label className="ad-campo">Apertura de inscripción
-                <input type="datetime-local" required value={puntual.apertura}
+                <input type="datetime-local" required min={ahoraLima()} value={puntual.apertura}
                        onChange={(e) => setPuntual({ ...puntual, apertura: e.target.value })} />
               </label>
               <label className="ad-campo">Cierre de inscripción
-                <input type="datetime-local" required min={puntual.apertura || ahoraLima()} value={puntual.cierre}
+                <input type="datetime-local" required min={[puntual.apertura, ahoraLima()].sort().at(-1)} value={puntual.cierre}
                        onChange={(e) => setPuntual({ ...puntual, cierre: e.target.value })} />
                 <small className="muted">Debe ser posterior a la apertura.</small>
               </label>
               <label className="ad-campo">Día de inicio del viaje
-                <input type="date" required min={hoyLima()} value={puntual.dia}
+                <input type="date" required min={primerDiaPosible(horaSalida)} value={puntual.dia}
                        onChange={(e) => setPuntual({ ...puntual, dia: e.target.value })} />
                 <small className="muted">Hora: {horaSalida} (primera actividad del itinerario)</small>
               </label>
@@ -994,7 +1005,7 @@ function Salida({ s, guias, ocupado, accion }) {
             <input type="datetime-local" required value={f.cierre} onChange={(e) => setF({ ...f, cierre: e.target.value })} />
           </label>
           <label className="ad-campo">Día de inicio del viaje
-            <input type="date" required min={hoyLima()} value={f.dia}
+            <input type="date" required min={primerDiaPosible(horaSalida)} value={f.dia}
                    disabled={s.reservas_activas > 0 || !horaSalida}
                    title={s.reservas_activas > 0 ? 'Tiene reservas: el inicio no se puede cambiar' : undefined}
                    onChange={(e) => setF({ ...f, dia: e.target.value })} />

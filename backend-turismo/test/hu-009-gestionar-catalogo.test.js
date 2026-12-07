@@ -945,3 +945,44 @@ describe('A2 · Mínimo de viajeros de cada salida (como sus cupos)', () => {
     assert.equal((await pedir('PUT', '/salidas/50', { minimo_pasajeros: 25 })).status, 400);
   });
 });
+
+describe('Fechas de una salida nueva: nada en el pasado', () => {
+  // "YYYY-MM-DDTHH:mm" en hora de Lima, a "dias" de hoy
+  const lima = (dias, hora = null) => {
+    const d = new Date(Date.now() + dias * 86_400_000 - 5 * 3_600_000).toISOString().slice(0, 16);
+    return hora ? `${d.slice(0, 10)}T${hora}` : d;
+  };
+  const puntual = (extra = {}) => ({
+    tipo: 'Puntual', apertura: lima(0), cierre: lima(5, '18:00'), inicio: lima(6, '06:30'), cupos_totales: 20, guia_id: GUIA, ...extra,
+  });
+
+  test('con la apertura "ahora" se programa; la apertura queda en el momento de guardar', async () => {
+    const r = await pedir('POST', '/paquetes/9/salidas', puntual());
+    assert.equal(r.status, 201);
+    const [fila] = bd.consultas('salidas').find((q) => q.accion === 'insert').valores;
+    assert.ok(Math.abs(new Date(fila.fecha_apertura_inscripcion) - Date.now()) < 2 * 60_000);
+  });
+
+  test('un viaje que ya empezó (hoy a las 06:30, ya pasada) no se programa', async () => {
+    const r = await pedir('POST', '/paquetes/9/salidas', puntual({ apertura: lima(-3), cierre: lima(-2), inicio: lima(-1, '06:30') }));
+    assert.equal(r.status, 400);
+    assert.match(r.cuerpo.mensaje, /ya pasó: elige una fecha futura/);
+  });
+
+  test('la apertura no puede estar en el pasado', async () => {
+    const r = await pedir('POST', '/paquetes/9/salidas', puntual({ apertura: lima(-5) }));
+    assert.equal(r.status, 400);
+    assert.match(r.cuerpo.mensaje, /no puede estar en el pasado/);
+  });
+
+  test('recurrente: si la apertura calculada ya pasó, la inscripción queda abierta desde ahora', async () => {
+    const r = await pedir('POST', '/paquetes/9/salidas', {
+      tipo: 'Recurrente', patron: { frecuencia: 'semanal', dias: [0, 1, 2, 3, 4, 5, 6] }, hora: '06:30',
+      desde: lima(3).slice(0, 10), hasta: lima(3).slice(0, 10),
+      apertura_antes: { dias: 30 }, cierre_antes: { dias: 1 }, cupos_totales: 20, guia_id: GUIA, previsualizar: true,
+    });
+    assert.equal(r.status, 200);
+    const [s] = r.cuerpo.salidas;
+    assert.ok(new Date(s.fecha_apertura_inscripcion) >= new Date(Date.now() - 60_000)); // no 30 días atrás
+  });
+});

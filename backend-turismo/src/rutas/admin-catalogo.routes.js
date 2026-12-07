@@ -168,6 +168,7 @@ function desfase(o, { minimo = 0 } = {}) {
 }
 
 const iso = (d) => (d ? d.toISOString() : null);
+const MARGEN_APERTURA_MS = 10 * 60_000; // la apertura "ahora" que se escribió hace unos minutos sigue valiendo
 
 // Fechas de inicio de una recurrencia, en hora de Lima.
 //   semanal: { frecuencia: 'semanal', dias: [0..6] }                 (0 = domingo)
@@ -557,7 +558,8 @@ router.post('/paquetes/:id/salidas', async (req, res, next) => {
         if (!inicio || inicio <= ahora || cierre <= ahora) { omitidas++; continue; }
         salidas.push({
           inicio,
-          apertura: new Date(inicio.getTime() - aperturaAntes),
+          // Si la apertura calculada ya pasó, la inscripción queda abierta desde ahora (no se guarda una fecha pasada)
+          apertura: new Date(Math.max(inicio.getTime() - aperturaAntes, ahora.getTime())),
           cierre,
           fin: finDe(inicio),
         });
@@ -573,10 +575,16 @@ router.post('/paquetes/:id/salidas', async (req, res, next) => {
         return fallo(res, 400, 'Indica la apertura y el cierre de la inscripción, y el inicio del viaje.');
       }
       if (horaLima(inicio) !== horaItinerario) return fallo(res, 400, msgHora(horaItinerario));
+      // Fechas en el futuro: el viaje no puede haber empezado, ni la inscripción cerrado. La apertura tampoco va en el
+      // pasado (para abrirla ya, se pone la hora actual: margen de 10 minutos por lo que se tarda en guardar).
+      if (inicio <= ahora) return fallo(res, 400, `El inicio del viaje (${horaItinerario} del día elegido) ya pasó: elige una fecha futura.`);
+      if (apertura < new Date(ahora.getTime() - MARGEN_APERTURA_MS)) {
+        return fallo(res, 400, 'La apertura de la inscripción no puede estar en el pasado. Para abrirla ya, pon la fecha y hora actuales.');
+      }
       if (!(apertura < cierre)) return fallo(res, 400, 'La apertura de la inscripción debe ser anterior a su cierre.');
       if (cierre > inicio) return fallo(res, 400, 'La inscripción debe cerrar antes (o en el momento) del inicio del viaje.');
       if (cierre <= ahora) return fallo(res, 400, 'El cierre de la inscripción debe ser una fecha futura.');
-      salidas = [{ inicio, apertura, cierre, fin: finDe(inicio) }];
+      salidas = [{ inicio, apertura: new Date(Math.max(apertura.getTime(), ahora.getTime())), cierre, fin: finDe(inicio) }];
     }
 
     if (!salidas.length) {
