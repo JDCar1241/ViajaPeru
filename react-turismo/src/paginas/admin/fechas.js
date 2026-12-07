@@ -62,6 +62,14 @@ export const ordenarItinerario = (it) =>
 
 const RE_HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+// Orden del editor: por hora; las filas aún sin hora quedan al final (en el orden en que se agregaron).
+// Así la primera fila siempre es el Inicio y la última, el Fin del paquete.
+export const ordenarPorHora = (it) =>
+  it
+    .map((a, k) => ({ a, k }))
+    .sort((x, y) => (!x.a.hora) - (!y.a.hora) || String(x.a.hora).localeCompare(String(y.a.hora)) || x.k - y.k)
+    .map(({ a }) => a);
+
 // Paquete nuevo: dos filas para recordar que hacen falta el inicio y el fin
 export const ITINERARIO_INICIAL = [
   { hora: '', descripcion: '' },

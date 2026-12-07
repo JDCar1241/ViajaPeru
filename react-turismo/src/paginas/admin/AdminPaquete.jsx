@@ -4,7 +4,7 @@ import { pedir } from '../../servicios/api.js';
 import { useSesion } from '../../servicios/auth.js';
 import {
   fechaHoraLima, hoyLima, aInputLima, aDiaLima, ahoraLima, MAX_CUPOS, horaDeSalida,
-  normalizarHora, ordenarItinerario, revisarItinerario, esDeVariosDias, finDeSalida, duracionTexto, isoLima, salidaOcupada,
+  normalizarHora, ordenarItinerario, ordenarPorHora, revisarItinerario, esDeVariosDias, finDeSalida, duracionTexto, isoLima, salidaOcupada,
   ITINERARIO_INICIAL,
 } from './fechas.js';
 import './salidas.css';
@@ -88,7 +88,7 @@ export default function AdminPaquete({ id }) {
           foto_url: p.foto_url || '',
           aclaraciones: p.aclaraciones || '',
           edad_minima: String(p.edad_minima ?? 0),
-          itinerario: normalizarItinerario(p.itinerario),
+          itinerario: ordenarPorHora(normalizarItinerario(p.itinerario)), // siempre por hora: Inicio arriba, Fin abajo
           variosDias: esDeVariosDias(p.itinerario), // itinerario antiguo de varios días: hay que dejarlo en uno
         });
         setInfo({ codigo: p.codigo || '', activo: p.activo !== false });
@@ -1130,7 +1130,7 @@ function ItinerarioCorto({ itinerario }) {
 // itinerario; los que pagaron pueden cancelar con el 100% como saldo a favor (hasta 24 h antes del viaje).
 // ---------------------------------------------
 function CambioForzado({ s, ocupado, accion, onCerrar }) {
-  const [itinerario, setItinerario] = useState(() => normalizarItinerario(s.itinerario));
+  const [itinerario, setItinerario] = useState(() => ordenarPorHora(normalizarItinerario(s.itinerario)));
   const [dia, setDia] = useState(aDiaLima(s.fecha_inicio_viaje));
   const [motivo, setMotivo] = useState('');
   const [tipo, setTipo] = useState('');
