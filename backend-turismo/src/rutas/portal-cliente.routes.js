@@ -11,6 +11,7 @@ import {
   telefonoInternacionalValido,
   esTelefonoPeru,
   idValido,
+  mensajeCrucePasajero,
 } from '../utils/comunes.js';
 import { generarPdf } from '../servicios/comprobante.pdf.js';
 import { liberarVencidas, vencida, MINUTOS_APARTADO, MINUTOS_PAGO } from '../servicios/vencimientos.js';
@@ -1198,6 +1199,8 @@ router.post('/reservas/:id/completar', async (req, res, next) => {
         return fallo(res, 400, 'La cantidad de acompañantes no coincide con las personas indicadas.');
       }
       if (m.includes('CLIENTE_MENOR')) return fallo(res, 400, 'Debes ser mayor de edad para realizar la reserva.');
+      const cruce = mensajeCrucePasajero(error, { usuarioId: req.usuario.id });
+      if (cruce) return fallo(res, 409, cruce);
       console.error('Error SQL al completar reserva:', { code: error.code, message: error.message, details: error.details });
       if (m.includes('DATOS_INVALIDOS') || error.code === '23514') {
         return fallo(res, 400, 'Los datos de la reserva no son válidos.');

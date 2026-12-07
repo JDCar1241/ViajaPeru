@@ -42,3 +42,15 @@ export const esTelefonoPeru = (v) => typeof v === 'string' && /^\d{9}$/.test(v);
 // Con código de país ("+51987654321"). La lista de países está en utils/paises.js
 // (idéntica a react-turismo/src/utils/paises.js).
 export const telefonoInternacionalValido = (t) => telefonoValido(t);
+
+// La base rechazó la reserva porque un pasajero ya está en otro viaje que se cruza en fechas
+// (supabase/30-pasajeros-sin-cruces.sql). detail = 'TIPO|DOCUMENTO|ID_RESERVA|CREADA_POR'.
+// El código de la otra reserva solo se muestra si es de la misma cuenta (o si quien reserva es personal).
+export function mensajeCrucePasajero(error, { usuarioId = null, personal = false } = {}) {
+  if (!/PASAJERO_CON_CRUCE/.test(error?.message || '')) return null;
+  const [tipo, doc, reservaId, creadaPor] = String(error.details || '').split('|');
+  const quien = doc ? `La persona con ${DOCUMENTOS[tipo]?.nombre || tipo} ${doc}` : 'Uno de los pasajeros';
+  const mostrarCodigo = reservaId && (personal || (usuarioId && creadaPor === usuarioId));
+  const cual = mostrarCodigo ? ` (reserva VP-${reservaId.padStart(6, '0')})` : '';
+  return `${quien} ya tiene otro viaje reservado en esas fechas${cual}. Una misma persona no puede estar en dos viajes que se cruzan.`;
+}

@@ -269,6 +269,27 @@ describe('HU-004 · Paso 2: completar la reserva', () => {
     assert.equal((await completar(completo())).status, 410);
   });
 
+  test('un pasajero que ya está en otro viaje en esas fechas: 409 y se dice quién', async () => {
+    bd.rpc('completar_reserva', {
+      data: null,
+      error: { message: 'PASAJERO_CON_CRUCE', code: 'P0001', details: `DNI|71234567|33|${cliente.id}` },
+    });
+    const r = await completar(completo());
+    assert.equal(r.status, 409);
+    assert.match(r.cuerpo.mensaje, /DNI 71234567 ya tiene otro viaje reservado en esas fechas \(reserva VP-000033\)/);
+  });
+
+  test('si el otro viaje es de OTRA cuenta no se revela su código de reserva', async () => {
+    bd.rpc('completar_reserva', {
+      data: null,
+      error: { message: 'PASAJERO_CON_CRUCE', code: 'P0001', details: 'PASAPORTE|AB123456|77|otra-cuenta' },
+    });
+    const r = await completar(completo());
+    assert.equal(r.status, 409);
+    assert.match(r.cuerpo.mensaje, /pasaporte AB123456 ya tiene otro viaje/);
+    assert.doesNotMatch(r.cuerpo.mensaje, /VP-|77/);
+  });
+
   test('el cliente que reserva debe ser mayor de edad', async () => {
     cuentaCliente(bd, cliente, { fecha_nacimiento: nacimientoConEdad(15) });
     const r = await completar(completo());

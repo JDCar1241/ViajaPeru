@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { supabase } from '../config/supabase.js';
 import { requiereSesion, fallo } from '../middlewares/auth.middleware.js';
-import { ROLES_CAJA } from '../utils/comunes.js';
+import { ROLES_CAJA, mensajeCrucePasajero } from '../utils/comunes.js';
 import { validarReserva, paraRpc } from '../validaciones/reservas.validacion.js';
 import { verificarPasajeros } from '../servicios/verificacion-documentos.js';
 import { pasajerosEnOtroViaje, mensajePasajerosEnOtroViaje } from '../servicios/pasajeros-viajes.js';
@@ -56,6 +56,8 @@ router.post('/', requiereSesion(ROLES_CAJA), async (req, res, next) => {
       if (m.includes('PAQUETE_INACTIVO')) return fallo(res, 409, 'Este paquete ya no está a la venta.');
       if (m.includes('TIPO_CAMBIO_NO_CONFIGURADO')) return fallo(res, 503, 'Configura el tipo de cambio para reservar paquetes en dólares.');
       if (m.includes('CLIENTE_MENOR')) return fallo(res, 400, 'El cliente que reserva debe ser mayor de edad.');
+      const cruce = mensajeCrucePasajero(error, { personal: true });
+      if (cruce) return fallo(res, 409, cruce);
       if (m.includes('DATOS_INVALIDOS') || error.code === '23514') return fallo(res, 400, 'Los datos de la reserva no son válidos.');
       throw error;
     }
