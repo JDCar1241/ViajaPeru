@@ -85,6 +85,11 @@ export default function Terminos() {
           <li>las <strong>salidas programadas</strong> con su fecha, hora y cupos disponibles.</li>
         </ul>
         <p>Lo que no figure como incluido en la página del paquete no forma parte del servicio contratado.</p>
+        <p>
+          <strong>Punto de encuentro y retorno:</strong> todos los paquetes empiezan y terminan en nuestra agencia
+          {e.direccion ? <>, <strong>{e.direccion}</strong></> : ''}. La hora de encuentro es la de la primera actividad del
+          itinerario de tu salida, y el viaje termina con la llegada a la agencia, a la hora de su última actividad.
+        </p>
       </section>
 
       <section id="compra" className="tarjeta">
@@ -151,7 +156,10 @@ export default function Terminos() {
             se aplica lo indicado para la no presentación.
           </li>
           <li>Llevar al viaje el documento de identidad vigente registrado en la reserva.</li>
-          <li>Presentarse en el punto y la hora de salida indicados. Si no te presentas, el servicio se considera prestado.</li>
+          <li>
+            Presentarse en nuestra agencia{e.direccion ? ` (${e.direccion})` : ''} a la hora de inicio de la salida, que es la de
+            la primera actividad de su itinerario. Si no te presentas, el servicio se considera prestado.
+          </li>
           <li>Leer el itinerario y la información importante del paquete antes de pagar.</li>
           <li>Seguir las indicaciones del guía y respetar las normas de los lugares visitados.</li>
           <li>Los menores de edad deben viajar acompañados por un adulto responsable.</li>
