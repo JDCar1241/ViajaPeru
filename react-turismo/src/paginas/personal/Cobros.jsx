@@ -138,7 +138,9 @@ function Devoluciones() {
                   <td>{d.cliente?.nombre}<br /><span className="muted">{d.cliente?.documento}{d.cliente?.telefono ? ` · ${d.cliente.telefono}` : ''}</span></td>
                   <td>{NOMBRE_METODO[d.metodo] || d.metodo}</td>
                   <td><strong>{soles(d.monto)}</strong></td>
-                  <td>{d.estado === 'Fallida' ? <span title={d.error || ''}>La pasarela no la aceptó</span> : 'Por entregar'}</td>
+                  <td>{d.estado === 'Fallida'
+                    ? <><strong className="dv-fallo">La pasarela no la aceptó</strong>{d.error && <><br /><span className="muted dv-motivo">Motivo: {d.error}</span></>}</>
+                    : 'Por entregar'}</td>
                   <td>
                     {d.automatica && (
                       <button className="btn sm sec" disabled={ocupado === d.id} onClick={() => accion(d, 'reintentar')}>Reintentar</button>

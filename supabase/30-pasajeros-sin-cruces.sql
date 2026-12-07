@@ -7,14 +7,19 @@
 --   Viaje = [fecha_inicio_viaje, fecha_fin) de la salida; sin fecha_fin se toma 1 día. Salidas canceladas no cuentan.
 --
 -- Se comprueba en la base (vale para la reserva online, la presencial y cualquier otra vía) cuando una reserva
--- pasa a Pendiente y cada vez que se le agregan acompañantes. Las reservas que ya existen no se tocan.
+-- pasa a Pendiente, cuando se le agregan acompañantes, cuando se reemplaza a un acompañante (A5, también en
+-- reservas Pagadas) y cuando cambia el titular (34). Marcar asistencia o pagar no se revisa. Las reservas que ya
+-- existen no se tocan. Se puede repetir sin problema.
 -- Error: PASAJERO_CON_CRUCE, con detail = 'TIPO|DOCUMENTO|ID_RESERVA_EN_CONFLICTO|CREADA_POR'.
 --
 -- Respaldo en la base de la regla A3 (el Backend ya avisa antes con pasajeros_en_otro_viaje, 29-...sql):
 -- cubre dos reservas simultáneas del mismo pasajero y cualquier otra vía de escritura.
 -- Ejecutar una vez en Supabase > SQL Editor (después de 29-cancelar-salida-edad-pasajeros.sql).
 
-create or replace function public.reserva_verificar_cruce_pasajeros(p_reserva_id bigint)
+drop function if exists public.reserva_verificar_cruce_pasajeros(bigint);
+
+-- p_docs: [{tipo, dni}] a revisar; NULL = todos los pasajeros de la reserva (titular + acompañantes)
+create or replace function public.reserva_verificar_cruce_pasajeros(p_reserva_id bigint, p_docs jsonb default null)
 returns void
 language plpgsql
 set search_path to 'public'
@@ -28,17 +33,19 @@ begin
   select s.fecha_inicio_viaje, coalesce(s.fecha_fin, s.fecha_inicio_viaje + interval '1 day')
     into v_inicio, v_fin
     from public.reservas r join public.salidas s on s.id = r.salida_id
-   where r.id = p_reserva_id and r.estado = 'Pendiente';
+   where r.id = p_reserva_id and r.estado in ('Pendiente', 'Pagada') and s.estado <> 'Cancelada';
   if not found then return; end if;
 
-  -- Pasajeros de esta reserva (titular + acompañantes), con el documento normalizado
   for v_doc in
     select distinct upper(trim(tipo)) as tipo, upper(trim(dni)) as dni from (
       select c.tipo_documento as tipo, c.dni
         from public.reservas r join public.clientes c on c.id = r.cliente_id
-       where r.id = p_reserva_id
+       where p_docs is null and r.id = p_reserva_id
       union all
-      select a.tipo_documento, a.dni from public.acompanantes a where a.reserva_id = p_reserva_id
+      select a.tipo_documento, a.dni from public.acompanantes a
+       where p_docs is null and a.reserva_id = p_reserva_id
+      union all
+      select d->>'tipo', d->>'dni' from jsonb_array_elements(coalesce(p_docs, '[]'::jsonb)) d
     ) p
     where coalesce(trim(dni), '') <> ''
     order by 1, 2   -- mismo orden en todas las transacciones: sin bloqueos cruzados
@@ -74,19 +81,25 @@ begin
 end;
 $$;
 
--- Reserva que pasa a Pendiente (online al completar; presencial al crearse)
+-- Reservas:
+--   * pasa a Pendiente (online al completar; presencial al crearse) -> todos sus pasajeros
+--   * cambia el titular de una reserva Pendiente o Pagada (cambiar_titular)  -> solo el titular nuevo
+--   Pendiente -> Pagada NO se revisa: pagar nunca debe fallar por esto.
 create or replace function public.reservas_sin_cruce_pasajeros()
 returns trigger
 language plpgsql
 set search_path to 'public'
 as $$
+declare
+  v_doc jsonb;
 begin
   if new.estado = 'Pendiente'
-     and (tg_op = 'INSERT'
-          or old.estado is distinct from new.estado
-          or old.cliente_id is distinct from new.cliente_id
-          or old.salida_id is distinct from new.salida_id) then
+     and (tg_op = 'INSERT' or old.estado is distinct from new.estado or old.salida_id is distinct from new.salida_id) then
     perform public.reserva_verificar_cruce_pasajeros(new.id);
+  elsif tg_op = 'UPDATE' and new.estado in ('Pendiente', 'Pagada') and old.cliente_id is distinct from new.cliente_id then
+    select jsonb_build_array(jsonb_build_object('tipo', c.tipo_documento, 'dni', c.dni)) into v_doc
+      from public.clientes c where c.id = new.cliente_id;
+    perform public.reserva_verificar_cruce_pasajeros(new.id, v_doc);
   end if;
   return null;
 end;
@@ -97,33 +110,61 @@ create trigger reservas_sin_cruce_pasajeros
   after insert or update of estado, cliente_id, salida_id on public.reservas
   for each row execute function public.reservas_sin_cruce_pasajeros();
 
--- Acompañantes agregados o cambiados (una sola comprobación por reserva y sentencia)
-create or replace function public.acompanantes_sin_cruce_pasajeros()
+-- Acompañantes agregados, o cuyo DOCUMENTO cambió (reemplazar_acompanante). Marcar asistencia u otros
+-- cambios que no tocan el documento no se revisan.
+create or replace function public.acompanantes_sin_cruce_ins()
 returns trigger
 language plpgsql
 set search_path to 'public'
 as $$
 declare
-  v_id bigint;
+  v record;
 begin
-  for v_id in select distinct reserva_id from nuevos loop
-    perform public.reserva_verificar_cruce_pasajeros(v_id);
+  for v in
+    select reserva_id, jsonb_agg(jsonb_build_object('tipo', tipo_documento, 'dni', dni)) as docs
+      from nuevos group by reserva_id
+  loop
+    perform public.reserva_verificar_cruce_pasajeros(v.reserva_id, v.docs);
   end loop;
   return null;
 end;
 $$;
 
+create or replace function public.acompanantes_sin_cruce_upd()
+returns trigger
+language plpgsql
+set search_path to 'public'
+as $$
+declare
+  v record;
+begin
+  for v in
+    select n.reserva_id, jsonb_agg(jsonb_build_object('tipo', n.tipo_documento, 'dni', n.dni)) as docs
+      from nuevos n join viejos o on o.id = n.id
+     where upper(trim(n.tipo_documento)) is distinct from upper(trim(o.tipo_documento))
+        or upper(trim(n.dni)) is distinct from upper(trim(o.dni))
+        or n.reserva_id is distinct from o.reserva_id
+     group by n.reserva_id
+  loop
+    perform public.reserva_verificar_cruce_pasajeros(v.reserva_id, v.docs);
+  end loop;
+  return null;
+end;
+$$;
+
+drop function if exists public.acompanantes_sin_cruce_pasajeros() cascade;
+
 drop trigger if exists acompanantes_sin_cruce_ins on public.acompanantes;
 create trigger acompanantes_sin_cruce_ins
   after insert on public.acompanantes
   referencing new table as nuevos
-  for each statement execute function public.acompanantes_sin_cruce_pasajeros();
+  for each statement execute function public.acompanantes_sin_cruce_ins();
 
 drop trigger if exists acompanantes_sin_cruce_upd on public.acompanantes;
 create trigger acompanantes_sin_cruce_upd
   after update on public.acompanantes
-  referencing new table as nuevos
-  for each statement execute function public.acompanantes_sin_cruce_pasajeros();
+  referencing old table as viejos new table as nuevos
+  for each statement execute function public.acompanantes_sin_cruce_upd();
 
 create index if not exists idx_acompanantes_documento on public.acompanantes (upper(trim(tipo_documento)), upper(trim(dni)));
 

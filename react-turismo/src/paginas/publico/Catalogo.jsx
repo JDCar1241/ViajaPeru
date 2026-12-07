@@ -80,7 +80,7 @@ export default function Catalogo() {
       {/* BARRA CELESTE DE FILTROS: Lugar, Fecha desde, Fecha hasta, Ordenar por y botón "Buscar" */}
       <form className="filtros" onSubmit={buscar} role="search">
         <label className="fld lg">Lugar
-          <input name="lugar" type="text" placeholder="Ej. Tarapoto" value={borrador.lugar} onChange={cambiar} />
+          <input name="lugar" type="text" placeholder="Ej. Huanchaco" value={borrador.lugar} onChange={cambiar} />
         </label>
         <label className="fld">Fecha desde
           <input name="fecha_desde" type="date" min={hoy()} value={borrador.fecha_desde} onChange={cambiar} />

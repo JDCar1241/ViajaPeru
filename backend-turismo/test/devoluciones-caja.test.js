@@ -2,7 +2,7 @@
 
 import { describe, test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { bd, ok, culqi, reiniciar, usuario, crearApp } from './apoyo/entorno.js';
+import { bd, ok, culqi, paypal, reiniciar, usuario, crearApp, ErrorPasarela } from './apoyo/entorno.js';
 
 const { default: devoluciones } = await import('../src/rutas/devoluciones.routes.js');
 
@@ -56,6 +56,34 @@ describe('Devoluciones en Caja', () => {
     const r = await pedir('POST', '/4/reintentar');
     assert.equal(r.status, 200);
     assert.deepEqual(culqi.reembolsar.llamadas[0][0], { cargoId: 'chr_abc', centimos: 40000 });
+  });
+
+  test('si PayPal rechaza el reembolso, Caja ve el motivo con el código real', async () => {
+    bd.tabla('devoluciones', (q) => (q.accion === 'select'
+      ? ok({ id: 5, metodo: 'PayPal', referencia: 'CAP123', monto: 375, moneda: 'USD', monto_moneda: 100, automatica: true, estado: 'Fallida' })
+      : ok(null)));
+    paypal.reembolsarCaptura.responder(async () => {
+      throw new ErrorPasarela('PayPal no está disponible en este momento.', { status: 422, problema: 'REFUND_FAILED_INSUFFICIENT_FUNDS' });
+    });
+    const r = await pedir('POST', '/5/reintentar');
+    const anotado = bd.consultas('devoluciones').find((q) => q.accion === 'update').valores;
+    assert.equal(anotado.estado, 'Fallida');
+    assert.equal(anotado.error, 'PayPal no está disponible en este momento. (REFUND_FAILED_INSUFFICIENT_FUNDS)');
+    assert.match(r.cuerpo.mensaje, /REFUND_FAILED_INSUFFICIENT_FUNDS/);
+  });
+
+  test('si PayPal dice que ese pago ya estaba devuelto (p. ej. a mano desde su panel), queda Devuelta', async () => {
+    bd.tabla('devoluciones', (q) => (q.accion === 'select'
+      ? ok({ id: 5, metodo: 'PayPal', referencia: 'CAP123', monto: 375, moneda: 'USD', monto_moneda: 100, automatica: true, estado: 'Fallida' })
+      : ok(null)));
+    paypal.reembolsarCaptura.responder(async () => {
+      throw new ErrorPasarela('Ese pago de PayPal ya fue devuelto por completo.', { status: 422, problema: 'CAPTURE_FULLY_REFUNDED' });
+    });
+    const r = await pedir('POST', '/5/reintentar');
+    assert.equal(r.status, 200);
+    const anotado = bd.consultas('devoluciones').find((q) => q.accion === 'update');
+    assert.equal(anotado.valores.estado, 'Devuelta');
+    assert.ok(anotado.filtros.some(([op, c, v]) => op === 'in' && c === 'estado' && v.includes('Fallida')));
   });
 
   test('una devolución en efectivo no se reintenta en la pasarela', async () => {

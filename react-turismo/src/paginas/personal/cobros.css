@@ -47,3 +47,6 @@
 /* Espacio entre columnas de la tabla de Cobros */
 main table th,main table td{padding-right:20px}
 main table th:last-child,main table td:last-child{padding-right:0}
+/* Devoluciones que la pasarela no aceptó: el motivo se lee sin pasar el mouse */
+.dv-fallo{color:var(--error)}
+.dv-motivo{display:inline-block;max-width:34ch;font-size:.85em;line-height:1.3;word-break:break-word}

@@ -14,6 +14,19 @@ const soles = (n) => Number(n).toLocaleString('es-PE', { style: 'currency', curr
 // Monto en céntimos de la moneda del cobro original (USD si se cobró en dólares)
 const centimosDe = (d) => Math.round(Number(d.moneda === 'USD' ? d.monto_moneda ?? d.monto : d.monto) * 100);
 
+// Motivo que queda anotado en una devolución Fallida (lo ve Caja): el mensaje y, si lo hay, el código real de
+// la pasarela (PayPal: details[0].issue / name; Culqi: merchant_message o código).
+export function motivoFallo(e) {
+  const d = e?.detalle;
+  let codigo = '';
+  if (typeof d === 'string') codigo = d;
+  else if (d?.sin_respuesta) codigo = 'la pasarela no respondió';
+  else if (d) codigo = d.problema || d.merchant_message || d.code || d.type || (d.status ? `HTTP ${d.status}` : '');
+  const base = e?.message || 'La pasarela rechazó el reembolso';
+  const texto = codigo && !base.includes(codigo) ? `${base} (${codigo})` : base;
+  return texto.slice(0, 300);
+}
+
 // Hace el reembolso en la pasarela. Devuelve el id del reembolso.
 async function reembolsarEnPasarela(d) {
   if (d.metodo === 'PayPal') {
@@ -36,15 +49,12 @@ export async function procesarDevoluciones(lista, usuarioId = null) {
       cambios = { estado: 'Devuelta', referencia_devolucion: idReembolso, error: null, procesada_en: new Date().toISOString(), procesada_por: usuarioId };
     } catch (e) {
       console.error(`Devolución ${d.id}: la pasarela no la aceptó.`, e.detalle || e.message || e);
-      const codigo = e.detalle?.problema || e.detalle?.merchant_message || e.detalle?.user_message || null;
-      if (codigo === 'CAPTURE_FULLY_REFUNDED') {
+      if (e?.detalle?.problema === 'CAPTURE_FULLY_REFUNDED') {
         // Ya estaba devuelto (por ejemplo, desde el panel de PayPal): no hay nada que reintentar
         cambios = { estado: 'Devuelta', referencia_devolucion: 'Ya estaba devuelto en PayPal', error: null,
           procesada_en: new Date().toISOString(), procesada_por: usuarioId };
       } else {
-        const texto = `${e.message || 'La pasarela rechazó el reembolso'}${codigo ? ` [${codigo}]` : ''}` +
-          `${e.detalle?.debug_id ? ` (debug_id ${e.detalle.debug_id})` : ''}`;
-        cambios = { estado: 'Fallida', error: texto.slice(0, 300) };
+        cambios = { estado: 'Fallida', error: motivoFallo(e) };
       }
     }
     // Pendiente o Fallida (un reintento parte de Fallida): nunca se pisa una Devuelta
