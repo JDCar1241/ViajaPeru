@@ -1,6 +1,6 @@
 // A4 · Devoluciones de dinero MANUALES (supabase/36-devoluciones-manuales.sql).
 // Cuando ViajaPerú cancela por una decisión de la empresa, el dinero se devuelve por el mismo medio de pago en un plazo
-// aproximado de 15 días hábiles. La gerencia (o caja) hace la devolución y la marca aquí; el cliente recibe un correo.
+// máximo de 15 días hábiles. La gerencia (o caja) hace la devolución y la marca aquí; el cliente recibe un correo.
 
 import { describe, test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -33,7 +33,7 @@ describe('Devoluciones (las hace la gerencia y las marca)', () => {
     assert.equal((await pedir('GET', '/', undefined, usuario('Administrador').token)).status, 200);
   });
 
-  test('lista las pendientes con el contratante (quien pagó) y la fecha límite aproximada', async () => {
+  test('lista las pendientes con el contratante (quien pagó) y la fecha límite', async () => {
     bd.tabla('devoluciones', ok([{ id: 3, reserva_id: 15, metodo: 'PayPal', monto: '100.00', moneda: 'USD', monto_moneda: '27.00',
       estado: 'Pendiente', creado_en: '2026-12-07T15:00:00Z' }]));
     const r = await pedir('GET', '/');

@@ -735,7 +735,7 @@ describe('Cancelar una salida (A1)', () => {
     assert.match(r.cuerpo.mensaje, /fuerza mayor o una decisión de la empresa/);
   });
 
-  test('por decisión de la empresa: el dinero se devolverá en ~15 días hábiles (todo queda pendiente en Devoluciones) y va la nota de crédito', async () => {
+  test('por decisión de la empresa: el dinero se devolverá en un plazo máximo de 15 días hábiles (todo queda pendiente en Devoluciones) y va la nota de crédito', async () => {
     bd.rpc('cancelar_salida', ok({
       salida_id: 50, paquete: 'Machu Picchu Clásico', fecha_inicio_viaje: `${Y}-03-10T11:30:00Z`, motivo_tipo: 'Empresa',
       avisos: [
@@ -761,8 +761,8 @@ describe('Cancelar una salida (A1)', () => {
 
     const [[mail]] = correo.enviarCorreo.llamadas;
     assert.match(mail.html, /Te devolveremos <strong>S\/\s*400\.00<\/strong> a tu tarjeta/);
-    assert.match(mail.html, /plazo aproximado de <strong>15 días hábiles<\/strong>/);
-    assert.match(mail.html, /en <strong>efectivo<\/strong> en un plazo aproximado/);
+    assert.match(mail.html, /plazo máximo de <strong>15 días hábiles<\/strong>/);
+    assert.match(mail.html, /en <strong>efectivo<\/strong> en un plazo máximo/);
     assert.match(mail.html, /saldo a favor .*volvió a tu saldo/);
     assert.equal(mail.adjuntos[0].nombre, 'nota-credito-BC01-00000001.pdf');
   });

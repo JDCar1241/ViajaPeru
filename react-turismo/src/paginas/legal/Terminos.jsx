@@ -93,7 +93,7 @@ export default function Terminos() {
         <p>
           <strong>Mínimo de viajeros:</strong> algunas salidas indican en la página del paquete un mínimo de viajeros para
           realizarse. Si al cierre de la inscripción no se alcanza, {e.nombre} puede cancelarla; como es una decisión nuestra, te
-          avisamos por correo y te <strong>devolvemos tu dinero</strong> por el mismo medio con que pagaste, en un plazo aproximado
+          avisamos por correo y te <strong>devolvemos tu dinero</strong> por el mismo medio con que pagaste, en un plazo máximo
           de 15 días hábiles.
         </p>
       </section>

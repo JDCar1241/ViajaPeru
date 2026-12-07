@@ -87,7 +87,7 @@ export default function Cobros() {
 // ---------------------------------------------
 // A4 · DEVOLUCIONES DE DINERO (ViajaPerú canceló por una decisión de la empresa: supabase/36-devoluciones-manuales.sql)
 // Ya no hay reembolsos automáticos: la gerencia (o caja) devuelve el dinero por el MISMO medio con que se pagó, en un
-// plazo aproximado de 15 días hábiles, y aquí lo marca como devuelto (con el n.º de operación o una nota). Al marcarla,
+// plazo máximo de 15 días hábiles, y aquí lo marca como devuelto (con el n.º de operación o una nota). Al marcarla,
 // el cliente recibe un correo. "Ver devueltas" muestra el historial.
 // ---------------------------------------------
 const NOMBRE_METODO = { Efectivo: 'Efectivo', Tarjeta: 'Tarjeta (Culqi)', QR: 'Yape (Culqi)', PayPal: 'PayPal' };
@@ -133,7 +133,7 @@ function Devoluciones() {
     <>
       <p className="muted">
         Dinero que ViajaPerú debe devolver por cancelaciones de la empresa, por el <strong>mismo medio con que se pagó</strong>,
-        en un plazo aproximado de <strong>15 días hábiles</strong>. Haz la devolución (desde el panel de Culqi o PayPal, o en
+        en un plazo máximo de <strong>15 días hábiles</strong>. Haz la devolución (desde el panel de Culqi o PayPal, o en
         efectivo en la oficina) y márcala aquí: el cliente recibe un correo.
       </p>
       <div className="cb-tabs">

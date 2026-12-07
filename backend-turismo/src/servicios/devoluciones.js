@@ -15,7 +15,7 @@ const soles = (n) => Number(n).toLocaleString('es-PE', { style: 'currency', curr
 // Las devoluciones recién creadas quedan pendientes: no se llama a ninguna pasarela
 export const procesarDevoluciones = async (lista) => (lista || []).map((d) => ({ ...d, estado: d.estado || 'Pendiente' }));
 
-// Fecha aproximada de devolución: 15 días hábiles (lunes a viernes) desde la cancelación, en hora de Lima
+// Fecha límite de devolución: 15 días hábiles (lunes a viernes) desde la cancelación, en hora de Lima
 export function fechaLimiteDevolucion(desde, dias = DIAS_HABILES_DEVOLUCION) {
   const d = new Date(new Date(desde).getTime() - 5 * 3_600_000); // a Lima
   let quedan = dias;
@@ -41,12 +41,12 @@ export function textoDevolucion(aviso, devoluciones = aviso.devoluciones || []) 
   const parrafos = [];
   for (const d of devoluciones) {
     if (d.metodo === 'Efectivo') {
-      parrafos.push(`Te devolveremos <strong>${soles(d.monto)}</strong> en <strong>efectivo</strong> en un plazo aproximado de ` +
+      parrafos.push(`Te devolveremos <strong>${soles(d.monto)}</strong> en <strong>efectivo</strong> en un plazo máximo de ` +
         `<strong>${DIAS_HABILES_DEVOLUCION} días hábiles</strong>: te avisaremos por correo cuando puedas recogerlo en nuestra ` +
         'oficina con tu documento de identidad.');
     } else {
       parrafos.push(`Te devolveremos <strong>${soles(d.monto)}</strong> a ${NOMBRE_METODO[d.metodo] || 'tu medio de pago'}, ` +
-        `el mismo medio con que pagaste, en un plazo aproximado de <strong>${DIAS_HABILES_DEVOLUCION} días hábiles</strong>. ` +
+        `el mismo medio con que pagaste, en un plazo máximo de <strong>${DIAS_HABILES_DEVOLUCION} días hábiles</strong>. ` +
         'Te avisaremos por correo cuando lo hagamos.');
     }
   }

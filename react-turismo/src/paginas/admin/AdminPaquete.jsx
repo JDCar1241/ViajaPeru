@@ -462,7 +462,7 @@ function Texto({ etiqueta, valor, error, ayuda, ...props }) {
 // A4 · TIPO DE MOTIVO cuando ViajaPerú cancela o cambia una salida: decide cómo se devuelve a los clientes
 const TIPOS_MOTIVO = [
   ['FuerzaMayor', 'Fuerza mayor', 'Clima, huaico, cierre de vías, autoridades, huelga. Lo pagado vuelve al 100% como saldo a favor para otro paquete.'],
-  ['Empresa', 'Decisión de la empresa', 'No se alcanzó el mínimo, falta de guía o transporte, proveedor, error de programación. Se devuelve el dinero por el medio con que se pagó, en unos 15 días hábiles (lo marcas en Caja > Devoluciones).'],
+  ['Empresa', 'Decisión de la empresa', 'No se alcanzó el mínimo, falta de guía o transporte, proveedor, error de programación. Se devuelve el dinero por el medio con que se pagó, en un plazo máximo de 15 días hábiles (lo marcas en Caja > Devoluciones).'],
 ];
 
 function TipoMotivo({ valor, onChange, nombre }) {
@@ -1275,7 +1275,7 @@ function CambioForzado({ s, ocupado, accion, onCerrar }) {
           {soloTexto
             ? 'Si de verdad solo cambia un texto, no podrán cancelar fuera del plazo normal.'
             : tipo === 'Empresa'
-              ? 'Quienes ya pagaron podrán cancelar hasta el inicio del viaje y recibir su dinero por el mismo medio de pago (en unos 15 días hábiles).'
+              ? 'Quienes ya pagaron podrán cancelar hasta el inicio del viaje y recibir su dinero por el mismo medio de pago (en un plazo máximo de 15 días hábiles).'
               : 'Quienes ya pagaron podrán cancelar hasta el inicio del viaje y recibir el 100% como saldo a favor para otro paquete.'}
         </p>
       </Confirmar>

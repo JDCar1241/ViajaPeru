@@ -8,7 +8,7 @@ import { fechaLimiteDevolucion, NOMBRE_METODO, DIAS_HABILES_DEVOLUCION } from '.
 
 // A4 · Devoluciones de dinero que hace la gerencia (supabase/30-devoluciones-notas-credito.sql y 36-devoluciones-manuales.sql).
 // Cuando ViajaPerú cancela por una decisión de la empresa, el dinero se devuelve por el mismo medio con que se pagó
-// (tarjeta, Yape, PayPal o efectivo) en un plazo aproximado de 15 días hábiles. Cada devolución queda aquí "Pendiente"
+// (tarjeta, Yape, PayPal o efectivo) en un plazo máximo de 15 días hábiles. Cada devolución queda aquí "Pendiente"
 // hasta que la gerencia (o caja) la hace y la marca como devuelta: en ese momento se avisa al cliente por correo.
 //
 //   GET  /api/devoluciones?estado=Pendiente|Fallida|Devuelta|abiertas   (por defecto: abiertas = Pendiente + Fallida)

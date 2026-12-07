@@ -777,7 +777,7 @@ export default function MiReserva() {
                             <p>
                               Si el cambio no te conviene, puedes cancelar tu reserva hasta el inicio del viaje:{' '}
                               {reserva.cancelacion_por_cambio.forma === 'Dinero'
-                                ? <>te <strong>devolvemos tu dinero</strong> por el mismo medio con que pagaste, en un plazo aproximado de 15 días hábiles.</>
+                                ? <>te <strong>devolvemos tu dinero</strong> por el mismo medio con que pagaste, en un plazo máximo de 15 días hábiles.</>
                                 : <>te devolvemos el <strong>100% como saldo a favor para otro paquete</strong>.</>}
                             </p>
                             <p>
@@ -1413,7 +1413,7 @@ export default function MiReserva() {
           <p>Vas a cancelar la reserva <strong>{reserva.codigo}</strong> porque ViajaPerú cambió tu salida.</p>
           <p>
             {reserva.cancelacion_por_cambio.forma === 'Dinero'
-              ? <>Te devolveremos <strong>tu dinero</strong> por el mismo medio con que pagaste, en un plazo aproximado de 15 días hábiles (lo pagado con saldo a favor vuelve a tu saldo al instante). Te enviamos la nota de crédito por correo.</>
+              ? <>Te devolveremos <strong>tu dinero</strong> por el mismo medio con que pagaste, en un plazo máximo de 15 días hábiles (lo pagado con saldo a favor vuelve a tu saldo al instante). Te enviamos la nota de crédito por correo.</>
               : <>Te acreditamos el <strong>100% de lo que pagaste como saldo a favor para otro paquete</strong>. El saldo no es canjeable por dinero.</>}
           </p>
           <p>Esta acción no se puede deshacer.</p>

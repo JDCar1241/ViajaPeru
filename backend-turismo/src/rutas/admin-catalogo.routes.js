@@ -871,7 +871,7 @@ async function cancelarSalidaYAvisar(id, motivo, motivoTipo, usuarioId) {
 }
 
 const comoSeDevolvio = (motivoTipo) => (motivoTipo === 'Empresa'
-  ? 'su dinero se devolverá por el mismo medio de pago en un plazo aproximado de 15 días hábiles'
+  ? 'su dinero se devolverá por el mismo medio de pago en un plazo máximo de 15 días hábiles'
   : 'lo pagado volvió al 100% como saldo a favor');
 
 router.post('/salidas/:id/cancelar', async (req, res, next) => {
@@ -1038,7 +1038,7 @@ function correoCambio(d, aviso, motivo) {
             ? `<p>Es una corrección del texto del itinerario: las fechas, las horas y las actividades no cambian.</p>`
             : d.motivo_tipo === 'Empresa'
               ? `<p>Si el cambio no te conviene, puedes cancelar tu reserva desde <strong>"Mis reservas"</strong> hasta el inicio del
-                 viaje y te <strong>devolvemos tu dinero</strong> por el mismo medio con que pagaste, en un plazo aproximado de 15 días hábiles.</p>`
+                 viaje y te <strong>devolvemos tu dinero</strong> por el mismo medio con que pagaste, en un plazo máximo de 15 días hábiles.</p>`
               : `<p>Si el cambio no te conviene, puedes cancelar tu reserva desde <strong>"Mis reservas"</strong> hasta el inicio del
                  viaje y te devolvemos el <strong>100% de lo que pagaste como saldo a favor para otro paquete</strong>.</p>`}
         <p>Si tienes dudas, responde a este correo o comunícate con nosotros. Lamentamos las molestias.</p>

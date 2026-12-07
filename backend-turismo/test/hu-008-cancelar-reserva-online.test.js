@@ -219,7 +219,7 @@ describe('A4 · Cancelar porque ViajaPerú cambió la salida (sin el límite de 
     assert.match(correo.enviarCorreo.llamadas[0][0].html, /saldo a favor para otro paquete/);
   });
 
-  test('decisión de la empresa: se le devolverá el dinero a su tarjeta en ~15 días hábiles', async () => {
+  test('decisión de la empresa: se le devolverá el dinero a su tarjeta en un plazo máximo de 15 días hábiles', async () => {
     bd.rpc('cancelar_por_cambio', ok({
       reserva_id: 15, codigo: 'VP-000015', estado_anterior: 'Pagada', forma: 'Dinero', saldo_acreditado: 0, monto_devuelto: 350,
       devoluciones: [{ id: 9, metodo: 'Tarjeta', referencia: 'chr_x', monto: 350, moneda: 'PEN', automatica: false }],

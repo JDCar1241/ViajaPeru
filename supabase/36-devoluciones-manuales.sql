@@ -4,7 +4,7 @@
 --
 --   Cuando ViajaPerú cancela por una DECISIÓN DE LA EMPRESA (o el cliente cancela porque la empresa cambió su salida),
 --   el dinero ya NO se reembolsa automáticamente en Culqi o PayPal. Cada devolución queda "Pendiente" en Caja >
---   Devoluciones; la gerencia (o caja) la hace por el mismo medio de pago, en un plazo aproximado de 15 días hábiles,
+--   Devoluciones; la gerencia (o caja) la hace por el mismo medio de pago, en un plazo máximo de 15 días hábiles,
 --   y la marca como devuelta (el Backend avisa al cliente por correo). Lo pagado con saldo a favor vuelve al saldo, igual
 --   que antes, y la nota de crédito se emite igual.
 
