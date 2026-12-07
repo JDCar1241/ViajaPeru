@@ -3,12 +3,14 @@
 // ventajas y franja azul final. Estilos en estilos/styles.css (sección "Inicio").
 // =====================================================================================
 
-// Tarjetas de color de "Destinos para empezar": nombre (n), descripción (d) y color de fondo (c)
+// Tarjetas de color de "Destinos para empezar" (tours de un día en La Libertad): nombre (n), descripción (d),
+// color de fondo (c) y texto que se busca en el catálogo (q: está en el nombre o el destino de algún paquete, sin tildes)
 const DESTINOS = [
-  { n: 'Cusco', d: 'Valle Sagrado y Machu Picchu', c: '#0A2540' },
-  { n: 'Tarapoto', d: 'Cataratas y selva alta', c: '#1456D6' },
-  { n: 'Arequipa', d: 'Cañón del Colca y centro histórico', c: '#0E6BA8' },
-  { n: 'Paracas', d: 'Costa, islas y desierto', c: '#274690' },
+  { n: 'Trujillo', d: 'Centro histórico, marinera y caballos de paso', c: '#0A2540', q: 'Trujillo' },
+  { n: 'Huanchaco', d: 'Chan Chan y caballitos de totora', c: '#1456D6', q: 'Huanchaco' },
+  { n: 'Moche', d: 'Huacas del Sol y de la Luna', c: '#0E6BA8', q: 'Moche' },
+  { n: 'El Brujo', d: 'La Señora de Cao y la Huaca Cao Viejo', c: '#274690', q: 'Brujo' },
+  { n: 'Chicama', d: 'Puerto Malabrigo, surf y Pacasmayo', c: '#123E73', q: 'Chicama' },
 ];
 // Tres columnas de "Viaja tranquilo con ViajaPeru": [título, texto]
 const VENTAJAS = [
@@ -61,18 +63,18 @@ export default function Inicio() {
       <div className="wrap">
         {/* BUSCADOR blanco flotante: "¿A dónde quieres ir?", "Desde", "Hasta" y botón "Buscar paquetes" */}
         <form className="buscador" onSubmit={buscar} role="search">
-          <label className="fld lg">¿A dónde quieres ir?<input name="lugar" type="text" placeholder="Ej. Tarapoto" /></label>
+          <label className="fld lg">¿A dónde quieres ir?<input name="lugar" type="text" placeholder="Ej. Huanchaco" /></label>
           <label className="fld">Desde<input name="fecha_desde" type="date" min={hoy()} /></label>
           <label className="fld">Hasta<input name="fecha_hasta" type="date" min={hoy()} /></label>
           <button className="btn" type="submit">Buscar paquetes</button>
         </form>
 
-        {/* "Destinos para empezar": tarjetas de color (Cusco, Tarapoto, Arequipa, Paracas) que abren el catálogo filtrado */}
+        {/* "Destinos para empezar": tarjetas de color (Trujillo, Huanchaco, Moche, El Brujo, Chicama) que abren el catálogo filtrado */}
         <section className="sec">
           <h2 className="h2">Destinos para empezar</h2>
           <div className="destinos">
             {DESTINOS.map((x) => (
-              <a key={x.n} className="destino" style={{ background: x.c }} href={`#/paquetes?lugar=${encodeURIComponent(x.n)}`}>
+              <a key={x.n} className="destino" style={{ background: x.c }} href={`#/paquetes?lugar=${encodeURIComponent(x.q)}`}>
                 <strong>{x.n}</strong>
                 <span>{x.d}</span>
               </a>
