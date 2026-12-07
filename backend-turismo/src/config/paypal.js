@@ -79,6 +79,13 @@ function mensajeUsuario(problema) {
   if (problema === 'ORDER_NOT_APPROVED') return 'Aún no aprobaste el pago en la ventana de PayPal.';
   if (problema === 'ORDER_ALREADY_CAPTURED') return 'Este pago de PayPal ya fue procesado.';
   if (problema === 'PAYER_ACTION_REQUIRED') return 'PayPal necesita que completes un paso más en su ventana.';
+  // Reembolsos (los ve Caja en Devoluciones)
+  if (problema === 'REFUND_FAILED_INSUFFICIENT_FUNDS') {
+    return 'La cuenta de PayPal de ViajaPerú no tiene saldo disponible para devolver ese monto: agrega fondos o vincula una tarjeta o cuenta bancaria en PayPal y vuelve a intentarlo.';
+  }
+  if (problema === 'CAPTURE_FULLY_REFUNDED') return 'Ese pago de PayPal ya fue devuelto por completo.';
+  if (problema === 'REFUND_TIME_LIMIT_EXCEEDED') return 'PayPal ya no permite devolver este pago (pasó el plazo de reembolso).';
+  if (problema === 'REFUND_AMOUNT_EXCEEDED') return 'El monto a devolver supera lo que queda por reembolsar de ese pago.';
   return 'PayPal no pudo procesar el pago.';
 }
 

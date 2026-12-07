@@ -2,7 +2,7 @@
 
 import { describe, test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { bd, ok, culqi, reiniciar, usuario, crearApp } from './apoyo/entorno.js';
+import { bd, ok, culqi, paypal, reiniciar, usuario, crearApp, ErrorPasarela } from './apoyo/entorno.js';
 
 const { default: devoluciones } = await import('../src/rutas/devoluciones.routes.js');
 
@@ -56,6 +56,20 @@ describe('Devoluciones en Caja', () => {
     const r = await pedir('POST', '/4/reintentar');
     assert.equal(r.status, 200);
     assert.deepEqual(culqi.reembolsar.llamadas[0][0], { cargoId: 'chr_abc', centimos: 40000 });
+  });
+
+  test('si PayPal rechaza el reembolso, Caja ve el motivo con el código real', async () => {
+    bd.tabla('devoluciones', (q) => (q.accion === 'select'
+      ? ok({ id: 5, metodo: 'PayPal', referencia: 'CAP123', monto: 375, moneda: 'USD', monto_moneda: 100, automatica: true, estado: 'Fallida' })
+      : ok(null)));
+    paypal.reembolsarCaptura.responder(async () => {
+      throw new ErrorPasarela('PayPal no está disponible en este momento.', { status: 422, problema: 'CAPTURE_FULLY_REFUNDED' });
+    });
+    const r = await pedir('POST', '/5/reintentar');
+    const anotado = bd.consultas('devoluciones').find((q) => q.accion === 'update').valores;
+    assert.equal(anotado.estado, 'Fallida');
+    assert.equal(anotado.error, 'PayPal no está disponible en este momento. (CAPTURE_FULLY_REFUNDED)');
+    assert.match(r.cuerpo.mensaje, /CAPTURE_FULLY_REFUNDED/);
   });
 
   test('una devolución en efectivo no se reintenta en la pasarela', async () => {

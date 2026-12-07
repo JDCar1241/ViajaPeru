@@ -14,6 +14,19 @@ const soles = (n) => Number(n).toLocaleString('es-PE', { style: 'currency', curr
 // Monto en céntimos de la moneda del cobro original (USD si se cobró en dólares)
 const centimosDe = (d) => Math.round(Number(d.moneda === 'USD' ? d.monto_moneda ?? d.monto : d.monto) * 100);
 
+// Motivo que queda anotado en una devolución Fallida (lo ve Caja): el mensaje y, si lo hay, el código real de
+// la pasarela (PayPal: details[0].issue / name; Culqi: merchant_message o código).
+export function motivoFallo(e) {
+  const d = e?.detalle;
+  let codigo = '';
+  if (typeof d === 'string') codigo = d;
+  else if (d?.sin_respuesta) codigo = 'la pasarela no respondió';
+  else if (d) codigo = d.problema || d.merchant_message || d.code || d.type || (d.status ? `HTTP ${d.status}` : '');
+  const base = e?.message || 'La pasarela rechazó el reembolso';
+  const texto = codigo && !base.includes(codigo) ? `${base} (${codigo})` : base;
+  return texto.slice(0, 300);
+}
+
 // Hace el reembolso en la pasarela. Devuelve el id del reembolso.
 async function reembolsarEnPasarela(d) {
   if (d.metodo === 'PayPal') {
@@ -36,7 +49,7 @@ export async function procesarDevoluciones(lista, usuarioId = null) {
       cambios = { estado: 'Devuelta', referencia_devolucion: idReembolso, error: null, procesada_en: new Date().toISOString(), procesada_por: usuarioId };
     } catch (e) {
       console.error(`Devolución ${d.id}: la pasarela no la aceptó.`, e.detalle || e.message || e);
-      cambios = { estado: 'Fallida', error: String(e.message || 'La pasarela rechazó el reembolso').slice(0, 300) };
+      cambios = { estado: 'Fallida', error: motivoFallo(e) };
     }
     const { error } = await supabase.from('devoluciones').update(cambios).eq('id', d.id).eq('estado', d.estado || 'Pendiente');
     if (error) console.error(`Devolución ${d.id}: no se pudo anotar el resultado.`, error.message);
