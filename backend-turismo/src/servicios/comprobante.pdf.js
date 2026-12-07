@@ -68,6 +68,8 @@ export async function generarPdf(c) {
       ...(r.forma_pago ? [['Forma de pago', r.forma_pago]] : []),
       ...(r.tipo_cambio ? [['Tipo de cambio', `S/ ${r.tipo_cambio.toFixed(3)}`]] : []),
       ['Código de reserva', r.codigo_reserva || '—'],
+      // A4 · Nota de crédito: comprobante que anula y motivo (catálogo 09 de SUNAT)
+      ...(r.nota ? [['Doc. que modifica', r.nota.documento_modificado], ['Motivo', `${r.nota.motivo_codigo} - Anulación de la operación`]] : []),
     ];
     const yCaja = y;
     const fila = (pares, x, w) => {
@@ -147,6 +149,10 @@ export async function generarPdf(c) {
     r.pasajeros.forEach((p, i) => {
       doc.text(`${i + 1}. ${p.nombre}${p.titular ? ' (titular)' : ''} - ${p.documento}`, X + 6, doc.y + 1, { width: TX - X - 22 });
     });
+    if (r.nota) {
+      doc.font('Helvetica-Bold').text('Sustento de la nota de crédito:', X, doc.y + 4, { width: TX - X - 16 });
+      doc.font('Helvetica').text(r.nota.motivo, X + 6, doc.y + 1, { width: TX - X - 22 });
+    }
     const yObs = doc.y;
 
     const filasTotal = [

@@ -4,8 +4,10 @@ import { ACTUALIZADO, DatosVendedor } from './Terminos.jsx';
 
 // Pantalla "POLÍTICA DE CAMBIOS, CANCELACIONES Y DEVOLUCIONES" (#/cancelaciones, enlace del pie). Estilos en legal.css.
 // Encabezado, tres recuadros de resumen en fila y 5 secciones numeradas en recuadros blancos.
-// Debe coincidir con lo que hace el sistema (portal-cliente.routes.js · cancelar):
-// solo reservas pagadas, hasta 24 h antes, 100% como saldo a favor. Nunca se devuelve dinero.
+// Debe coincidir con lo que hace el sistema:
+//   el cliente cancela (portal-cliente.routes.js · cancelar): solo pagadas, hasta 24 h antes, 100% como saldo a favor;
+//   ViajaPerú cancela o cambia la salida (A4, supabase/30-devoluciones-notas-credito.sql): fuerza mayor -> saldo;
+//   decisión de la empresa -> devolución del dinero por el medio de pago, con nota de crédito.
 export default function Cancelaciones() {
   const e = useEmpresa();
 
@@ -24,7 +26,7 @@ export default function Cancelaciones() {
       <div className="legal__resumen">
         <div>
           <strong>Más de 24 horas antes</strong>
-          <span>Cancelas desde Mis reservas y recibes el 100% como saldo a favor, sin penalidad.</span>
+          <span>Cancelas desde Mis reservas y recibes el 100% como saldo a favor para otro paquete, sin penalidad.</span>
         </div>
         <div>
           <strong>24 horas o menos</strong>
@@ -32,14 +34,15 @@ export default function Cancelaciones() {
         </div>
         <div>
           <strong>Si {e.nombre} cancela</strong>
-          <span>Recibes el 100% como saldo a favor para reservar otra salida.</span>
+          <span>Por fuerza mayor: 100% como saldo a favor para otro paquete. Por decisión nuestra: te devolvemos tu dinero.</span>
         </div>
       </div>
 
       <p>
-        En {e.nombre} <strong>no se devuelve dinero</strong>: lo que corresponda devolver se acredita como{' '}
-        <strong>saldo a favor</strong>, un crédito en soles que queda en tu cuenta y se usa para pagar reservas dentro de
-        esta web.
+        Cuando cancelas tú, o cuando cancelamos por fuerza mayor, lo que corresponda se acredita como{' '}
+        <strong>saldo a favor para otro paquete</strong>: un crédito en soles que queda en tu cuenta y se usa para pagar
+        reservas dentro de esta web; <strong>no es dinero en efectivo</strong>. Solo cuando la cancelación o el cambio es
+        por una <strong>decisión de {e.nombre}</strong> te devolvemos el dinero.
       </p>
 
       {/* Secciones 1 a 5 en recuadros blancos (el título de cada una está en su <h2>) */}
@@ -51,8 +54,8 @@ export default function Cancelaciones() {
             salida, desde <a href="#/mis-reservas">Mis reservas</a> con el botón "Cancelar reserva".
           </li>
           <li>
-            Se te acredita el <strong>100% del importe pagado como saldo a favor</strong>, sin penalidades. Te enviamos la
-            confirmación por correo.
+            Se te acredita el <strong>100% del importe pagado como saldo a favor para otro paquete</strong>, sin penalidades.
+            Te enviamos la confirmación por correo.
           </li>
           <li>
             El saldo a favor no vence y puedes usarlo, total o parcialmente, para pagar cualquier otra reserva en{' '}
@@ -86,12 +89,27 @@ export default function Cancelaciones() {
       <section className="tarjeta">
         <h2>3. Si {e.nombre} cancela o cambia la salida</h2>
         <p>
-          Si cancelamos una salida (por ejemplo, por fenómenos naturales, cierre de vías, disposiciones de las autoridades
-          o porque no se alcanzó el mínimo de viajeros), te avisamos por correo y te acreditamos el{' '}
-          <strong>100% de lo pagado como saldo a favor</strong>, sin importar cuánto falte para la salida.
+          Podemos cancelar una salida o cambiar su fecha, su hora o su itinerario en cualquier momento antes del viaje,
+          siempre con un motivo que te enviamos por correo. Lo que recibes depende de quién causó el cambio:
         </p>
+        <ul>
+          <li>
+            <strong>Fuerza mayor</strong> (fenómenos naturales, huaicos, cierre de vías, disposiciones de las autoridades,
+            huelgas): te acreditamos el <strong>100% de lo pagado como saldo a favor para otro paquete</strong>.
+          </li>
+          <li>
+            <strong>Decisión de {e.nombre}</strong> (por ejemplo, no se alcanzó el mínimo de viajeros o un problema con
+            nuestros proveedores): te <strong>devolvemos tu dinero por el mismo medio con que pagaste</strong>. A tu tarjeta,
+            Yape o PayPal se devuelve al instante (tu banco puede tardar algunos días en reflejarlo); si pagaste en efectivo, lo
+            recibes en nuestra oficina. Te enviamos por correo la <strong>nota de crédito</strong> que anula tu comprobante. Lo
+            que hayas pagado con saldo a favor vuelve a tu saldo.
+          </li>
+        </ul>
         <p>
-          Lo mismo aplica si cambiamos la fecha de salida y la nueva fecha no te conviene.
+          Si <strong>cambiamos</strong> la fecha, la hora o el itinerario de tu salida después de que reservaste y el cambio no
+          te conviene, puedes cancelar desde <a href="#/mis-reservas">Mis reservas</a> <strong>hasta el inicio del
+          viaje</strong>, aunque falten menos de 24 horas, y recibes lo mismo que si nosotros hubiéramos cancelado. No aplica a
+          una corrección de texto que no cambia las fechas, las horas ni las actividades.
         </p>
       </section>
 
@@ -105,7 +123,7 @@ export default function Cancelaciones() {
             el comprobante de la compra de donde salió; su importe total es lo que pagas en ese momento. Por eso el saldo que
             vino de una boleta se usa con boleta, y el que vino de una factura, con factura al mismo RUC.
           </li>
-          <li>No vence, no es canjeable por dinero en efectivo y no es transferible a otra persona.</li>
+          <li>Es para comprar otro paquete: no vence, no es canjeable por dinero en efectivo y no es transferible a otra persona.</li>
           <li>
             Si por un error de la pasarela se te cobró dos veces o un importe distinto al de tu reserva, ese cobro indebido
             sí se anula y se devuelve a tu tarjeta.

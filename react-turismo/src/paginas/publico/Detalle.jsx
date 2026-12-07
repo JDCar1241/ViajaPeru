@@ -251,6 +251,10 @@ export default function Detalle({ id }) {
                           ? `${s.cupos_disponibles} cupos disponibles`
                           : 'Cupos agotados'}
                       </span>
+                      {/* A2 · Mínimo de viajeros de esta salida */}
+                      {Number(s.minimo_pasajeros) > 1 && (
+                        <small>Sale con un mínimo de {s.minimo_pasajeros} viajeros</small>
+                      )}
                     </div>
 
                     {/* Derecha: botón azul "Reservar"; si no hay cupos, gris deshabilitado "Cupos agotados" */}

@@ -189,6 +189,24 @@ describe('HU-011 · La salida que conduce el guía (G1) y cuándo se marca la as
     assert.equal((await pedir('GET', '/salidas/4')).status, 403);
   });
 
+  test('la lista se cierra 2 horas después del fin: ya no se marca y lo indica', async () => {
+    const hace = (h) => new Date(Date.now() - h * 3_600_000).toISOString();
+    bd.tabla('salidas', () => ok({ id: 3, guia_id: guiaU.id, fecha_inicio_viaje: hace(30), fecha_fin: hace(3), estado: 'Activa',
+      itinerario: ITINERARIO, cupos_totales: 20, paquetes: { nombre: 'X' } }));
+    const r = await pedir('GET', '/salidas/3');
+    assert.equal(r.cuerpo.lista_cerrada, true);
+    assert.equal(r.cuerpo.puede_marcar, false);
+    bd.tabla('salidas', () => ok({ id: 3, guia_id: guiaU.id, fecha_inicio_viaje: hace(30), fecha_fin: hace(1), estado: 'Activa', itinerario: ITINERARIO }));
+    assert.equal((await pedir('GET', '/salidas/3')).cuerpo.puede_marcar, true); // dentro del margen de 2 horas
+  });
+
+  test('marcar con la lista cerrada: 409', async () => {
+    bd.rpc('marcar_asistencia', err('LISTA_CERRADA'));
+    const r = await pedir('POST', '/salidas/3/asistencia', { reserva_id: 15, presente: true });
+    assert.equal(r.status, 409);
+    assert.match(r.cuerpo.mensaje, /ya se cerró/);
+  });
+
   test('marcar antes de la hora de inicio: 409', async () => {
     bd.rpc('marcar_asistencia', err('VIAJE_NO_INICIADO'));
     const r = await pedir('POST', '/salidas/3/asistencia', { reserva_id: 15, presente: true });

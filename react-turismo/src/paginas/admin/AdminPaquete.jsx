@@ -16,7 +16,7 @@ import Confirmar from '../../componentes/Confirmar.jsx';
 // Pantalla "NUEVO PAQUETE" / "EDITAR PAQUETE" del gerente (#/admin/paquete/nuevo o #/admin/paquete/9;
 // botón "Nuevo paquete" o una fila del catálogo). Estilos "ad-*" en admin.css y "sl-*" en salidas.css.
 // De arriba hacia abajo:
-//   "← Catálogo" y el nombre · recuadro del ESTADO (código, pastilla y botón "Activar/Desactivar paquete")
+//   "← Catálogo" y el nombre · recuadro del ESTADO (código, pastilla y botón "Activar paquete" / "Pausar venta")
 //   recuadro "Datos del paquete": Nombre, Destino, Precio, foto, Aclaraciones, ITINERARIO y botones
 //   recuadro "Salidas programadas": formulario Puntual / Recurrente y la lista de salidas (componente Salidas)
 //   ventanas: "¿Activar/Desactivar este paquete?", "¿Eliminar este paquete?", "Itinerario fuera de orden"
@@ -27,6 +27,10 @@ import Confirmar from '../../componentes/Confirmar.jsx';
 // cuando tiene al menos una salida; cada salida define su fecha, su inscripción (apertura y cierre), puntual o
 // recurrente, y su finalización sale del itinerario; guía obligatorio y sin cruces de horario con sus otras salidas.
 // Cada salida guarda su copia del itinerario: editar el paquete solo cambia las salidas futuras sin reservas.
+// A2 · Mínimo de viajeros sugerido para una salida: el 30% de sus cupos (40 -> 12; 8 -> 2). Solo es el valor inicial:
+// el gerente lo ajusta según los costos de esa salida (1 = sin mínimo).
+const minimoSugerido = (cupos) => Math.max(1, Math.round((Number(cupos) || 0) * 0.3));
+
 const VACIO = { nombre: '', destino: '', costo: '', moneda: 'PEN', foto_url: '', aclaraciones: '', edad_minima: '0', itinerario: ITINERARIO_INICIAL };
 
 // Datos antiguos: sin día (-> Día 1) y con horas escritas a mano (-> "HH:mm")
@@ -64,8 +68,10 @@ export default function AdminPaquete({ id }) {
   const [itinerarioGuardado, setItinerarioGuardado] = useState([]);
   const [confirmarEstado, setConfirmarEstado] = useState(false);
   const [avisoEstado, setAvisoEstado] = useState(null);
-  const [motivo, setMotivo] = useState('');
   const [cambiandoEstado, setCambiandoEstado] = useState(false);
+  // "Cancelar salidas futuras": todas, o las que empiezan en un periodo
+  const [cancelarVarias, setCancelarVarias] = useState(null); // { desde, hasta, tipo, motivo, error } o null
+  const [cancelandoVarias, setCancelandoVarias] = useState(false);
 
   const cargar = useCallback(async () => {
     try {
@@ -187,10 +193,8 @@ export default function AdminPaquete({ id }) {
   const cambiarEstadoPaquete = async () => {
     setCambiandoEstado(true);
     try {
-      const r = await enviar(`/admin/paquetes/${id}/${info.activo ? 'desactivar' : 'activar'}`, 'POST',
-        info.activo ? { motivo: motivo.trim() || undefined } : undefined);
+      const r = await enviar(`/admin/paquetes/${id}/${info.activo ? 'desactivar' : 'activar'}`, 'POST');
       setConfirmarEstado(false);
-      setMotivo('');
       setAvisoEstado({ ok: true, texto: r?.mensaje || 'Listo.' });
       await cargar();
     } catch (e) {
@@ -198,6 +202,36 @@ export default function AdminPaquete({ id }) {
       setAvisoEstado({ ok: false, texto: e.message });
     } finally {
       setCambiandoEstado(false);
+    }
+  };
+
+  // Salidas que cancelaría "Cancelar salidas futuras" con el periodo elegido (las que aún no empiezan)
+  const afectadas = !cancelarVarias ? [] : salidas.filter((x) => {
+    if (x.estado === 'Cancelada' || new Date(x.fecha_inicio_viaje) <= new Date()) return false;
+    const dia = aDiaLima(x.fecha_inicio_viaje);
+    return (!cancelarVarias.desde || dia >= cancelarVarias.desde) && (!cancelarVarias.hasta || dia <= cancelarVarias.hasta);
+  });
+  const reservasAfectadas = afectadas.reduce((n, x) => n + (x.reservas_activas || 0), 0);
+
+  const confirmarCancelarVarias = async () => {
+    const c = cancelarVarias;
+    const fallo = !afectadas.length ? 'No hay salidas futuras por cancelar en ese periodo.'
+      : c.desde && c.hasta && c.hasta < c.desde ? 'La fecha "hasta" debe ser igual o posterior a "desde".'
+        : !c.tipo ? 'Elige el tipo de motivo: fuerza mayor o decisión de la empresa.'
+          : c.motivo.trim().length < 10 ? 'Escribe el motivo (al menos 10 caracteres): se incluye en el correo a los clientes.' : '';
+    if (fallo) { setCancelarVarias({ ...c, error: fallo }); return; }
+    setCancelandoVarias(true);
+    try {
+      const r = await enviar(`/admin/paquetes/${id}/cancelar-salidas`, 'POST', {
+        motivo: c.motivo.trim(), motivo_tipo: c.tipo, desde: c.desde || undefined, hasta: c.hasta || undefined,
+      });
+      setAvisoEstado({ ok: !r.fallidas?.length, texto: r.mensaje });
+      setCancelarVarias(null);
+      await cargar();
+    } catch (e) {
+      setCancelarVarias({ ...c, error: e.message });
+    } finally {
+      setCancelandoVarias(false);
     }
   };
 
@@ -220,24 +254,31 @@ export default function AdminPaquete({ id }) {
       <p><a className="vp-enlace" href="#/admin/paquetes">← Catálogo</a></p>
       <h1>{nuevo ? 'Nuevo paquete' : form.nombre || 'Paquete'}</h1>
 
-      {/* RECUADRO DEL ESTADO (solo al editar): código, pastilla "Paquete activo" (verde) / "Paquete inactivo" (gris),
-          explicación y botón "Desactivar paquete" (blanco con letras rojas) / "Activar paquete" (azul) */}
+      {/* RECUADRO DEL ESTADO (solo al editar): código, pastilla "Paquete activo" (verde) / "Venta pausada" (gris),
+          explicación y botón "Pausar venta" (blanco) / "Activar paquete" (azul) */}
       {!nuevo && (
         <div className="ad-panel sl-estado-paquete">
           <div>
             <span className="sl-codigo">{info.codigo}</span>
             <span className={'ad-estado ' + (info.activo ? 'ad-estado--alaventa' : 'ad-estado--inactiva')}>
-              {info.activo ? 'Paquete activo' : 'Paquete inactivo'}
+              {info.activo ? 'Paquete activo' : 'Venta pausada'}
             </span>
             <p className="muted ad-nota">
               {info.activo
                 ? 'Está a la venta en sus salidas con la inscripción abierta.'
-                : 'No se muestra en el catálogo. Para activarlo necesita al menos una salida programada con la inscripción vigente.'}
+                : 'No se muestra en el catálogo ni admite reservas nuevas; las salidas y reservas ya vendidas siguen vigentes. ' +
+                  'Para activarlo necesita al menos una salida programada con la inscripción vigente.'}
             </p>
           </div>
-          <button type="button" className={'btn ' + (info.activo ? 'sec ad-peligro' : '')} onClick={() => setConfirmarEstado(true)}>
-            {info.activo ? 'Desactivar paquete' : 'Activar paquete'}
-          </button>
+          <div className="ad-acciones">
+            <button type="button" className={'btn ' + (info.activo ? 'sec' : '')} onClick={() => setConfirmarEstado(true)}>
+              {info.activo ? 'Pausar venta' : 'Activar paquete'}
+            </button>
+            <button type="button" className="btn sec ad-peligro"
+                    onClick={() => setCancelarVarias({ desde: '', hasta: '', tipo: '', motivo: '', error: '' })}>
+              Cancelar salidas futuras
+            </button>
+          </div>
         </div>
       )}
       {/* Aviso verde/rojo con el resultado de activar o desactivar */}
@@ -303,27 +344,70 @@ export default function AdminPaquete({ id }) {
 
       <Confirmar
         abierto={confirmarEstado}
-        titulo={info.activo ? '¿Desactivar este paquete?' : '¿Activar este paquete?'}
-        confirmar={info.activo ? 'Sí, desactivar paquete' : 'Sí, activar'}
+        titulo={info.activo ? '¿Pausar la venta de este paquete?' : '¿Activar este paquete?'}
+        confirmar={info.activo ? 'Sí, pausar venta' : 'Sí, activar'}
         volver="No, volver"
-        peligro={info.activo}
         ocupado={cambiandoEstado}
         onConfirmar={cambiarEstadoPaquete}
         onCerrar={() => setConfirmarEstado(false)}
       >
         {info.activo ? (
           <>
-            <p><strong>{form.nombre}</strong> dejará de venderse y se cancelarán sus salidas futuras.</p>
+            <p><strong>{form.nombre}</strong> saldrá del catálogo y no admitirá reservas nuevas.</p>
             <p>
-              Las reservas futuras se cancelan: lo que cada cliente pagó vuelve íntegro como <strong>saldo a favor</strong>
-              {reservasFuturas > 0 ? ` (${reservasFuturas} reserva(s) activa(s))` : ''}, y le avisaremos por correo.
+              No se cancela a nadie: sus salidas{reservasFuturas > 0 ? ` y sus ${reservasFuturas} reserva(s) activa(s)` : ''} siguen
+              vigentes y los viajes se realizan. Si alguna salida no se va a realizar, usa <strong>Cancelar salida</strong> en ella.
             </p>
-            <label className="ad-campo">Motivo (se incluye en el correo, opcional)
-              <textarea rows={2} maxLength={300} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
-            </label>
+            <p>Puedes reanudar la venta cuando quieras con "Activar paquete".</p>
           </>
         ) : (
           <p>El paquete aparecerá en el catálogo con sus salidas que tengan la inscripción abierta.</p>
+        )}
+      </Confirmar>
+
+      {/* Ventana "¿Cancelar las salidas futuras?": periodo opcional, tipo de motivo, motivo y cuántas se cancelarán */}
+      <Confirmar
+        abierto={!!cancelarVarias}
+        titulo="¿Cancelar las salidas futuras de este paquete?"
+        confirmar={`Sí, cancelar ${afectadas.length} salida(s)`}
+        volver="No, volver"
+        peligro
+        ocupado={cancelandoVarias}
+        onConfirmar={confirmarCancelarVarias}
+        onCerrar={() => setCancelarVarias(null)}
+      >
+        {cancelarVarias && (
+          <>
+            <p>
+              Para cuando el paquete no se puede realizar por un tiempo o nunca más (cierre del destino, se perdió el proveedor,
+              se canceló el evento). Cada salida se cancela con las mismas reglas que "Cancelar salida" y se avisa a sus clientes.
+            </p>
+            <div className="sl-grid">
+              <label className="ad-campo">Desde (opcional)
+                <input type="date" min={hoyLima()} value={cancelarVarias.desde}
+                       onChange={(e) => setCancelarVarias({ ...cancelarVarias, desde: e.target.value, error: '' })} />
+              </label>
+              <label className="ad-campo">Hasta (opcional)
+                <input type="date" min={cancelarVarias.desde || hoyLima()} value={cancelarVarias.hasta}
+                       onChange={(e) => setCancelarVarias({ ...cancelarVarias, hasta: e.target.value, error: '' })} />
+              </label>
+            </div>
+            <p>
+              <strong>
+                Se cancelarán {afectadas.length} salida(s){cancelarVarias.desde || cancelarVarias.hasta ? ' de ese periodo' : ' (todas las futuras)'}
+                {' '}con {reservasAfectadas} reserva(s) activa(s).
+              </strong>
+            </p>
+            <TipoMotivo valor={cancelarVarias.tipo} nombre="tipo-cancelar-varias"
+                        onChange={(v) => setCancelarVarias({ ...cancelarVarias, tipo: v, error: '' })} />
+            <label className="ad-campo">Motivo (obligatorio, se incluye en el correo)
+              <textarea rows={2} maxLength={500} value={cancelarVarias.motivo}
+                        placeholder="Por ejemplo: las autoridades cerraron el camino por huaicos hasta abril."
+                        onChange={(e) => setCancelarVarias({ ...cancelarVarias, motivo: e.target.value, error: '' })} />
+            </label>
+            {cancelarVarias.error && <p className="vp-error" role="alert">{cancelarVarias.error}</p>}
+            <p className="muted">Esta acción no se puede deshacer.</p>
+          </>
         )}
       </Confirmar>
 
@@ -357,14 +441,37 @@ export default function AdminPaquete({ id }) {
 }
 
 // Casilla del formulario del paquete: etiqueta, caja y error en rojo
-function Texto({ etiqueta, valor, error, ...props }) {
+function Texto({ etiqueta, valor, error, ayuda, ...props }) {
   return (
     <label className="ad-campo">{etiqueta}
       <input value={valor} aria-invalid={!!error} {...props} />
+      {ayuda && !error && <small className="muted">{ayuda}</small>}
       {error && <span className="vp-error">{error}</span>}
     </label>
   );
 }
+
+// A4 · TIPO DE MOTIVO cuando ViajaPerú cancela o cambia una salida: decide cómo se devuelve a los clientes
+const TIPOS_MOTIVO = [
+  ['FuerzaMayor', 'Fuerza mayor', 'Clima, huaico, cierre de vías, autoridades, huelga. Lo pagado vuelve al 100% como saldo a favor para otro paquete.'],
+  ['Empresa', 'Decisión de la empresa', 'No se alcanzó el mínimo, falta de guía o transporte, proveedor, error de programación. Se devuelve el dinero por el medio con que se pagó.'],
+];
+
+function TipoMotivo({ valor, onChange, nombre }) {
+  return (
+    <fieldset className="ad-campo sl-tipo-motivo">
+      <legend>Tipo de motivo (obligatorio)</legend>
+      {TIPOS_MOTIVO.map(([v, t, ayuda]) => (
+        <label key={v} className={'sl-opcion' + (valor === v ? ' sl-opcion--activa' : '')}>
+          <input type="radio" name={nombre} value={v} checked={valor === v} onChange={() => onChange(v)} />
+          <span><strong>{t}</strong><small className="muted">{ayuda}</small></span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+const nombreTipo = (v) => (v === 'Empresa' ? 'decisión de la empresa' : 'fuerza mayor');
 
 // ---------------------------------------------
 // Salidas del paquete (TUR-54): puntuales o recurrentes, con inscripción. La finalización sale del itinerario
@@ -420,7 +527,8 @@ function SelectorGuia({ guias, valor, onChange }) {
 
 function Salidas({ paqueteId, salidas, guias, itinerario, recargar }) {
   const [tipo, setTipo] = useState('Puntual');
-  const [comun, setComun] = useState({ cupos_totales: '', guia_id: '' });
+  // minimo_pasajeros sigue al 30% de los cupos hasta que el gerente lo escribe a mano (minimoManual)
+  const [comun, setComun] = useState({ cupos_totales: '', guia_id: '', minimo_pasajeros: '', minimoManual: false });
   const [puntual, setPuntual] = useState(PUNTUAL_VACIA);
   const [rec, setRec] = useState(RECURRENTE_VACIA);
   const [vista, setVista] = useState(null); // previsualización de la recurrencia
@@ -461,6 +569,7 @@ function Salidas({ paqueteId, salidas, guias, itinerario, recargar }) {
     apertura_antes: { dias: entero(rec.apertura_dias), horas: entero(rec.apertura_horas) },
     cierre_antes: { dias: entero(rec.cierre_dias), horas: entero(rec.cierre_horas) },
     cupos_totales: Number(comun.cupos_totales),
+    minimo_pasajeros: Number(comun.minimo_pasajeros || 1),
     guia_id: comun.guia_id || null,
   });
 
@@ -496,7 +605,8 @@ function Salidas({ paqueteId, salidas, guias, itinerario, recargar }) {
       : {
           tipo: 'Puntual', apertura: puntual.apertura, cierre: puntual.cierre,
           inicio: `${puntual.dia}T${horaSalida}`,
-          cupos_totales: Number(comun.cupos_totales), guia_id: comun.guia_id || null,
+          cupos_totales: Number(comun.cupos_totales), minimo_pasajeros: Number(comun.minimo_pasajeros || 1),
+          guia_id: comun.guia_id || null,
         };
     const r = await accion(() => enviar(`/admin/paquetes/${paqueteId}/salidas`, 'POST', cuerpo));
     if (r) {
@@ -631,7 +741,19 @@ function Salidas({ paqueteId, salidas, guias, itinerario, recargar }) {
           <div className="sl-grid">
             <label className="ad-campo">Cupos (máx. {MAX_CUPOS})
               <input type="number" required min="1" max={MAX_CUPOS} step="1" value={comun.cupos_totales}
-                     onChange={(e) => { setComun({ ...comun, cupos_totales: e.target.value }); setVista(null); }} />
+                     onChange={(e) => {
+                       const cupos = e.target.value;
+                       setComun({ ...comun, cupos_totales: cupos, ...(comun.minimoManual ? {} : { minimo_pasajeros: cupos ? String(minimoSugerido(cupos)) : '' }) });
+                       setVista(null);
+                     }} />
+            </label>
+            {/* A2 · Mínimo de viajeros de la salida: sugerido 30% de sus cupos, ajustable */}
+            <label className="ad-campo">Mínimo de viajeros (1 = sin mínimo)
+              <input type="number" required min="1" max={comun.cupos_totales || MAX_CUPOS} step="1" value={comun.minimo_pasajeros}
+                     onChange={(e) => { setComun({ ...comun, minimo_pasajeros: e.target.value, minimoManual: true }); setVista(null); }} />
+              <small className="muted">
+                Sugerido: 30% de los cupos{comun.cupos_totales ? ` (${minimoSugerido(comun.cupos_totales)})` : ''}. Ajústalo según los costos de la salida.
+              </small>
             </label>
             <SelectorGuia guias={tipo === 'Puntual' ? guiasPuntual : guias} valor={comun.guia_id}
                           onChange={(v) => { setComun({ ...comun, guia_id: v }); setVista(null); }} />
@@ -721,6 +843,7 @@ function estadoSalida(s) {
 // ("Cupos agotados" en rojo), historial de cambios, formulario de edición y botones "Editar", "Cambiar itinerario"
 // (solo con reservas), "Desactivar/Activar" y "Eliminar". Se ve pálida si no está a la venta.
 function Salida({ s, guias, ocupado, accion }) {
+  const minimo = Number(s.minimo_pasajeros) || 1; // A2 · mínimo de viajeros de esta salida
   const [editando, setEditando] = useState(false);
   const [cambiando, setCambiando] = useState(false);
   const [f, setF] = useState(null);
@@ -728,6 +851,7 @@ function Salida({ s, guias, ocupado, accion }) {
   // A1 · Cancelar la salida (con motivo; se avisa a los clientes) y confirmar el "Desactivar" con reservas
   const [confirmarCancelar, setConfirmarCancelar] = useState(false);
   const [motivoCancelar, setMotivoCancelar] = useState('');
+  const [tipoCancelar, setTipoCancelar] = useState('');
   const [errorCancelar, setErrorCancelar] = useState('');
   const [confirmarDesactivar, setConfirmarDesactivar] = useState(false);
 
@@ -749,6 +873,7 @@ function Salida({ s, guias, ocupado, accion }) {
       apertura: s.fecha_apertura_inscripcion ? aInputLima(s.fecha_apertura_inscripcion) : '',
       cierre: aInputLima(s.fecha_cierre_inscripcion),
       cupos_totales: String(s.cupos_totales),
+      minimo_pasajeros: String(minimo),
       guia_id: s.guia?.id || '',
     });
     setCambiando(false);
@@ -761,6 +886,7 @@ function Salida({ s, guias, ocupado, accion }) {
     accion(async () => {
       const cuerpo = { guia_id: f.guia_id || null, apertura: f.apertura, cierre: f.cierre };
       if (!cerrada) cuerpo.cupos_totales = Number(f.cupos_totales);
+      if (Number(f.minimo_pasajeros) !== minimo) cuerpo.minimo_pasajeros = Number(f.minimo_pasajeros);
       if (s.reservas_activas === 0 && horaSalida) cuerpo.inicio = `${f.dia}T${horaSalida}`;
       const r = await enviar(`/admin/salidas/${s.id}`, 'PUT', cuerpo);
       setEditando(false);
@@ -776,12 +902,13 @@ function Salida({ s, guias, ocupado, accion }) {
   const pedirAlternar = () => (s.estado === 'Activa' && s.reservas_activas > 0 ? setConfirmarDesactivar(true) : alternar());
 
   const cancelarSalida = async () => {
+    if (!tipoCancelar) { setErrorCancelar('Elige el tipo de motivo: fuerza mayor o decisión de la empresa.'); return; }
     if (motivoCancelar.trim().length < 10) {
       setErrorCancelar('Escribe el motivo (al menos 10 caracteres): se incluye en el correo a los clientes.');
       return;
     }
     setConfirmarCancelar(false);
-    await accion(() => enviar(`/admin/salidas/${s.id}/cancelar`, 'POST', { motivo: motivoCancelar.trim() }));
+    await accion(() => enviar(`/admin/salidas/${s.id}/cancelar`, 'POST', { motivo: motivoCancelar.trim(), motivo_tipo: tipoCancelar }));
   };
 
   const eliminar = () => {
@@ -818,6 +945,17 @@ function Salida({ s, guias, ocupado, accion }) {
         {s.cupos_disponibles === 0 && etiqueta !== 'Cancelada' && <span className="ad-agotado">Cupos agotados</span>}
       </p>
 
+      {/* A2 · Aviso del mínimo de viajeros (pasajeros con la reserva pagada). Al cerrar la inscripción sin alcanzarlo,
+          el gerente decide: realizarla igual o "Cancelar salida" (decisión de la empresa: se devuelve el dinero) */}
+      {minimo > 1 && !['Cancelada', 'Realizada'].includes(etiqueta) && Number(s.pasajeros_pagados ?? 0) < minimo && (
+        <p className={cerrada ? 'vp-alerta' : 'sl-minimo'} role="status">
+          {cerrada
+            ? <><strong>No alcanzó el mínimo:</strong> {s.pasajeros_pagados ?? 0} de {minimo} viajeros pagados y la inscripción ya cerró.
+                Decide si la realizas igual o usa "Cancelar salida" (decisión de la empresa: se devuelve el dinero).</>
+            : <>Aún no alcanza el mínimo: {s.pasajeros_pagados ?? 0} de {minimo} viajeros pagados.</>}
+        </p>
+      )}
+
       {/* Itinerario de la salida cuando es distinto al del paquete, e historial de cambios forzados */}
       {s.itinerario_propio && itinerario.length > 0 && (
         <details>
@@ -829,7 +967,8 @@ function Salida({ s, guias, ocupado, accion }) {
         <ul className="sl-historial">
           {cambios.map((c) => (
             <li key={c.creado_en}>
-              Itinerario cambiado el {fechaHoraLima(c.creado_en)}: {c.motivo} ({c.correos_enviados} de {c.reservas_avisadas} cliente(s) avisados por correo)
+              Itinerario cambiado el {fechaHoraLima(c.creado_en)} ({nombreTipo(c.motivo_tipo)}{c.importante === false ? ', solo texto' : ''}): {c.motivo}
+              {' '}({c.correos_enviados} de {c.reservas_avisadas} cliente(s) avisados por correo)
             </li>
           ))}
         </ul>
@@ -863,6 +1002,11 @@ function Salida({ s, guias, ocupado, accion }) {
                    title={cerrada ? 'Ya pasó el cierre de inscripción' : undefined}
                    onChange={(e) => setF({ ...f, cupos_totales: e.target.value })} />
           </label>
+          <label className="ad-campo">Mínimo de viajeros (1 = sin mínimo)
+            <input type="number" required min="1" max={f.cupos_totales || MAX_CUPOS} step="1" value={f.minimo_pasajeros}
+                   onChange={(e) => setF({ ...f, minimo_pasajeros: e.target.value })} />
+            <small className="muted">Sugerido: 30% de los cupos ({minimoSugerido(f.cupos_totales)}).</small>
+          </label>
           <SelectorGuia guias={guiasEdit} valor={f.guia_id} onChange={(v) => setF({ ...f, guia_id: v })} />
           <div className="ad-acciones">
             <button className="btn sm" type="submit" disabled={ocupado}>Guardar</button>
@@ -891,7 +1035,7 @@ function Salida({ s, guias, ocupado, accion }) {
             </button>
           )}
           <button className="btn sec sm ad-peligro" type="button" disabled={ocupado}
-                  onClick={() => { setMotivoCancelar(''); setErrorCancelar(''); setConfirmarCancelar(true); }}>
+                  onClick={() => { setMotivoCancelar(''); setTipoCancelar(''); setErrorCancelar(''); setConfirmarCancelar(true); }}>
             Cancelar salida
           </button>
           {s.reservas === 0 && (
@@ -914,10 +1058,11 @@ function Salida({ s, guias, ocupado, accion }) {
         <p>La salida del <strong>{fechaHoraLima(s.fecha_inicio_viaje)}</strong> no se realizará.</p>
         <p>
           {s.reservas_activas > 0
-            ? `Se cancelarán sus ${s.reservas_activas} reserva(s): lo pagado vuelve al 100% como saldo a favor y se avisa por correo a cada titular con el motivo.`
-            : 'No tiene reservas activas.'}{' '}
+            ? `Se cancelarán sus ${s.reservas_activas} reserva(s) y se avisa por correo a cada titular con el motivo. `
+            : 'No tiene reservas activas. '}
           El guía queda libre para otra salida. Esta acción no se puede deshacer.
         </p>
+        <TipoMotivo valor={tipoCancelar} nombre={`tipo-cancelar-${s.id}`} onChange={(v) => { setTipoCancelar(v); setErrorCancelar(''); }} />
         <label className="ad-campo">Motivo (obligatorio, se incluye en el correo)
           <textarea rows={2} maxLength={500} value={motivoCancelar}
                     placeholder="Por ejemplo: huaico en la carretera; las autoridades cerraron la vía."
@@ -979,6 +1124,8 @@ function CambioForzado({ s, ocupado, accion, onCerrar }) {
   const [itinerario, setItinerario] = useState(() => normalizarItinerario(s.itinerario));
   const [dia, setDia] = useState(aDiaLima(s.fecha_inicio_viaje));
   const [motivo, setMotivo] = useState('');
+  const [tipo, setTipo] = useState('');
+  const [soloTexto, setSoloTexto] = useState(false);
   const [error, setError] = useState('');
   const [confirmar, setConfirmar] = useState(false);
 
@@ -990,6 +1137,7 @@ function CambioForzado({ s, ocupado, accion, onCerrar }) {
     e.preventDefault();
     const fallo = revisarItinerario(itinerario)
       || (!dia ? 'Indica el día de inicio de la salida.' : '')
+      || (!tipo ? 'Elige el tipo de motivo: fuerza mayor o decisión de la empresa.' : '')
       || (motivo.trim().length < 10 ? 'Escribe el motivo del cambio (al menos 10 caracteres): se incluye en el correo a los clientes.' : '');
     setError(fallo);
     if (!fallo) setConfirmar(true);
@@ -1001,6 +1149,8 @@ function CambioForzado({ s, ocupado, accion, onCerrar }) {
       itinerario: ordenarItinerario(itinerario).map((a) => ({ ...a, dia: Number(a.dia), descripcion: a.descripcion.trim() })),
       dia,
       motivo: motivo.trim(),
+      motivo_tipo: tipo,
+      solo_texto: soloTexto,
     }));
     if (r) onCerrar();
   };
@@ -1024,6 +1174,11 @@ function CambioForzado({ s, ocupado, accion, onCerrar }) {
           <small className="muted">Antes terminaba: {s.fecha_fin ? fechaHoraLima(s.fecha_fin) : '—'}</small>
         </div>
       </div>
+      <TipoMotivo valor={tipo} nombre={`tipo-cambio-${s.id}`} onChange={setTipo} />
+      <label className="sl-casilla">
+        <input type="checkbox" checked={soloTexto} onChange={(e) => setSoloTexto(e.target.checked)} />
+        Solo corrijo un texto: no cambian las fechas, las horas ni las actividades (no da derecho a cancelar fuera de plazo)
+      </label>
       <label className="ad-campo">Motivo del cambio (obligatorio, se incluye en el correo)
         <textarea rows={2} maxLength={500} value={motivo} onChange={(e) => setMotivo(e.target.value)}
                   placeholder="Por ejemplo: la vía férrea está cerrada por una huelga; el traslado será en bus." />
@@ -1048,8 +1203,12 @@ function CambioForzado({ s, ocupado, accion, onCerrar }) {
           <strong>{finNuevo ? fechaHoraLima(finNuevo) : '—'}</strong>, con el nuevo itinerario.
         </p>
         <p>
-          Se enviará un correo a los titulares de {s.reservas_activas} reserva(s) con el motivo. Quienes ya pagaron
-          podrán cancelar desde "Mis reservas" y recibir el 100% como saldo a favor (hasta 24 horas antes del viaje).
+          Se enviará un correo a los titulares de {s.reservas_activas} reserva(s) con el motivo.{' '}
+          {soloTexto
+            ? 'Si de verdad solo cambia un texto, no podrán cancelar fuera del plazo normal.'
+            : tipo === 'Empresa'
+              ? 'Quienes ya pagaron podrán cancelar hasta el inicio del viaje y recibir su dinero por el mismo medio de pago.'
+              : 'Quienes ya pagaron podrán cancelar hasta el inicio del viaje y recibir el 100% como saldo a favor para otro paquete.'}
         </p>
       </Confirmar>
     </form>

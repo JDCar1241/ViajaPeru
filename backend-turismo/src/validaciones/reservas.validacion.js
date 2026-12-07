@@ -244,3 +244,16 @@ export function validarReserva(body, fechaSalida, opciones = {}) {
     acompanantes: acomp,
   };
 }
+
+// A5 · Valida UN acompañante (corrección o reemplazo después de pagar). numero: su posición en la reserva (1, 2...).
+// Devuelve { error } o { acompanante } normalizado (con es_menor y, si es pasaporte, los datos de la MRZ).
+export function validarAcompanante(raw, numero, fechaSalida, opciones = {}) {
+  if (!esObjeto(raw)) return { error: `Los datos del acompañante ${numero} no son válidos.` };
+  const a = { ...persona(raw), telefono: txt(raw.telefono) };
+  const msg = revisar(a, `del acompañante ${numero}`, fechaSalida, true, Number(opciones.edadMinima) || 0);
+  if (msg) return { error: msg };
+  if (a.telefono && !telefonoInternacionalValido(a.telefono)) {
+    return { error: `El teléfono del acompañante ${numero} no tiene un formato válido para el país elegido.` };
+  }
+  return { acompanante: a };
+}

@@ -88,7 +88,10 @@ export default function Asistencia({ id }) {
   }
 
   // G3 · La asistencia se marca desde la hora de inicio de la salida (la pantalla se vuelve a dibujar cada 10 s)
-  const puedeMarcar = !salida || (salida.estado !== 'Cancelada' && new Date(salida.fecha_inicio_viaje) <= new Date());
+  // G3 · ...y hasta el cierre de la lista (2 horas después del fin). Después, quien no se marcó "No se presentó".
+  const listaCerrada = !!salida?.cierre_lista && new Date() > new Date(salida.cierre_lista);
+  const puedeMarcar = !salida
+    || (salida.estado !== 'Cancelada' && new Date(salida.fecha_inicio_viaje) <= new Date() && !listaCerrada);
 
   // Botón "Check-in" / "Deshacer" de un pasajero
   async function marcar(p) {
@@ -180,7 +183,9 @@ export default function Asistencia({ id }) {
         <p className="vp-alerta" role="status">
           {salida.estado === 'Cancelada'
             ? 'Esta salida fue cancelada.'
-            : `La asistencia se marca desde la hora de inicio de la salida (${fechaHora(salida.fecha_inicio_viaje)}).`}
+            : listaCerrada
+              ? `La lista se cerró el ${fechaHora(salida.cierre_lista)}: quien no se marcó figura como "No se presentó".`
+              : `La asistencia se marca desde la hora de inicio de la salida (${fechaHora(salida.fecha_inicio_viaje)}) hasta 2 horas después de su fin.`}
         </p>
       )}
 
@@ -253,8 +258,8 @@ export default function Asistencia({ id }) {
 
                   {/* Derecha: pastilla "Pendiente" / "Presente · 06:05" y botón azul "Check-in" (blanco "Deshacer") */}
                   <div className="gu-pasajero__accion">
-                    <span className={'gu-estado' + (presente ? ' gu-estado--presente' : '')}>
-                      {presente ? `Presente · ${hora(p.asistencia_en)}` : 'Pendiente'}
+                    <span className={'gu-estado' + (presente ? ' gu-estado--presente' : listaCerrada ? ' gu-estado--ausente' : '')}>
+                      {presente ? `Presente · ${hora(p.asistencia_en)}` : listaCerrada ? 'No se presentó' : 'Pendiente'}
                     </span>
                     <button
                       type="button"

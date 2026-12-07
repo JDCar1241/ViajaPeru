@@ -8,6 +8,7 @@ import { esCorreo, telefonoInternacionalValido, txt, DOCUMENTOS } from '../utils
 import { verificarDocumento, ErrorServicio } from '../servicios/verificacion-documentos.js';
 import { NACIONALIDADES } from '../utils/nacionalidades.js';
 import { buscarCruces, mensajeCruces, crucesJson, esErrorCruce, MSG_CRUCE } from '../servicios/cruces-guia.js';
+import { avisarGuia } from '../servicios/avisos-guia.js';
 
 // TUR-57 · Gestionar roles y permisos (requiere supabase/20-empleados.sql ... 25-hu010-mejoras.sql)
 //
@@ -721,6 +722,16 @@ router.post('/:id/reasignar', async (req, res, next) => {
       throw error;
     }
     const n = (data || []).length;
+
+    // G2 · Se avisa a los dos guías: al que recibe las salidas y al que se las quitaron
+    const movidas = pendientes.filter((s) => (data || []).some((d) => d.id === s.id));
+    if (movidas.length) {
+      const lista = movidas.map((s) => ({ id: s.id, paquete: s.paquete, fecha_inicio_viaje: s.fecha_inicio_viaje, fecha_fin: s.fecha_fin }));
+      await Promise.all([
+        avisarGuia(destino, 'asignada', lista),
+        avisarGuia(actual.id, 'retirada', lista.map((x) => ({ ...x, id: null })), { detalle: ['Estas salidas quedaron a cargo de otro guía.'] }),
+      ]);
+    }
     res.json({ reasignadas: n, mensaje: `${n} salida(s) reasignada(s).`, quedan: pendientes.length - n });
   } catch (e) { next(e); }
 });

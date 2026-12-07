@@ -5,6 +5,8 @@ import { requiereSesion, fallo } from '../middlewares/auth.middleware.js';
 import { ROLES_ADMIN, idValido, txt, esFechaISO } from '../utils/comunes.js';
 import { enviarCorreo } from '../servicios/correo.js';
 import { EMPRESA } from '../config/empresa.js';
+import { procesarDevoluciones, textoDevolucion, adjuntoNotaCredito } from '../servicios/devoluciones.js';
+import { avisarGuia, avisarGuiasPorSalida } from '../servicios/avisos-guia.js';
 import {
   RE_HORA, validarItinerario, horaInicio, finSegunItinerario, fechaLima, horaLima, diaLima,
 } from '../utils/itinerario.js';
@@ -137,6 +139,14 @@ const conCruces = (res, cruces) => {
 
 export const MAX_CUPOS = 40; // cupos por salida (un bus turístico mediano)
 const MSG_CUPOS = `Los cupos deben ser un número entero entre 1 y ${MAX_CUPOS}.`;
+// A2 · Mínimo de viajeros de una salida (como sus cupos): de 1 (sin mínimo) a sus cupos totales.
+// Se cuentan los pasajeros con la reserva pagada. undefined/'' = 1. Devuelve el número o null si no es válido.
+const minimoDe = (v, cupos) => {
+  const n = v === undefined || v === null || v === '' ? 1 : Number(v);
+  return Number.isInteger(n) && n >= 1 && n <= cupos ? n : null;
+};
+const msgMinimo = (cupos) =>
+  `El mínimo de viajeros debe ser un número entero entre 1 (sin mínimo) y los cupos de la salida (${cupos}).`;
 const cuposValidos = (v) => Number.isInteger(v) && v >= 1 && v <= MAX_CUPOS;
 
 // TUR-54: cada salida define su propia fecha y hora (ya no se toma de la primera actividad del itinerario).
@@ -351,6 +361,13 @@ router.put('/paquetes/:id', async (req, res, next) => {
 
     if (anterior.foto_url && anterior.foto_url !== valores.foto_url) await borrarFoto(anterior.foto_url);
 
+    // G2 · Los guías de las salidas que tomaron el nuevo itinerario (nueva hora o finalización) se enteran
+    if (mover.length) {
+      await avisarGuiasPorSalida('cambiada', mover.map((m) => ({
+        id: m.id, guia_id: m.guia_id, paquete: valores.nombre, fecha_inicio_viaje: m.inicio, fecha_fin: m.fin,
+      })), { detalle: ['El paquete tiene un itinerario nuevo: revísalo en la salida antes del viaje.'] });
+    }
+
     const movidas = Number(data?.actualizadas ?? mover.length);
     conservadas += Number(data?.conservadas ?? 0); // recibieron una reserva mientras tanto
     let mensaje = 'Paquete actualizado.';
@@ -413,57 +430,28 @@ router.post('/paquetes/:id/activar', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// PAUSAR LA VENTA de un paquete (botón "Pausar venta"; antes "Desactivar paquete")
+// Sale del catálogo y no admite reservas nuevas (paquetes.activo = false: listar_paquetes y el trigger
+// reservas_controlar_inscripcion ya lo respetan). Sus salidas y las reservas ya vendidas SIGUEN VIGENTES: no se cancela
+// a nadie. Para cancelar viajes se usa "Cancelar salida" (motivo, tipo de motivo, saldo o dinero, nota de crédito).
+// Se reanuda con "Activar paquete".
 router.post('/paquetes/:id/desactivar', async (req, res, next) => {
   try {
     const id = idValido(req.params.id);
     if (!id) return fallo(res, 400, 'El paquete no es válido.');
-    const motivo = txt(req.body?.motivo).slice(0, 300) || null;
 
-    const { data, error } = await supabase.rpc('deshabilitar_paquete', {
-      p_paquete_id: id, p_usuario: req.usuario.id, p_motivo: motivo,
-    });
-    if (error) {
-      const m = error.message || '';
-      if (m.includes('PAQUETE_NO_ENCONTRADO')) return fallo(res, 404, 'Paquete no encontrado.');
-      if (m.includes('PAQUETE_YA_INACTIVO')) return fallo(res, 409, 'El paquete ya está desactivado.');
-      if (faltaSql(error)) return noDisponible(res);
-      throw error;
+    const { data, error } = await supabase
+      .from('paquetes').update({ activo: false }).eq('id', id).eq('activo', true).select('id').maybeSingle();
+    if (error) throw error;
+    if (!data) {
+      const { data: existe, error: e2 } = await supabase.from('paquetes').select('id').eq('id', id).maybeSingle();
+      if (e2) throw e2;
+      return existe ? fallo(res, 409, 'La venta del paquete ya está pausada.') : fallo(res, 404, 'Paquete no encontrado.');
     }
 
-    // Aviso por correo a cada titular (no detiene la respuesta si alguno falla)
-    const avisos = data?.avisos || [];
-    let enviados = 0;
-    await Promise.all(avisos.filter((a) => a.correo).map(async (a) => {
-      const pagada = a.estado_anterior === 'Pagada' && Number(a.saldo_acreditado) > 0;
-      try {
-        await enviarCorreo({
-          destinatario: a.correo,
-          asunto: `Tu reserva ${a.codigo} fue cancelada - ${EMPRESA.nombre}`,
-          html: `
-            <div style="font-family:Arial,sans-serif;color:#0F1B2D;max-width:600px;margin:auto">
-              <h2 style="color:#0A2540">Tu reserva ${escHtml(a.codigo)} fue cancelada</h2>
-              <p>Hola ${escHtml(a.nombres || '')}, lamentamos informarte que ${escHtml(EMPRESA.nombre)} retiró el paquete
-                 <strong>${escHtml(data.paquete)}</strong>, por lo que tu reserva para la salida del
-                 ${escHtml(fechaLarga(a.fecha_inicio_viaje))} quedó cancelada.</p>
-              ${motivo ? `<p><strong>Motivo:</strong> ${escHtml(motivo)}</p>` : ''}
-              ${pagada
-                ? `<p>Te acreditamos <strong>${escHtml(solesTxt(a.saldo_acreditado))}</strong> como <strong>saldo a favor</strong>,
-                   el 100% de lo que pagaste. Puedes usarlo para comprar cualquier otro paquete desde "Mis reservas".</p>`
-                : '<p>Tu reserva estaba pendiente de pago, así que no se realizó ningún cobro.</p>'}
-              <p>Si tienes dudas, responde a este correo o comunícate con nosotros.</p>
-            </div>`,
-        });
-        enviados++;
-      } catch (e) {
-        console.error(`Paquete ${id}: no se pudo avisar a ${a.correo}:`, e.message || e);
-      }
-    }));
-
     res.json({
-      id, activo: false, reservas_canceladas: avisos.length, correos_enviados: enviados,
-      mensaje: avisos.length
-        ? `Paquete desactivado. Se cancelaron ${avisos.length} reserva(s); lo pagado volvió como saldo a favor y se avisó por correo (${enviados} enviado(s)).`
-        : 'Paquete desactivado. No tenía reservas futuras.',
+      id, activo: false,
+      mensaje: 'Venta pausada: el paquete ya no aparece en el catálogo. Sus salidas y reservas ya vendidas siguen vigentes.',
     });
   } catch (e) { next(e); }
 });
@@ -522,7 +510,7 @@ router.post('/paquetes/:id/salidas', async (req, res, next) => {
     if (!paqueteId) return fallo(res, 400, 'El paquete no es válido.');
     const b = req.body || {};
 
-    const { data: paquete, error: eP } = await supabase.from('paquetes').select('id, itinerario').eq('id', paqueteId).maybeSingle();
+    const { data: paquete, error: eP } = await supabase.from('paquetes').select('id, codigo, nombre, itinerario').eq('id', paqueteId).maybeSingle();
     if (eP) throw eP;
     if (!paquete) return fallo(res, 404, 'Paquete no encontrado.');
     if (!itinerarioCompleto(paquete.itinerario)) return fallo(res, 409, MSG_SIN_ITINERARIO);
@@ -531,6 +519,8 @@ router.post('/paquetes/:id/salidas', async (req, res, next) => {
 
     const cupos = b.cupos_totales;
     if (!cuposValidos(cupos)) return fallo(res, 400, MSG_CUPOS);
+    const minimo = minimoDe(b.minimo_pasajeros, cupos);
+    if (minimo === null) return fallo(res, 400, msgMinimo(cupos));
     const guia = b.guia_id || null;
     if (!guia) return fallo(res, 400, 'Elige el guía turístico de la salida.');
     if (!esUuid(guia) || !(await guiaValido(guia))) return fallo(res, 400, 'El guía elegido no es válido.');
@@ -608,6 +598,7 @@ router.post('/paquetes/:id/salidas', async (req, res, next) => {
         paquete_id: paqueteId,
         cupos_totales: cupos,
         cupos_disponibles: cupos,
+        minimo_pasajeros: minimo,
         estado: 'Activa',
         guia_id: guia,
         tipo: b.tipo === 'Recurrente' ? 'Recurrente' : 'Puntual',
@@ -620,6 +611,12 @@ router.post('/paquetes/:id/salidas', async (req, res, next) => {
       if (error.code === '23514') return fallo(res, 400, 'Las fechas de la salida no son válidas.');
       throw error;
     }
+
+    // G2 · Aviso al guía con las salidas que le asignaron
+    await avisarGuia(guia, 'asignada', data.map((x, i) => ({
+      id: x.id, paquete: paquete.nombre, codigo: paquete.codigo,
+      fecha_inicio_viaje: vista[i]?.fecha_inicio_viaje, fecha_fin: vista[i]?.fecha_fin,
+    })));
 
     res.status(201).json({
       creadas: data.length, omitidas,
@@ -641,6 +638,8 @@ const ERRORES_SALIDA = {
   ESTADO_NO_VALIDO: [400, 'El estado debe ser Activa o Inactiva.'],
   FECHAS_INVALIDAS: [400, 'Las fechas no son válidas: apertura < cierre de inscripción ≤ inicio del viaje < finalización.'],
   INSCRIPCION_CERRADA: [409, 'Ya pasó el cierre de inscripción de esta salida: no se pueden cambiar sus cupos ni volver a activarla.'],
+  MINIMO_INVALIDO: [400, 'El mínimo de viajeros debe ser un número entero entre 1 (sin mínimo) y los cupos de la salida.'],
+  CUPOS_MENOR_A_MINIMO: [400, 'Los cupos no pueden ser menos que el mínimo de viajeros de la salida. Baja también el mínimo.'],
 };
 
 // PUT /api/admin/salidas/:id
@@ -665,7 +664,7 @@ router.put('/salidas/:id', async (req, res, next) => {
 
     const { data: actual, error: e0 } = await supabase
       .from('salidas')
-      .select('id, paquete_id, cupos_totales, guia_id, fecha_inicio_viaje, fecha_fin, itinerario')
+      .select('id, paquete_id, cupos_totales, minimo_pasajeros, guia_id, fecha_inicio_viaje, fecha_fin, itinerario, paquetes(nombre, codigo)')
       .eq('id', id).maybeSingle();
     if (e0) throw e0;
     if (!actual) return fallo(res, 404, 'La salida no existe.');
@@ -688,6 +687,15 @@ router.put('/salidas/:id', async (req, res, next) => {
     // Una salida antigua con más cupos que el límite puede conservarlos; no se puede subir de 40.
     if (b.cupos_totales !== undefined && b.cupos_totales !== actual.cupos_totales && !cuposValidos(b.cupos_totales)) {
       return fallo(res, 400, MSG_CUPOS);
+    }
+    // A2 · El mínimo nunca supera los cupos (los nuevos, si cambian)
+    const cuposFinal = b.cupos_totales ?? actual.cupos_totales;
+    let minimoNuevo = null;
+    if (b.minimo_pasajeros !== undefined) {
+      minimoNuevo = minimoDe(b.minimo_pasajeros, cuposFinal);
+      if (minimoNuevo === null) return fallo(res, 400, msgMinimo(cuposFinal));
+    } else if (cuposFinal < (actual.minimo_pasajeros || 1)) {
+      return fallo(res, 400, `Los cupos no pueden ser menos que el mínimo de viajeros de la salida (${actual.minimo_pasajeros}). Baja también el mínimo.`);
     }
     if (b.guia_id === null || b.guia_id === '') return fallo(res, 400, 'Elige el guía turístico de la salida.');
     if (b.guia_id !== undefined && !esUuid(b.guia_id)) return fallo(res, 400, 'El guía elegido no es válido.');
@@ -714,6 +722,7 @@ router.put('/salidas/:id', async (req, res, next) => {
       p_apertura: fechas.p_apertura ?? null,
       p_cierre: fechas.p_cierre ?? null,
       p_fin: fechas.p_fin ?? null,
+      p_minimo: minimoNuevo,
     });
 
     if (error) {
@@ -722,6 +731,20 @@ router.put('/salidas/:id', async (req, res, next) => {
       if (esErrorCruce(error)) return fallo(res, 409, MSG_CRUCE);
       if (faltaSql(error)) return noDisponible(res);
       throw error;
+    }
+
+    // G2 · Si cambió el guía, se avisa a los dos; si solo cambió la fecha, al guía de la salida
+    const salidaAviso = {
+      id, paquete: actual.paquetes?.nombre, codigo: actual.paquetes?.codigo,
+      fecha_inicio_viaje: data?.fecha_inicio_viaje || inicio, fecha_fin: data?.fecha_fin || finFinal,
+    };
+    if (guia !== actual.guia_id) {
+      await Promise.all([
+        avisarGuia(actual.guia_id, 'retirada', [{ ...salidaAviso, id: null }], { detalle: ['La salida quedó a cargo de otro guía.'] }),
+        avisarGuia(guia, 'asignada', [salidaAviso]),
+      ]);
+    } else if (cambiaHorario) {
+      await avisarGuia(guia, 'cambiada', [salidaAviso], { detalle: ['Cambió la fecha de inicio de la salida.'] });
     }
 
     res.json({ ...data, mensaje: 'Salida actualizada.' });
@@ -749,23 +772,30 @@ router.delete('/salidas/:id', async (req, res, next) => {
 
 // =============================================
 // A1 · CANCELAR UNA SALIDA
-// POST /api/admin/salidas/:id/cancelar   { motivo }
-// Por fuerza mayor (clima, vías cerradas, disposiciones de las autoridades) o por no alcanzar el mínimo de viajeros.
-// Sus reservas se cancelan: lo pagado vuelve al 100% como saldo a favor (sin importar cuánto falte para el viaje),
-// las no pagadas se anulan sin cobro, y se avisa por correo a cada titular con el motivo. El guía queda libre.
+// POST /api/admin/salidas/:id/cancelar   { motivo, motivo_tipo: 'FuerzaMayor' | 'Empresa' }
+// Se puede en cualquier momento antes del inicio (un huaico no avisa); el motivo y su tipo quedan registrados.
+// Sus reservas se cancelan y se avisa por correo a cada titular con el motivo (A4):
+//   FuerzaMayor -> lo pagado vuelve al 100% como saldo a favor para otro paquete;
+//   Empresa     -> se devuelve el dinero por el medio con que se pagó (tarjeta, Yape y PayPal al instante; el efectivo
+//                  en la oficina) y se emite la nota de crédito, que va adjunta al correo. Lo pagado con saldo vuelve como saldo.
+// Las no pagadas se anulan sin cobro. El guía queda libre.
 // (Desactivar una salida solo la quita de la venta: sus reservas siguen vigentes.)
 // =============================================
 
+export const TIPOS_MOTIVO = ['FuerzaMayor', 'Empresa'];
+const MSG_TIPO_MOTIVO = 'Indica si el motivo es de fuerza mayor o una decisión de la empresa.';
+
 const ERRORES_CANCELAR = {
+  TIPO_MOTIVO_NO_VALIDO: [400, MSG_TIPO_MOTIVO],
   SALIDA_NO_ENCONTRADA: [404, 'La salida no existe.'],
   SALIDA_CANCELADA: [409, 'La salida ya está cancelada.'],
   SALIDA_INICIADA: [409, 'La salida ya empezó: no se puede cancelar.'],
   MOTIVO_OBLIGATORIO: [400, 'Escribe el motivo de la cancelación (entre 10 y 500 caracteres): se incluye en el correo a los clientes.'],
 };
 
-function correoCancelacionSalida(d, aviso, motivo) {
-  const pagada = aviso.estado_anterior === 'Pagada' && Number(aviso.saldo_acreditado) > 0;
+function correoCancelacionSalida(d, aviso, motivo, adjunto) {
   return {
+    ...(adjunto ? { adjuntos: [adjunto] } : {}),
     destinatario: aviso.correo,
     asunto: `Tu reserva ${aviso.codigo} fue cancelada - ${EMPRESA.nombre}`,
     html: `
@@ -774,15 +804,61 @@ function correoCancelacionSalida(d, aviso, motivo) {
         <p>Hola ${escHtml(aviso.nombres || '')}, lamentamos informarte que ${escHtml(EMPRESA.nombre)} canceló la salida de
            <strong>${escHtml(d.paquete)}</strong> del ${escHtml(fechaLarga(d.fecha_inicio_viaje))}, por lo que tu reserva
            <strong>${escHtml(aviso.codigo)}</strong> quedó cancelada.</p>
-        <p><strong>Motivo:</strong> ${escHtml(motivo)}</p>
-        ${pagada
-          ? `<p>Te acreditamos <strong>${escHtml(solesTxt(aviso.saldo_acreditado))}</strong> como <strong>saldo a favor</strong>,
-             el 100% de lo que pagaste. Puedes usarlo para reservar otra salida de este u otro paquete desde "Mis reservas".</p>`
-          : '<p>Tu reserva estaba pendiente de pago, así que no se realizó ningún cobro.</p>'}
+        <p><strong>Motivo:</strong> ${escHtml(motivo)}${d.motivo_tipo === 'Empresa' ? '' : ' (fuerza mayor)'}</p>
+        ${textoDevolucion(aviso).map((t) => `<p>${t}</p>`).join('')}
         <p>Si tienes dudas, responde a este correo o comunícate con nosotros. Lamentamos las molestias.</p>
       </div>`,
   };
 }
+
+// Cancela UNA salida con todas sus consecuencias (la usan "Cancelar salida" y "Cancelar salidas futuras"):
+// cancelar_salida en la base, reembolsos automáticos (decisión de la empresa) y aviso a cada titular con su nota de
+// crédito. Lo que falle después de cancelar no la deshace: queda en la lista de devoluciones de Caja.
+// Devuelve { ok: true, ... } o { ok: false, estado, mensaje }.
+async function cancelarSalidaYAvisar(id, motivo, motivoTipo, usuarioId) {
+  const { data, error } = await supabase.rpc('cancelar_salida', {
+    p_salida_id: id, p_usuario: usuarioId, p_motivo: motivo, p_motivo_tipo: motivoTipo,
+  });
+  if (error) {
+    const clave = Object.keys(ERRORES_CANCELAR).find((k) => (error.message || '').includes(k));
+    if (clave) return { ok: false, estado: ERRORES_CANCELAR[clave][0], mensaje: ERRORES_CANCELAR[clave][1] };
+    if (faltaSql(error)) return { ok: false, estado: 503, mensaje: 'La gestión del catálogo aún no está disponible.' };
+    throw error;
+  }
+
+  const avisos = data?.avisos || [];
+  let enviados = 0;
+  let porCaja = 0;
+  await Promise.all(avisos.map(async (a) => {
+    const devoluciones = await procesarDevoluciones(a.devoluciones, usuarioId);
+    porCaja += devoluciones.filter((d) => d.estado !== 'Devuelta').length;
+    if (!a.correo) return;
+    try {
+      const adjunto = a.nota_credito ? await adjuntoNotaCredito(a.nota_credito) : null;
+      await enviarCorreo(correoCancelacionSalida(data, { ...a, devoluciones }, motivo, adjunto));
+      enviados++;
+    } catch (e) {
+      console.error(`Salida ${id}: no se pudo avisar de la cancelación a ${a.correo}:`, e.message || e);
+    }
+  }));
+
+  // G2 · El guía queda libre: se le avisa
+  await avisarGuia(data?.guia_id, 'cancelada', [{
+    id: null, paquete: data?.paquete, codigo: data?.codigo_paquete, fecha_inicio_viaje: data?.fecha_inicio_viaje,
+  }], { motivo, detalle: ['Quedas libre en ese horario.'] });
+
+  return {
+    ok: true,
+    reservas_canceladas: avisos.length,
+    pagadas: avisos.filter((a) => a.estado_anterior === 'Pagada').length,
+    correos_enviados: enviados,
+    devoluciones_en_caja: porCaja,
+  };
+}
+
+const comoSeDevolvio = (motivoTipo) => (motivoTipo === 'Empresa'
+  ? 'se devolvió el dinero por el medio de pago de cada cliente'
+  : 'lo pagado volvió al 100% como saldo a favor');
 
 router.post('/salidas/:id/cancelar', async (req, res, next) => {
   try {
@@ -790,40 +866,105 @@ router.post('/salidas/:id/cancelar', async (req, res, next) => {
     if (!id) return fallo(res, 400, 'La salida no es válida.');
     const motivo = txt(req.body?.motivo);
     if (motivo.length < 10 || motivo.length > 500) return fallo(res, ...ERRORES_CANCELAR.MOTIVO_OBLIGATORIO);
+    const motivoTipo = req.body?.motivo_tipo;
+    if (!TIPOS_MOTIVO.includes(motivoTipo)) return fallo(res, 400, MSG_TIPO_MOTIVO);
 
-    const { data, error } = await supabase.rpc('cancelar_salida', { p_salida_id: id, p_usuario: req.usuario.id, p_motivo: motivo });
-    if (error) {
-      const clave = Object.keys(ERRORES_CANCELAR).find((k) => (error.message || '').includes(k));
-      if (clave) return fallo(res, ...ERRORES_CANCELAR[clave]);
-      if (faltaSql(error)) return noDisponible(res);
-      throw error;
-    }
+    const r = await cancelarSalidaYAvisar(id, motivo, motivoTipo, req.usuario.id);
+    if (!r.ok) return fallo(res, r.estado, r.mensaje);
 
-    // Aviso a cada titular (no detiene la respuesta si alguno falla)
-    const avisos = data?.avisos || [];
-    let enviados = 0;
-    await Promise.all(avisos.filter((a) => a.correo).map(async (a) => {
-      try {
-        await enviarCorreo(correoCancelacionSalida(data, a, motivo));
-        enviados++;
-      } catch (e) {
-        console.error(`Salida ${id}: no se pudo avisar de la cancelación a ${a.correo}:`, e.message || e);
-      }
-    }));
-
-    const pagadas = avisos.filter((a) => a.estado_anterior === 'Pagada').length;
     res.json({
-      id, estado: 'Cancelada', reservas_canceladas: avisos.length, correos_enviados: enviados,
-      mensaje: avisos.length
-        ? `Salida cancelada. Se cancelaron ${avisos.length} reserva(s) (${pagadas} pagada(s): lo pagado volvió al 100% como saldo a favor) y se avisó por correo a ${enviados}.`
+      id, estado: 'Cancelada', motivo_tipo: motivoTipo, reservas_canceladas: r.reservas_canceladas,
+      correos_enviados: r.correos_enviados, devoluciones_en_caja: r.devoluciones_en_caja,
+      mensaje: r.reservas_canceladas
+        ? `Salida cancelada. Se cancelaron ${r.reservas_canceladas} reserva(s) (${r.pagadas} pagada(s): ${comoSeDevolvio(motivoTipo)}) ` +
+          `y se avisó por correo a ${r.correos_enviados}.` +
+          (r.devoluciones_en_caja ? ` ${r.devoluciones_en_caja} devolución(es) quedan pendientes en Caja (efectivo o reembolsos que la pasarela no aceptó).` : '')
         : 'Salida cancelada. No tenía reservas.',
     });
   } catch (e) { next(e); }
 });
 
 // =============================================
+// CANCELAR LAS SALIDAS FUTURAS DE UN PAQUETE (todas, o las de un periodo)
+// POST /api/admin/paquetes/:id/cancelar-salidas   { motivo, motivo_tipo, desde?: "YYYY-MM-DD", hasta?: "YYYY-MM-DD" }
+// Para cuando el paquete no se puede realizar por un tiempo o nunca más (cierre prolongado del destino, se perdió el
+// proveedor, se canceló el evento, la agencia perdió el permiso). Cada salida que aún no empezó y cuyo inicio cae en el
+// rango (hora de Lima; sin fechas = todas las futuras) se cancela con las MISMAS reglas que "Cancelar salida".
+// Cada salida es independiente: si una falla, las demás siguen y la respuesta dice cuáles no se pudieron cancelar.
+// Con previsualizar: true solo devuelve cuántas salidas y reservas se cancelarían.
+// =============================================
+
+router.post('/paquetes/:id/cancelar-salidas', async (req, res, next) => {
+  try {
+    const paqueteId = idValido(req.params.id);
+    if (!paqueteId) return fallo(res, 400, 'El paquete no es válido.');
+    const b = req.body || {};
+    const desde = b.desde ? String(b.desde) : null;
+    const hasta = b.hasta ? String(b.hasta) : null;
+    if ((desde && !esFechaISO(desde)) || (hasta && !esFechaISO(hasta))) return fallo(res, 400, 'Revisa las fechas del periodo.');
+    if (desde && hasta && hasta < desde) return fallo(res, 400, 'La fecha "hasta" debe ser igual o posterior a "desde".');
+
+    const motivo = txt(b.motivo);
+    const motivoTipo = b.motivo_tipo;
+    if (b.previsualizar !== true) {
+      if (motivo.length < 10 || motivo.length > 500) return fallo(res, ...ERRORES_CANCELAR.MOTIVO_OBLIGATORIO);
+      if (!TIPOS_MOTIVO.includes(motivoTipo)) return fallo(res, 400, MSG_TIPO_MOTIVO);
+    }
+
+    let q = supabase
+      .from('salidas')
+      .select('id, fecha_inicio_viaje, reservas(estado)')
+      .eq('paquete_id', paqueteId)
+      .neq('estado', 'Cancelada')
+      .gt('fecha_inicio_viaje', new Date().toISOString())
+      .order('fecha_inicio_viaje', { ascending: true });
+    if (desde) q = q.gte('fecha_inicio_viaje', fechaLima(`${desde}T00:00`).toISOString());
+    if (hasta) q = q.lt('fecha_inicio_viaje', new Date(fechaLima(`${hasta}T00:00`).getTime() + 86_400_000).toISOString());
+    const { data: salidas, error } = await q;
+    if (error) throw error;
+
+    const lista = salidas || [];
+    const reservas = lista.reduce((n, x) => n + (x.reservas || []).filter((r) => ESTADOS_ACTIVOS.includes(r.estado)).length, 0);
+    if (b.previsualizar === true) return res.json({ salidas: lista.length, reservas });
+    if (!lista.length) return fallo(res, 404, 'No hay salidas futuras por cancelar en ese periodo.');
+
+    let canceladas = 0;
+    let reservasCanceladas = 0;
+    let correos = 0;
+    let enCaja = 0;
+    const fallidas = [];
+    for (const x of lista) { // una por una: cada salida es su propia transacción
+      try {
+        const r = await cancelarSalidaYAvisar(x.id, motivo, motivoTipo, req.usuario.id);
+        if (!r.ok) { fallidas.push({ id: x.id, fecha_inicio_viaje: x.fecha_inicio_viaje, mensaje: r.mensaje }); continue; }
+        canceladas++;
+        reservasCanceladas += r.reservas_canceladas;
+        correos += r.correos_enviados;
+        enCaja += r.devoluciones_en_caja;
+      } catch (e) {
+        console.error(`Paquete ${paqueteId}: no se pudo cancelar la salida ${x.id}:`, e.message || e);
+        fallidas.push({ id: x.id, fecha_inicio_viaje: x.fecha_inicio_viaje, mensaje: 'Error inesperado. Inténtalo de nuevo.' });
+      }
+    }
+
+    res.status(fallidas.length && !canceladas ? 409 : 200).json({
+      salidas_canceladas: canceladas, reservas_canceladas: reservasCanceladas, correos_enviados: correos,
+      devoluciones_en_caja: enCaja, fallidas,
+      mensaje: `Se cancelaron ${canceladas} de ${lista.length} salida(s) y ${reservasCanceladas} reserva(s)` +
+        (reservasCanceladas ? ` (${comoSeDevolvio(motivoTipo)}); se avisó por correo a ${correos}` : '') + '.' +
+        (enCaja ? ` ${enCaja} devolución(es) quedan pendientes en Caja.` : '') +
+        (fallidas.length ? ` ${fallidas.length} salida(s) no se pudieron cancelar: revísalas en la lista.` : ''),
+    });
+  } catch (e) { next(e); }
+});
+
+// =============================================
 // CAMBIO FORZADO DEL ITINERARIO DE UNA SALIDA CON RESERVAS
-// POST /api/admin/salidas/:id/cambiar-itinerario   { itinerario, dia?: "YYYY-MM-DD", motivo }
+// POST /api/admin/salidas/:id/cambiar-itinerario
+//   { itinerario, dia?: "YYYY-MM-DD", motivo, motivo_tipo: 'FuerzaMayor' | 'Empresa', solo_texto?: boolean }
+// A4 · Si el cambio es importante (fechas, horas o actividades), los clientes que reservaron antes pueden cancelar
+// hasta el inicio del viaje: con saldo (fuerza mayor) o con devolución del dinero (decisión de la empresa).
+// "solo_texto": el gerente indica que solo corrige un texto (no da ese derecho si no cambiaron fechas ni actividades).
 // Para cuando de verdad hay que cambiar lo que los clientes ya compraron (un derrumbe, un sitio cerrado,
 // una huelga). El motivo es obligatorio, el cambio queda en el historial (salidas_cambios) y se avisa por
 // correo a cada titular con el itinerario nuevo. "dia" mueve el inicio a otra fecha (por defecto, el mismo día);
@@ -842,6 +983,7 @@ const ERRORES_CAMBIO = {
   SALIDA_SIN_RESERVAS: [409, 'Esta salida no tiene reservas: su itinerario es el del paquete. Edita el itinerario del paquete.'],
   SIN_CAMBIOS: [400, 'El itinerario y la fecha son los mismos que ya tiene la salida.'],
   FECHAS_INVALIDAS: [409, 'Con el nuevo inicio, la inscripción cerraría antes de abrir. Revisa la fecha de la salida.'],
+  TIPO_MOTIVO_NO_VALIDO: [400, MSG_TIPO_MOTIVO],
 };
 
 // Itinerario agrupado por día, para el correo
@@ -875,10 +1017,15 @@ function correoCambio(d, aviso, motivo) {
         <h3 style="color:#0A2540;margin-bottom:0">Nuevo itinerario</h3>
         ${itinerarioHtml(d.itinerario_nuevo)}
         <hr style="border:none;border-top:1px solid #dde3ea;margin:20px 0">
-        ${pagada
-          ? `<p>Si el cambio no te conviene, puedes cancelar tu reserva desde <strong>"Mis reservas"</strong> hasta 24 horas antes
-             del viaje: te devolvemos el <strong>100% de lo que pagaste como saldo a favor</strong>, para usarlo en cualquier otro paquete.</p>`
-          : '<p>Tu reserva aún no está pagada: revisa el nuevo itinerario antes de completar el pago.</p>'}
+        ${!pagada
+          ? '<p>Tu reserva aún no está pagada: revisa el nuevo itinerario antes de completar el pago.</p>'
+          : !d.importante
+            ? `<p>Es una corrección del texto del itinerario: las fechas, las horas y las actividades no cambian.</p>`
+            : d.motivo_tipo === 'Empresa'
+              ? `<p>Si el cambio no te conviene, puedes cancelar tu reserva desde <strong>"Mis reservas"</strong> hasta el inicio del
+                 viaje y te <strong>devolvemos tu dinero</strong> por el mismo medio con que pagaste.</p>`
+              : `<p>Si el cambio no te conviene, puedes cancelar tu reserva desde <strong>"Mis reservas"</strong> hasta el inicio del
+                 viaje y te devolvemos el <strong>100% de lo que pagaste como saldo a favor para otro paquete</strong>.</p>`}
         <p>Si tienes dudas, responde a este correo o comunícate con nosotros. Lamentamos las molestias.</p>
       </div>`,
   };
@@ -894,9 +1041,10 @@ router.post('/salidas/:id/cambiar-itinerario', async (req, res, next) => {
     if (eIt) return res.status(400).json({ error: eIt, mensaje: eIt, errores: { itinerario: eIt } });
     const motivo = txt(b.motivo);
     if (motivo.length < 10 || motivo.length > 500) return fallo(res, 400, MSG_MOTIVO);
+    if (!TIPOS_MOTIVO.includes(b.motivo_tipo)) return fallo(res, 400, MSG_TIPO_MOTIVO);
 
     const { data: actual, error: e0 } = await supabase
-      .from('salidas').select('id, guia_id, fecha_inicio_viaje').eq('id', id).maybeSingle();
+      .from('salidas').select('id, guia_id, fecha_inicio_viaje, paquetes(nombre, codigo)').eq('id', id).maybeSingle();
     if (e0) throw e0;
     if (!actual) return fallo(res, 404, 'La salida no existe.');
 
@@ -913,6 +1061,7 @@ router.post('/salidas/:id/cambiar-itinerario', async (req, res, next) => {
 
     const { data, error } = await supabase.rpc('cambiar_itinerario_salida', {
       p_salida_id: id, p_itinerario: itinerario, p_inicio: inicio.toISOString(), p_motivo: motivo, p_usuario: req.usuario.id,
+      p_motivo_tipo: b.motivo_tipo, p_solo_texto: b.solo_texto === true,
     });
     if (error) {
       const clave = Object.keys(ERRORES_CAMBIO).find((k) => (error.message || '').includes(k));
@@ -937,6 +1086,12 @@ router.post('/salidas/:id/cambiar-itinerario', async (req, res, next) => {
       const { error: eC } = await supabase.from('salidas_cambios').update({ correos_enviados: enviados }).eq('id', data.cambio_id);
       if (eC) console.error('No se pudo anotar los correos del cambio', data.cambio_id, eC.message);
     }
+
+    // G2 · El guía recibe el nuevo itinerario
+    await avisarGuia(actual.guia_id, 'cambiada', [{
+      id, paquete: data?.paquete || actual.paquetes?.nombre, codigo: data?.codigo_paquete || actual.paquetes?.codigo,
+      fecha_inicio_viaje: data?.inicio_nuevo, fecha_fin: data?.fin_nuevo,
+    }], { motivo, detalle: ['<strong>Nuevo itinerario:</strong>', itinerarioHtml(data?.itinerario_nuevo)] });
 
     res.json({
       cambio_id: data?.cambio_id ?? null,

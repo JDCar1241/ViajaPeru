@@ -181,6 +181,10 @@ export function representacion(c) {
 
   const k = c.comprador;
   const esFactura = c.tipo === 'Factura';
+  // A4 · Nota de crédito: la misma representación del comprobante que anula, con su propia serie y número
+  // (c.nota = { serie, numero, emitido_en, motivo, motivo_codigo, documento_modificado: { tipo, numero } })
+  const nota = c.nota || null;
+  const doc = nota || c;
 
   // Datos del emisor que faltan configurar (variables EMPRESA_* en el Backend)
   const faltan = [];
@@ -190,23 +194,32 @@ export function representacion(c) {
     faltan.push('apellidos y nombres o razón social (EMPRESA_RAZON_SOCIAL)');
   }
 
-  const codigoTipo = esFactura ? '01' : '03';
-  const fechaIso = c.emitido_en
-    ? new Date(c.emitido_en).toLocaleDateString('en-CA', { timeZone: 'America/Lima' })
+  const codigoTipo = nota ? '07' : esFactura ? '01' : '03';
+  const fechaIso = doc.emitido_en
+    ? new Date(doc.emitido_en).toLocaleDateString('en-CA', { timeZone: 'America/Lima' })
     : '';
   const docAdquirente = k ? codigoDocumento(k.tipo_documento) : '-'; // "-" = varios (boleta hasta S/ 700)
   const qrTexto = [
-    EMPRESA.ruc || '', codigoTipo, c.serie, String(c.numero), igv.toFixed(2), total.toFixed(2),
+    EMPRESA.ruc || '', codigoTipo, doc.serie, String(doc.numero), igv.toFixed(2), total.toFixed(2),
     fechaIso, docAdquirente, k?.numero_documento || '', c.valor_resumen || '', '',
   ].join('|') + '|';
 
-  const nombreDoc = esFactura ? 'Factura' : 'Boleta de Venta';
+  const nombreDoc = nota ? 'Nota de Crédito' : esFactura ? 'Factura' : 'Boleta de Venta';
   const leyenda = ELECTRONICO
     ? `Representación impresa de la ${nombreDoc} Electrónica.${URL_CONSULTA ? ` Consulte su documento en ${URL_CONSULTA}` : ''}`
-    : PIE;
+    : nota
+      ? PIE.replace(/^Constancia de compra/, 'Constancia de anulación de compra')
+      : PIE;
 
   return {
-    titulo: (esFactura ? 'FACTURA' : 'BOLETA DE VENTA') + (ELECTRONICO ? ' ELECTRÓNICA' : ''),
+    titulo: (nota ? 'NOTA DE CRÉDITO' : esFactura ? 'FACTURA' : 'BOLETA DE VENTA') + (ELECTRONICO ? ' ELECTRÓNICA' : ''),
+    nota: nota
+      ? {
+          documento_modificado: `${nota.documento_modificado?.tipo === 'Factura' ? 'Factura' : 'Boleta'} ${nota.documento_modificado?.numero || ''}`.trim(),
+          motivo_codigo: nota.motivo_codigo || '01',
+          motivo: nota.motivo || 'Anulación de la operación',
+        }
+      : null,
     electronico: ELECTRONICO,
     tipo_documento_codigo: codigoTipo,
     qr_texto: qrTexto,
@@ -214,9 +227,9 @@ export function representacion(c) {
     // Última columna del detalle: factura -> valor de venta sin IGV; boleta -> importe de la venta
     columna_importe: esFactura ? 'Valor de venta' : 'Importe',
     tipo: c.tipo,
-    serie: c.serie,
-    numero: numeroCompleto(c),
-    fecha_emision: c.emitido_en,
+    serie: doc.serie,
+    numero: numeroCompleto(doc),
+    fecha_emision: doc.emitido_en,
     emisor: {
       razon_social: EMPRESA.razon_social,
       nombre_comercial: EMPRESA.nombre,

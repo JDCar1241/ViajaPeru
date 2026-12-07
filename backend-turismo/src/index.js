@@ -15,6 +15,7 @@ import guia from './rutas/guia.routes.js';
 import adminCatalogo from './rutas/admin-catalogo.routes.js';
 import empleados from './rutas/empleados.routes.js';
 import reclamos from './rutas/reclamos.routes.js';
+import devoluciones from './rutas/devoluciones.routes.js';
 import { EMPRESA } from './config/empresa.js';
 
 import { fallo } from './middlewares/auth.middleware.js';
@@ -76,6 +77,9 @@ app.use('/api/empleados', empleados);
 
 // Libro de Reclamaciones: registro público y respuestas del Administrador.
 app.use('/api/reclamos', reclamos);
+
+// A4 · Devoluciones de dinero que atiende Caja (efectivo y reembolsos que la pasarela no aceptó)
+app.use('/api/devoluciones', devoluciones);
 
 // Ruta no encontrada.
 app.use((_req, res) => {

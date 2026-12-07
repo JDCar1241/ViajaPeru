@@ -144,6 +144,8 @@ export default function MiReserva() {
 
   const [cancelando, setCancelando] = useState(false);
   const [confirmarCancelacion, setConfirmarCancelacion] = useState(false);
+  const [confirmarPorCambio, setConfirmarPorCambio] = useState(false); // A4
+  const [editandoAcomp, setEditandoAcomp] = useState(null); // A5 · id del acompañante que se está cambiando
 
 
   // Identifica el intento de pago vigente. Si la persona cierra el formulario de Culqi,
@@ -555,6 +557,23 @@ export default function MiReserva() {
     setPagando(false);
   }
 
+  // A4 · Botón "Cancelar por el cambio de la salida": ViajaPerú cambió la salida después de esta reserva.
+  // Hasta el inicio del viaje; con saldo (fuerza mayor) o con el dinero devuelto (decisión de la empresa).
+  async function cancelarPorCambio() {
+    try {
+      setCancelando(true);
+      setError('');
+      const r = await pedir(`/portal-cliente/reservas/${id}/cancelar-por-cambio`, { method: 'POST', body: JSON.stringify({}) });
+      setMensaje(r?.mensaje || 'Reserva cancelada.');
+      await cargarReserva();
+    } catch (e) {
+      setError(e.message || 'No pudimos cancelar la reserva.');
+    } finally {
+      setCancelando(false);
+      setConfirmarPorCambio(false);
+    }
+  }
+
   // Solo reservas pagadas. El importe vuelve como saldo a favor (no en efectivo).
   // Primero se abre la ventana de confirmación; al confirmar se llama a cancelarReserva().
   // Botón rojo "Cancelar reserva": abre la ventana de confirmación
@@ -753,8 +772,21 @@ export default function MiReserva() {
                             Motivo: {c.motivo}
                           </p>
                         ))}
-                        {reserva.estado === 'Pagada' && (
-                          <p>Si el cambio no te conviene, puedes cancelar tu reserva hasta 24 horas antes del viaje: te devolvemos el 100% como saldo a favor.</p>
+                        {reserva.cancelacion_por_cambio && (
+                          <>
+                            <p>
+                              Si el cambio no te conviene, puedes cancelar tu reserva hasta el inicio del viaje:{' '}
+                              {reserva.cancelacion_por_cambio.forma === 'Dinero'
+                                ? <>te <strong>devolvemos tu dinero</strong> por el mismo medio con que pagaste.</>
+                                : <>te devolvemos el <strong>100% como saldo a favor para otro paquete</strong>.</>}
+                            </p>
+                            <p>
+                              <button type="button" className="mr-boton mr-boton-cancelar" disabled={cancelando}
+                                      onClick={() => { setError(''); setMensaje(''); setConfirmarPorCambio(true); }}>
+                                Cancelar por el cambio de la salida
+                              </button>
+                            </p>
+                          </>
                         )}
                       </div>
                     )}
@@ -801,11 +833,47 @@ export default function MiReserva() {
                                 {persona.nombres || persona.nombre || 'Acompañante'}{' '}
                                 {persona.apellidos || ''}
                               </strong>
-                              <span>{persona.titular ? 'Titular' : `Acompañante ${i}`}</span>
+                              <span>{persona.titular ? 'Titular · responsable del grupo' : `Acompañante ${i}`}</span>
+                              {/* Cambiar al titular (responsable del grupo), hasta 24 h antes del viaje */}
+                              {persona.titular && reserva.cambio_acompanantes_hasta && editandoAcomp !== 'titular' && (
+                                <button type="button" className="mr-enlace-cambiar" onClick={() => setEditandoAcomp('titular')}>
+                                  Cambiar responsable del grupo
+                                </button>
+                              )}
+                              {/* A5 · "Cambiar datos": corregir o reemplazar a este acompañante (hasta 24 h antes del viaje) */}
+                              {!persona.titular && reserva.cambio_acompanantes_hasta && editandoAcomp !== persona.id && (
+                                <button type="button" className="mr-enlace-cambiar" onClick={() => setEditandoAcomp(persona.id)}>
+                                  Cambiar datos
+                                </button>
+                              )}
                             </div>
+                            {persona.titular && editandoAcomp === 'titular' && (
+                              <CambiarTitular
+                                reservaId={id}
+                                acompanantes={Array.isArray(reserva.acompanantes) ? reserva.acompanantes : []}
+                                onCancelar={() => setEditandoAcomp(null)}
+                                onHecho={async (texto) => { setEditandoAcomp(null); setMensaje(texto); await cargarReserva(); }}
+                              />
+                            )}
+                            {!persona.titular && editandoAcomp === persona.id && (
+                              <CambiarAcompanante
+                                reservaId={id}
+                                acompananteId={persona.id}
+                                numero={i}
+                                onCancelar={() => setEditandoAcomp(null)}
+                                onHecho={async (texto) => { setEditandoAcomp(null); setMensaje(texto); await cargarReserva(); }}
+                              />
+                            )}
                           </div>
                         ))}
                       </div>
+                      {reserva.cambio_acompanantes_hasta && (
+                        <p className="mr-nota-cancelar">
+                          Puedes corregir o reemplazar a un acompañante, o cambiar al responsable del grupo, hasta el{' '}
+                          {fechaHoraSalida(reserva.cambio_acompanantes_hasta)}. El precio no cambia, y tú sigues siendo quien
+                          compró: el comprobante y el saldo a favor siguen a tu nombre.
+                        </p>
+                      )}
                     </section>
                   )}
               </div>
@@ -1295,9 +1363,12 @@ export default function MiReserva() {
                       {cancelada ? 'Reserva cancelada' : estadoTexto(reserva.estado)}
                     </strong>
                     <p>
-                      {cancelada
-                        ? 'Esta reserva fue cancelada. Si correspondía, el importe se acreditó como saldo a favor.'
-                        : 'Esta reserva no admite pagos.'}
+                      {!cancelada
+                        ? 'Esta reserva no admite pagos.'
+                        : reserva.forma_devolucion === 'Dinero'
+                          ? `Esta reserva fue cancelada. Te devolvimos ${moneda(reserva.monto_devuelto)} por el medio con que pagaste` +
+                            (Number(reserva.saldo_acreditado) > 0 ? ` y ${moneda(reserva.saldo_acreditado)} a tu saldo a favor.` : '.')
+                          : 'Esta reserva fue cancelada. Si correspondía, el importe se acreditó como saldo a favor para otro paquete.'}
                     </p>
                   </div>
                 )}
@@ -1326,6 +1397,28 @@ export default function MiReserva() {
         )}
       </div>
 
+      {/* A4 · VENTANA "¿Cancelar por el cambio de la salida?" */}
+      {reserva?.cancelacion_por_cambio && (
+        <Confirmar
+          abierto={confirmarPorCambio}
+          titulo="¿Cancelar por el cambio de la salida?"
+          confirmar="Sí, cancelar reserva"
+          volver="No, mantener mi reserva"
+          peligro
+          ocupado={cancelando}
+          onConfirmar={cancelarPorCambio}
+          onCerrar={() => setConfirmarPorCambio(false)}
+        >
+          <p>Vas a cancelar la reserva <strong>{reserva.codigo}</strong> porque ViajaPerú cambió tu salida.</p>
+          <p>
+            {reserva.cancelacion_por_cambio.forma === 'Dinero'
+              ? <>Te devolvemos <strong>tu dinero</strong> por el mismo medio con que pagaste (lo pagado con saldo a favor vuelve a tu saldo). Te enviamos la nota de crédito por correo.</>
+              : <>Te acreditamos el <strong>100% de lo que pagaste como saldo a favor para otro paquete</strong>. El saldo no es canjeable por dinero.</>}
+          </p>
+          <p>Esta acción no se puede deshacer.</p>
+        </Confirmar>
+      )}
+
       {/* VENTANA "¿Seguro que quieres cancelar la reserva?" con "No, mantener mi reserva" y el botón rojo "Sí, cancelar reserva" */}
       {reserva && (
         <Confirmar
@@ -1350,5 +1443,179 @@ export default function MiReserva() {
         </Confirmar>
       )}
     </main>
+  );
+}
+
+// ---------------------------------------------
+// A5 · FORMULARIO "CAMBIAR DATOS" de un acompañante: corrige sus datos (mismo documento) o lo reemplaza por otra
+// persona. El Backend verifica el documento (RENIEC, Migraciones o la MRZ del pasaporte), la edad mínima del paquete
+// y que la persona no esté en otro viaje que se cruce.
+// ---------------------------------------------
+function CambiarAcompanante({ reservaId, acompananteId, numero, onCancelar, onHecho }) {
+  const [f, setF] = useState({
+    tipo_documento: 'DNI', nro_documento: '', nombres: '', apellidos: '', fecha_nacimiento: '', telefono: '', mrz1: '', mrz2: '',
+  });
+  const [error, setError] = useState('');
+  const [guardando, setGuardando] = useState(false);
+  const campo = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const pasaporte = f.tipo_documento === 'PASAPORTE';
+
+  const guardar = async (e) => {
+    e.preventDefault();
+    setError('');
+    setGuardando(true);
+    try {
+      const r = await pedir(`/portal-cliente/reservas/${reservaId}/acompanantes/${acompananteId}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          tipo_documento: f.tipo_documento,
+          nro_documento: f.nro_documento.trim(),
+          nombres: f.nombres.trim(),
+          apellidos: f.apellidos.trim(),
+          fecha_nacimiento: f.fecha_nacimiento,
+          telefono: f.telefono.trim() || undefined,
+          ...(pasaporte ? { mrz: [f.mrz1.trim(), f.mrz2.trim()] } : {}),
+        }),
+      });
+      await onHecho(r?.mensaje || 'Acompañante actualizado.');
+    } catch (ex) {
+      setError(ex.message || 'No pudimos cambiar al acompañante.');
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  return (
+    <form className="mr-cambiar-acomp" onSubmit={guardar} noValidate>
+      <strong>Acompañante {numero}: datos correctos o de la persona que viajará en su lugar</strong>
+      <div className="mr-cambiar-acomp__campos">
+        <label>Documento
+          <select value={f.tipo_documento} onChange={campo('tipo_documento')}>
+            <option value="DNI">DNI</option>
+            <option value="CE">Carné de extranjería</option>
+            <option value="PASAPORTE">Pasaporte</option>
+          </select>
+        </label>
+        <label>Número
+          <input value={f.nro_documento} onChange={campo('nro_documento')} required maxLength={15} />
+        </label>
+        {!pasaporte && (
+          <>
+            <label>Nombres<input value={f.nombres} onChange={campo('nombres')} required maxLength={80} /></label>
+            <label>Apellidos<input value={f.apellidos} onChange={campo('apellidos')} required maxLength={80} /></label>
+            <label>Fecha de nacimiento<input type="date" value={f.fecha_nacimiento} onChange={campo('fecha_nacimiento')} required /></label>
+          </>
+        )}
+        <label>Teléfono (opcional, con código de país)
+          <input value={f.telefono} onChange={campo('telefono')} placeholder="+51987654321" maxLength={16} />
+        </label>
+        {pasaporte && (
+          <>
+            <label>Zona MRZ, línea 1<input value={f.mrz1} onChange={campo('mrz1')} maxLength={44} /></label>
+            <label>Zona MRZ, línea 2<input value={f.mrz2} onChange={campo('mrz2')} maxLength={44} /></label>
+          </>
+        )}
+      </div>
+      {error && <p className="mr-alerta mr-alerta-error" role="alert">{error}</p>}
+      <div className="mr-cambiar-acomp__botones">
+        <button type="submit" className="mr-boton" disabled={guardando}>{guardando ? 'Verificando…' : 'Guardar cambio'}</button>
+        <button type="button" className="mr-boton mr-boton-secundario" onClick={onCancelar} disabled={guardando}>Cancelar</button>
+      </div>
+    </form>
+  );
+}
+
+// ---------------------------------------------
+// FORMULARIO "CAMBIAR RESPONSABLE DEL GRUPO" (titular): designar a un acompañante adulto o a otra persona.
+// El titular es quien responde por el grupo en el viaje (contacto del guía y de los menores); el dinero sigue siendo
+// de quien compró. El Backend verifica el documento de la persona nueva.
+// ---------------------------------------------
+function CambiarTitular({ reservaId, acompanantes, onCancelar, onHecho }) {
+  const adultos = acompanantes.filter((a) => !a.es_menor);
+  const [modo, setModo] = useState(adultos.length ? 'acompanante' : 'nuevo');
+  const [acompId, setAcompId] = useState(adultos[0]?.id ? String(adultos[0].id) : '');
+  const [p, setP] = useState({ tipo_documento: 'DNI', nro_documento: '', nombres: '', apellidos: '', fecha_nacimiento: '', mrz1: '', mrz2: '' });
+  const [contacto, setContacto] = useState({ correo: '', telefono: '' });
+  const [error, setError] = useState('');
+  const [guardando, setGuardando] = useState(false);
+  const campo = (k) => (e) => setP({ ...p, [k]: e.target.value });
+  const pasaporte = p.tipo_documento === 'PASAPORTE';
+
+  const guardar = async (e) => {
+    e.preventDefault();
+    setError('');
+    setGuardando(true);
+    try {
+      const cuerpo = modo === 'acompanante'
+        ? { modo, acompanante_id: Number(acompId), correo: contacto.correo.trim(), telefono: contacto.telefono.trim() }
+        : {
+            modo, correo: contacto.correo.trim(), telefono: contacto.telefono.trim(),
+            persona: {
+              tipo_documento: p.tipo_documento, nro_documento: p.nro_documento.trim(), nombres: p.nombres.trim(),
+              apellidos: p.apellidos.trim(), fecha_nacimiento: p.fecha_nacimiento,
+              ...(pasaporte ? { mrz: [p.mrz1.trim(), p.mrz2.trim()] } : {}),
+            },
+          };
+      const r = await pedir(`/portal-cliente/reservas/${reservaId}/titular`, { method: 'PUT', body: JSON.stringify(cuerpo) });
+      await onHecho(r?.mensaje || 'Titular cambiado.');
+    } catch (ex) {
+      setError(ex.message || 'No pudimos cambiar al titular.');
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  return (
+    <form className="mr-cambiar-acomp" onSubmit={guardar} noValidate>
+      <strong>Nuevo responsable del grupo (debe ser mayor de edad y viajar)</strong>
+      <div className="mr-cambiar-acomp__campos">
+        <label>¿Quién será?
+          <select value={modo} onChange={(e) => setModo(e.target.value)}>
+            {adultos.length > 0 && <option value="acompanante">Un acompañante adulto de la reserva</option>}
+            <option value="nuevo">Otra persona (el titular actual no viaja)</option>
+          </select>
+        </label>
+        {modo === 'acompanante' ? (
+          <label>Acompañante
+            <select value={acompId} onChange={(e) => setAcompId(e.target.value)}>
+              {adultos.map((a) => <option key={a.id} value={a.id}>{a.nombres} {a.apellidos}</option>)}
+            </select>
+          </label>
+        ) : (
+          <>
+            <label>Documento
+              <select value={p.tipo_documento} onChange={campo('tipo_documento')}>
+                <option value="DNI">DNI</option>
+                <option value="CE">Carné de extranjería</option>
+                <option value="PASAPORTE">Pasaporte</option>
+              </select>
+            </label>
+            <label>Número<input value={p.nro_documento} onChange={campo('nro_documento')} maxLength={15} /></label>
+            {pasaporte ? (
+              <>
+                <label>Zona MRZ, línea 1<input value={p.mrz1} onChange={campo('mrz1')} maxLength={44} /></label>
+                <label>Zona MRZ, línea 2<input value={p.mrz2} onChange={campo('mrz2')} maxLength={44} /></label>
+              </>
+            ) : (
+              <>
+                <label>Nombres<input value={p.nombres} onChange={campo('nombres')} maxLength={80} /></label>
+                <label>Apellidos<input value={p.apellidos} onChange={campo('apellidos')} maxLength={80} /></label>
+                <label>Fecha de nacimiento<input type="date" value={p.fecha_nacimiento} onChange={campo('fecha_nacimiento')} /></label>
+              </>
+            )}
+          </>
+        )}
+        <label>Correo del responsable<input type="email" value={contacto.correo} onChange={(e) => setContacto({ ...contacto, correo: e.target.value })} /></label>
+        <label>Teléfono (con código de país)
+          <input value={contacto.telefono} placeholder="+51987654321" onChange={(e) => setContacto({ ...contacto, telefono: e.target.value })} />
+        </label>
+      </div>
+      {modo === 'acompanante' && <p className="mr-nota-cancelar">El titular actual seguirá viajando como acompañante.</p>}
+      {error && <p className="mr-alerta mr-alerta-error" role="alert">{error}</p>}
+      <div className="mr-cambiar-acomp__botones">
+        <button type="submit" className="mr-boton" disabled={guardando}>{guardando ? 'Verificando…' : 'Cambiar responsable'}</button>
+        <button type="button" className="mr-boton mr-boton-secundario" onClick={onCancelar} disabled={guardando}>Cancelar</button>
+      </div>
+    </form>
   );
 }

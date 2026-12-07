@@ -9,7 +9,7 @@
 
 import { describe, test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { bd, ok, err, correo, reiniciar, usuario, crearApp } from './apoyo/entorno.js';
+import { bd, ok, err, correo, culqi, paypal, reiniciar, usuario, crearApp } from './apoyo/entorno.js';
 
 const { default: catalogo, fechasRecurrencia, validarPatron, MAX_CUPOS } = await import('../src/rutas/admin-catalogo.routes.js');
 const { finSegunItinerario } = await import('../src/utils/itinerario.js');
@@ -187,7 +187,7 @@ describe('HU-009 · Crear y editar paquetes', () => {
   });
 });
 
-describe('HU-009 · Activar y desactivar', () => {
+describe('HU-009 · Activar y pausar la venta', () => {
   test('para activar debe tener al menos una salida vigente', async () => {
     bd.rpc('habilitar_paquete', err('SIN_SALIDAS'));
     const r = await pedir('POST', '/paquetes/9/activar');
@@ -204,32 +204,24 @@ describe('HU-009 · Activar y desactivar', () => {
     assert.deepEqual(bd.llamadas('habilitar_paquete')[0], { p_paquete_id: 9 });
   });
 
-  test('desactivar cancela las reservas futuras y avisa a cada titular por correo', async () => {
-    bd.rpc('deshabilitar_paquete', ok({
-      paquete: 'Machu Picchu Clásico',
-      avisos: [
-        { correo: 'a@correo.pe', codigo: 'VP-000015', nombres: 'Ana', estado_anterior: 'Pagada', saldo_acreditado: 350, fecha_inicio_viaje: `${Y}-03-10T11:30:00Z` },
-        { correo: 'b@correo.pe', codigo: 'VP-000016', nombres: 'Beto', estado_anterior: 'Pendiente', saldo_acreditado: 0, fecha_inicio_viaje: `${Y}-03-10T11:30:00Z` },
-        { correo: null, codigo: 'VP-000017', estado_anterior: 'Pagada', saldo_acreditado: 100, fecha_inicio_viaje: `${Y}-03-10T11:30:00Z` },
-      ],
-    }));
-    const r = await pedir('POST', '/paquetes/9/desactivar', { motivo: 'Cierre de la vía' });
+  test('pausar la venta: sale del catálogo pero NO cancela salidas ni reservas, ni envía correos', async () => {
+    const r = await pedir('POST', '/paquetes/9/desactivar', { motivo: 'Fin de temporada' });
     assert.equal(r.status, 200);
-    assert.equal(r.cuerpo.activo, false); // deja de estar a la venta
-    assert.equal(r.cuerpo.reservas_canceladas, 3);
-    assert.equal(r.cuerpo.correos_enviados, 2);
-    assert.deepEqual(bd.llamadas('deshabilitar_paquete')[0], { p_paquete_id: 9, p_usuario: gerente.id, p_motivo: 'Cierre de la vía' });
-
-    const porCorreo = Object.fromEntries(correo.enviarCorreo.llamadas.map(([c]) => [c.destinatario, c.html]));
-    assert.match(porCorreo['a@correo.pe'], /saldo a favor/);
-    assert.match(porCorreo['a@correo.pe'], /S\/\s*350\.00/); // el 100 % de lo pagado
-    assert.match(porCorreo['a@correo.pe'], /Cierre de la vía/);
-    assert.match(porCorreo['b@correo.pe'], /pendiente de pago/);
+    assert.equal(r.cuerpo.activo, false);
+    assert.match(r.cuerpo.mensaje, /siguen vigentes/);
+    const q = bd.consultas('paquetes').find((x) => x.accion === 'update');
+    assert.deepEqual(q.valores, { activo: false });
+    assert.equal(q.valorEq('id'), 9);
+    assert.equal(bd.llamadas('deshabilitar_paquete').length, 0);
+    assert.equal(bd.consultas('salidas').length, 0);
+    assert.equal(correo.enviarCorreo.llamadas.length, 0);
   });
 
-  test('un paquete ya inactivo: 409', async () => {
-    bd.rpc('deshabilitar_paquete', err('PAQUETE_YA_INACTIVO'));
+  test('pausar un paquete ya pausado: 409; uno que no existe: 404', async () => {
+    bd.tabla('paquetes', (q) => (q.accion === 'update' ? ok(null) : ok({ id: 9 })));
     assert.equal((await pedir('POST', '/paquetes/9/desactivar')).status, 409);
+    bd.tabla('paquetes', ok(null));
+    assert.equal((await pedir('POST', '/paquetes/9/desactivar')).status, 404);
   });
 });
 
@@ -577,7 +569,7 @@ describe('Cambio forzado del itinerario de una salida con reservas (aviso por co
     { dia: 1, hora: '13:00', descripcion: 'Visita a la ciudadela' },
     { dia: 2, hora: '10:00', descripcion: 'Retorno' },
   ];
-  const cambiar = (extra = {}) => pedir('POST', '/salidas/50/cambiar-itinerario', { itinerario: NUEVO, motivo: 'Huelga en la vía férrea', ...extra });
+  const cambiar = (extra = {}) => pedir('POST', '/salidas/50/cambiar-itinerario', { itinerario: NUEVO, motivo: 'Huelga en la vía férrea', motivo_tipo: 'FuerzaMayor', ...extra });
 
   beforeEach(() => {
     bd.tabla('salidas', (q) => (esConsultaCruces(q) ? ok([])
@@ -588,7 +580,7 @@ describe('Cambio forzado del itinerario de una salida con reservas (aviso por co
       cambio_id: 7, paquete: 'Machu Picchu Clásico',
       inicio_anterior: `${Y}-03-10T11:30:00Z`, fin_anterior: `${Y}-03-11T13:00:00Z`,
       inicio_nuevo: `${Y}-03-10T13:00:00Z`, fin_nuevo: `${Y}-03-11T15:00:00Z`,
-      itinerario_nuevo: NUEVO,
+      itinerario_nuevo: NUEVO, motivo_tipo: 'FuerzaMayor', importante: true,
       avisos: [
         { correo: 'a@correo.pe', codigo: 'VP-000015', nombres: 'Ana', estado: 'Pagada' },
         { correo: 'b@correo.pe', codigo: 'VP-000016', nombres: 'Beto', estado: 'Pendiente' },
@@ -630,6 +622,31 @@ describe('Cambio forzado del itinerario de una salida con reservas (aviso por co
     assert.match(porCorreo['b@correo.pe'].html, /aún no está pagada/);
     const anotar = bd.consultas('salidas_cambios').find((q) => q.accion === 'update');
     assert.equal(anotar.valores.correos_enviados, 2);
+  });
+
+  test('el tipo de motivo es obligatorio y se guarda con el cambio (y si solo corrige un texto)', async () => {
+    assert.equal((await cambiar({ motivo_tipo: undefined })).status, 400);
+    await cambiar({ motivo_tipo: 'Empresa', solo_texto: true });
+    const [args] = bd.llamadas('cambiar_itinerario_salida');
+    assert.equal(args.p_motivo_tipo, 'Empresa');
+    assert.equal(args.p_solo_texto, true);
+  });
+
+  test('por decisión de la empresa, el correo dice que puede cancelar hasta el inicio y recibir su dinero', async () => {
+    const base = bd.estado.rpc.get('cambiar_itinerario_salida')();
+    bd.rpc('cambiar_itinerario_salida', ok({ ...base.data, motivo_tipo: 'Empresa' }));
+    await cambiar({ motivo_tipo: 'Empresa' });
+    const html = correo.enviarCorreo.llamadas.find(([c]) => c.destinatario === 'a@correo.pe')[0].html;
+    assert.match(html, /hasta el inicio del\s+viaje y te <strong>devolvemos tu dinero<\/strong>/);
+  });
+
+  test('una corrección de solo texto no da derecho a cancelar fuera de plazo (el correo lo aclara)', async () => {
+    const base = bd.estado.rpc.get('cambiar_itinerario_salida')();
+    bd.rpc('cambiar_itinerario_salida', ok({ ...base.data, importante: false }));
+    await cambiar({ solo_texto: true });
+    const html = correo.enviarCorreo.llamadas.find(([c]) => c.destinatario === 'a@correo.pe')[0].html;
+    assert.match(html, /corrección del texto del itinerario/);
+    assert.doesNotMatch(html, /puedes cancelar/);
   });
 
   test('puede mover el inicio a otro día', async () => {
@@ -702,25 +719,83 @@ describe('Cancelar una salida (A1)', () => {
     bd.rpc('cancelar_salida', ok({
       salida_id: 50, paquete: 'Machu Picchu Clásico', fecha_inicio_viaje: `${Y}-03-10T11:30:00Z`,
       avisos: [
-        { correo: 'a@correo.pe', codigo: 'VP-000015', nombres: 'Ana', estado_anterior: 'Pagada', saldo_acreditado: 700 },
-        { correo: 'b@correo.pe', codigo: 'VP-000016', nombres: 'Beto', estado_anterior: 'Pendiente', saldo_acreditado: 0 },
+        { correo: 'a@correo.pe', codigo: 'VP-000015', nombres: 'Ana', estado_anterior: 'Pagada', forma: 'Saldo', saldo_acreditado: 700, devoluciones: [] },
+        { correo: 'b@correo.pe', codigo: 'VP-000016', nombres: 'Beto', estado_anterior: 'Pendiente', saldo_acreditado: 0, devoluciones: [] },
       ],
     }));
-    const r = await cancelar({ motivo: 'Huaico en la carretera a Ollantaytambo' });
+    const r = await cancelar({ motivo: 'Huaico en la carretera a Ollantaytambo', motivo_tipo: 'FuerzaMayor' });
     assert.equal(r.status, 200);
-    assert.deepEqual(bd.llamadas('cancelar_salida')[0], { p_salida_id: 50, p_usuario: gerente.id, p_motivo: 'Huaico en la carretera a Ollantaytambo' });
+    assert.deepEqual(bd.llamadas('cancelar_salida')[0], {
+      p_salida_id: 50, p_usuario: gerente.id, p_motivo: 'Huaico en la carretera a Ollantaytambo', p_motivo_tipo: 'FuerzaMayor',
+    });
     assert.equal(r.cuerpo.reservas_canceladas, 2);
     assert.equal(r.cuerpo.correos_enviados, 2);
     const porCorreo = Object.fromEntries(correo.enviarCorreo.llamadas.map(([c]) => [c.destinatario, c.html]));
     assert.match(porCorreo['a@correo.pe'], /Huaico en la carretera/);
     assert.match(porCorreo['a@correo.pe'], /S\/\s*700\.00/);
-    assert.match(porCorreo['a@correo.pe'], /saldo a favor/);
+    assert.match(porCorreo['a@correo.pe'], /saldo a favor para otro paquete/);
     assert.match(porCorreo['b@correo.pe'], /pendiente de pago/);
+    assert.equal(culqi.reembolsar.llamadas.length, 0); // fuerza mayor: no se devuelve dinero
+  });
+
+  test('el tipo de motivo es obligatorio (fuerza mayor o decisión de la empresa)', async () => {
+    const r = await cancelar({ motivo: 'Huaico en la carretera a Ollantaytambo' });
+    assert.equal(r.status, 400);
+    assert.match(r.cuerpo.mensaje, /fuerza mayor o una decisión de la empresa/);
+  });
+
+  test('por decisión de la empresa: devuelve el dinero por el medio de pago, adjunta la nota de crédito y deja el efectivo a Caja', async () => {
+    bd.rpc('cancelar_salida', ok({
+      salida_id: 50, paquete: 'Machu Picchu Clásico', fecha_inicio_viaje: `${Y}-03-10T11:30:00Z`, motivo_tipo: 'Empresa',
+      avisos: [
+        { correo: 'a@correo.pe', codigo: 'VP-000015', nombres: 'Ana', estado_anterior: 'Pagada', forma: 'Dinero', saldo_acreditado: 100, monto_devuelto: 600,
+          nota_credito: { id: 3, serie: 'BC01', numero: 1, comprobante_id: 20 },
+          devoluciones: [
+            { id: 1, metodo: 'Tarjeta', referencia: 'chr_abc', monto: 400, moneda: 'PEN', automatica: true },
+            { id: 2, metodo: 'PayPal', referencia: 'CAP9', monto: 100, moneda: 'USD', monto_moneda: 27, automatica: true },
+            { id: 3, metodo: 'Efectivo', referencia: null, monto: 100, moneda: 'PEN', automatica: false },
+          ] },
+      ],
+    }));
+    bd.tabla('devoluciones', ok(null));
+    bd.rpc('obtener_comprobante', ok({ id: 20, tipo: 'Boleta', serie: 'B001', numero: 15, total: 600, moneda: 'PEN', emitido_en: `${Y}-01-10T10:00:00Z`, detalle: { paquete: 'Machu Picchu Clásico', num_personas: 2 } }));
+    bd.tabla('notas_credito', ok({ serie: 'BC01', numero: 1, motivo: 'No se alcanzó el mínimo', motivo_codigo: '01', emitido_en: `${Y}-02-01T10:00:00Z` }));
+
+    const r = await cancelar({ motivo: 'No se alcanzó el mínimo de viajeros', motivo_tipo: 'Empresa' });
+    assert.equal(r.status, 200);
+    assert.equal(bd.llamadas('cancelar_salida')[0].p_motivo_tipo, 'Empresa');
+    assert.deepEqual(culqi.reembolsar.llamadas[0][0], { cargoId: 'chr_abc', centimos: 40000 });
+    assert.deepEqual(paypal.reembolsarCaptura.llamadas[0][0], { capturaId: 'CAP9', centimos: 2700 }); // en la moneda del cobro
+    assert.equal(r.cuerpo.devoluciones_en_caja, 1); // el efectivo
+    assert.match(r.cuerpo.mensaje, /se devolvió el dinero/);
+
+    const [[mail]] = correo.enviarCorreo.llamadas;
+    assert.match(mail.html, /Te devolvimos <strong>S\/\s*400\.00<\/strong> a tu tarjeta/);
+    assert.match(mail.html, /en <strong>efectivo<\/strong>: acércate a nuestra oficina/);
+    assert.match(mail.html, /saldo a favor .*volvió a tu saldo/);
+    assert.equal(mail.adjuntos[0].nombre, 'nota-credito-BC01-00000001.pdf');
+    const anotadas = bd.consultas('devoluciones').filter((q) => q.accion === 'update').map((q) => q.valores.estado);
+    assert.deepEqual(anotadas, ['Devuelta', 'Devuelta']);
+  });
+
+  test('si la pasarela rechaza el reembolso, queda Fallida para Caja (la cancelación no se deshace)', async () => {
+    bd.rpc('cancelar_salida', ok({
+      salida_id: 50, paquete: 'X', fecha_inicio_viaje: `${Y}-03-10T11:30:00Z`, motivo_tipo: 'Empresa',
+      avisos: [{ correo: 'a@correo.pe', codigo: 'VP-000015', estado_anterior: 'Pagada', forma: 'Dinero', saldo_acreditado: 0,
+                 devoluciones: [{ id: 1, metodo: 'Tarjeta', referencia: 'chr_abc', monto: 400, moneda: 'PEN', automatica: true }] }],
+    }));
+    bd.tabla('devoluciones', ok(null));
+    culqi.reembolsar.responder(async () => { throw new Error('Tarjeta vencida'); });
+    const r = await cancelar({ motivo: 'No se alcanzó el mínimo de viajeros', motivo_tipo: 'Empresa' });
+    assert.equal(r.status, 200);
+    assert.equal(r.cuerpo.devoluciones_en_caja, 1);
+    assert.equal(bd.consultas('devoluciones').find((q) => q.accion === 'update').valores.estado, 'Fallida');
+    assert.match(correo.enviarCorreo.llamadas[0][0].html, /Estamos procesando la devolución/);
   });
 
   test('una salida que ya empezó no se cancela', async () => {
     bd.rpc('cancelar_salida', err('SALIDA_INICIADA'));
-    assert.equal((await cancelar({ motivo: 'Motivo suficientemente largo' })).status, 409);
+    assert.equal((await cancelar({ motivo: 'Motivo suficientemente largo', motivo_tipo: 'FuerzaMayor' })).status, 409);
   });
 });
 
@@ -733,5 +808,149 @@ describe('Edad mínima del paquete (A6)', () => {
     const r = await pedir('POST', '/paquetes', { ...PAQUETE, edad_minima: 120 });
     assert.equal(r.status, 400);
     assert.match(r.cuerpo.errores.edad_minima, /entre 0 \(sin límite\) y 99/);
+  });
+});
+
+describe('Cancelar las salidas futuras de un paquete (todas o las de un periodo)', () => {
+  const cancelarVarias = (body) => pedir('POST', '/paquetes/9/cancelar-salidas', body);
+  const FUTURAS = [
+    { id: 50, fecha_inicio_viaje: `${Y}-03-10T11:30:00Z`, reservas: [{ estado: 'Pagada' }, { estado: 'Cancelada' }] },
+    { id: 51, fecha_inicio_viaje: `${Y}-03-17T11:30:00Z`, reservas: [] },
+  ];
+
+  beforeEach(() => {
+    bd.tabla('salidas', ok(FUTURAS));
+    bd.rpc('cancelar_salida', ({ p_salida_id }) => ok({
+      salida_id: p_salida_id, paquete: 'Machu Picchu Clásico', fecha_inicio_viaje: `${Y}-03-10T11:30:00Z`,
+      avisos: p_salida_id === 50
+        ? [{ correo: 'a@correo.pe', codigo: 'VP-000015', nombres: 'Ana', estado_anterior: 'Pagada', forma: 'Saldo', saldo_acreditado: 350, devoluciones: [] }]
+        : [],
+    }));
+  });
+
+  test('vista previa: cuántas salidas y reservas activas se cancelarían, sin cancelar nada', async () => {
+    const r = await cancelarVarias({ previsualizar: true });
+    assert.deepEqual(r.cuerpo, { salidas: 2, reservas: 1 });
+    assert.equal(bd.llamadas('cancelar_salida').length, 0);
+  });
+
+  test('cancela cada salida con las mismas reglas (motivo, tipo, correos)', async () => {
+    const r = await cancelarVarias({ motivo: 'Cierre del camino por huaicos hasta abril', motivo_tipo: 'FuerzaMayor' });
+    assert.equal(r.status, 200);
+    assert.equal(r.cuerpo.salidas_canceladas, 2);
+    assert.equal(r.cuerpo.reservas_canceladas, 1);
+    assert.equal(r.cuerpo.correos_enviados, 1);
+    assert.deepEqual(bd.llamadas('cancelar_salida').map((a) => [a.p_salida_id, a.p_motivo_tipo]), [[50, 'FuerzaMayor'], [51, 'FuerzaMayor']]);
+    assert.match(correo.enviarCorreo.llamadas[0][0].html, /Cierre del camino/);
+  });
+
+  test('con un periodo: solo las salidas que empiezan entre esas fechas (hora de Lima) y que aún no empezaron', async () => {
+    await cancelarVarias({ previsualizar: true, desde: `${Y}-03-01`, hasta: `${Y}-03-31` });
+    const q = bd.consultas('salidas').find((x) => x.accion === 'select');
+    assert.ok(q.filtros.some(([op, c, v]) => op === 'gte' && c === 'fecha_inicio_viaje' && v === `${Y}-03-01T05:00:00.000Z`));
+    assert.ok(q.filtros.some(([op, c, v]) => op === 'lt' && c === 'fecha_inicio_viaje' && v === `${Y}-04-01T05:00:00.000Z`));
+    assert.ok(q.filtros.some(([op, c]) => op === 'gt' && c === 'fecha_inicio_viaje'));
+    assert.ok(q.filtros.some(([op, c, v]) => op === 'neq' && c === 'estado' && v === 'Cancelada'));
+  });
+
+  test('motivo y tipo de motivo obligatorios; fechas al revés: 400', async () => {
+    assert.equal((await cancelarVarias({ motivo: 'corto', motivo_tipo: 'FuerzaMayor' })).status, 400);
+    assert.equal((await cancelarVarias({ motivo: 'Motivo suficientemente largo' })).status, 400);
+    assert.equal((await cancelarVarias({ motivo: 'Motivo suficientemente largo', motivo_tipo: 'Empresa', desde: `${Y}-04-01`, hasta: `${Y}-03-01` })).status, 400);
+    assert.equal(bd.llamadas('cancelar_salida').length, 0);
+  });
+
+  test('si una salida no se puede cancelar, las demás siguen y se informa cuál falló', async () => {
+    bd.rpc('cancelar_salida', ({ p_salida_id }) => (p_salida_id === 50 ? err('SALIDA_INICIADA') : ok({ avisos: [] })));
+    const r = await cancelarVarias({ motivo: 'Motivo suficientemente largo', motivo_tipo: 'Empresa' });
+    assert.equal(r.status, 200);
+    assert.equal(r.cuerpo.salidas_canceladas, 1);
+    assert.deepEqual(r.cuerpo.fallidas.map((f) => f.id), [50]);
+  });
+
+  test('sin salidas futuras en ese periodo: 404', async () => {
+    bd.tabla('salidas', ok([]));
+    assert.equal((await cancelarVarias({ motivo: 'Motivo suficientemente largo', motivo_tipo: 'Empresa' })).status, 404);
+  });
+});
+
+describe('G2 · Avisos por correo al guía', () => {
+  const OTRO = '00000000-0000-4000-8000-00000000a002';
+  const GUIAS = { [GUIA]: { nombre: 'Rosa Quispe', correo: 'rosa@viajaperu.pe' }, [OTRO]: { nombre: 'Luis Mamani', correo: 'luis@viajaperu.pe' } };
+  const correoA = (dir) => correo.enviarCorreo.llamadas.map(([c]) => c).filter((c) => c.destinatario === dir);
+
+  beforeEach(() => {
+    bd.tabla('perfiles', (q) => {
+      if (String(q.columnas).includes('correo')) return ok(GUIAS[q.valorEq('id')] || null);
+      return ok(q.valorEq('id') === GUIA || q.valorEq('id') === OTRO ? { id: q.valorEq('id') } : null);
+    });
+  });
+
+  test('al programar salidas, el guía recibe la lista de las que le asignaron', async () => {
+    const r = await pedir('POST', '/paquetes/9/salidas', {
+      tipo: 'Puntual', apertura: `${Y}-01-01T00:00`, cierre: `${Y}-03-09T18:00`, inicio: `${Y}-03-10T06:30`, cupos_totales: 20, guia_id: GUIA,
+    });
+    assert.equal(r.status, 201);
+    const [m] = correoA('rosa@viajaperu.pe');
+    assert.match(m.asunto, /Te asignamos una salida/);
+    assert.match(m.html, /Hola Rosa Quispe/);
+  });
+
+  test('al cambiar el guía de una salida se avisa a los dos', async () => {
+    bd.tabla('salidas', (q) => (esConsultaCruces(q) ? ok([])
+      : ok({ id: 50, paquete_id: 9, cupos_totales: 20, guia_id: GUIA, fecha_inicio_viaje: `${Y}-03-10T11:30:00.000Z`,
+             fecha_fin: `${Y}-03-11T13:00:00.000Z`, itinerario: PAQUETE.itinerario, paquetes: { nombre: 'Machu Picchu Clásico', codigo: 'PAQ-0009' } })));
+    bd.rpc('admin_editar_salida', ok({ id: 50, fecha_inicio_viaje: `${Y}-03-10T11:30:00.000Z`, fecha_fin: `${Y}-03-11T13:00:00.000Z` }));
+    assert.equal((await pedir('PUT', '/salidas/50', { guia_id: OTRO })).status, 200);
+    assert.match(correoA('luis@viajaperu.pe')[0].asunto, /Te asignamos una salida/);
+    assert.match(correoA('rosa@viajaperu.pe')[0].asunto, /Ya no tienes a cargo una salida/);
+  });
+
+  test('al cancelar la salida, su guía recibe el aviso con el motivo', async () => {
+    bd.rpc('cancelar_salida', ok({ salida_id: 50, paquete: 'Machu Picchu Clásico', guia_id: GUIA, fecha_inicio_viaje: `${Y}-03-10T11:30:00Z`, avisos: [] }));
+    await pedir('POST', '/salidas/50/cancelar', { motivo: 'Huaico en la carretera', motivo_tipo: 'FuerzaMayor' });
+    const [m] = correoA('rosa@viajaperu.pe');
+    assert.match(m.asunto, /Se canceló tu salida de Machu Picchu Clásico/);
+    assert.match(m.html, /Huaico en la carretera/);
+  });
+
+  test('si el correo al guía falla, la operación igual se completa', async () => {
+    correo.enviarCorreo.responder(async () => { throw new Error('Brevo caído'); });
+    bd.rpc('cancelar_salida', ok({ salida_id: 50, paquete: 'X', guia_id: GUIA, fecha_inicio_viaje: `${Y}-03-10T11:30:00Z`, avisos: [] }));
+    assert.equal((await pedir('POST', '/salidas/50/cancelar', { motivo: 'Huaico en la carretera', motivo_tipo: 'FuerzaMayor' })).status, 200);
+  });
+});
+
+describe('A2 · Mínimo de viajeros de cada salida (como sus cupos)', () => {
+  const puntual = (extra = {}) => ({
+    tipo: 'Puntual', apertura: `${Y}-01-01T00:00`, cierre: `${Y}-03-09T18:00`, inicio: `${Y}-03-10T06:30`,
+    cupos_totales: 20, guia_id: GUIA, ...extra,
+  });
+
+  test('se define al programar la salida: de 1 (sin mínimo) a sus cupos; sin indicarlo es 1', async () => {
+    assert.equal((await pedir('POST', '/paquetes/9/salidas', puntual({ minimo_pasajeros: 6 }))).status, 201);
+    assert.equal(bd.consultas('salidas').find((q) => q.accion === 'insert').valores[0].minimo_pasajeros, 6);
+    assert.equal((await pedir('POST', '/paquetes/9/salidas', puntual())).status, 201);
+    assert.equal(bd.consultas('salidas').filter((q) => q.accion === 'insert')[1].valores[0].minimo_pasajeros, 1);
+  });
+
+  test('no puede ser mayor que los cupos de la salida (nunca podría realizarse)', async () => {
+    const r = await pedir('POST', '/paquetes/9/salidas', puntual({ cupos_totales: 8, minimo_pasajeros: 10 }));
+    assert.equal(r.status, 400);
+    assert.match(r.cuerpo.mensaje, /entre 1 \(sin mínimo\) y los cupos de la salida \(8\)/);
+  });
+
+  test('el paquete ya no tiene mínimo propio', async () => {
+    await pedir('POST', '/paquetes', { ...PAQUETE, minimo_pasajeros: 6 });
+    assert.equal(bd.consultas('paquetes').find((q) => q.accion === 'insert').valores.minimo_pasajeros, undefined);
+  });
+
+  test('al editar: se cambia el mínimo, y los cupos no pueden quedar por debajo de él', async () => {
+    bd.tabla('salidas', ok({ id: 50, paquete_id: 9, cupos_totales: 20, minimo_pasajeros: 10 }));
+    bd.rpc('admin_editar_salida', ok({ id: 50 }));
+    assert.equal((await pedir('PUT', '/salidas/50', { cupos_totales: 6 })).status, 400);
+    assert.equal((await pedir('PUT', '/salidas/50', { cupos_totales: 6, minimo_pasajeros: 4 })).status, 200);
+    assert.equal(bd.llamadas('admin_editar_salida')[0].p_minimo, 4);
+    assert.equal((await pedir('PUT', '/salidas/50', { minimo_pasajeros: 25 })).status, 400);
   });
 });

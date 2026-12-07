@@ -23,6 +23,14 @@ const MAX_DIAS = 93; // unos 3 meses: el Front consulta por defecto los próximo
 const hoyLima = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Lima' }); // YYYY-MM-DD
 const esAdmin = (req) => req.usuario.rol === 'Administrador';
 
+// G3 · Cierre de la lista: 2 horas después del fin de la salida (sin fin conocido, 1 día después del inicio).
+// Igual que public.cierre_lista_asistencia (supabase/32-asistencia-cierre-cambio-acompanante.sql).
+export const HORAS_CIERRE_LISTA = 2;
+const cierreLista = (s) => new Date(
+  (s.fecha_fin ? new Date(s.fecha_fin).getTime() : new Date(s.fecha_inicio_viaje).getTime() + 86_400_000)
+  + HORAS_CIERRE_LISTA * 3_600_000,
+);
+
 // La función SQL aún no existe: falta ejecutar 08-asistencia-guias.sql
 const faltaSql = (error) => error?.code === 'PGRST202' || error?.code === '42883' || error?.code === '42703';
 
@@ -105,8 +113,11 @@ router.get('/salidas/:id', async (req, res, next) => {
       itinerario: Array.isArray(data.itinerario) ? data.itinerario : [],
       cupos_totales: data.cupos_totales,
       paquete: data.paquetes || null,
-      // G3 · La asistencia se marca desde que la salida empieza
-      puede_marcar: data.estado !== 'Cancelada' && new Date(data.fecha_inicio_viaje) <= new Date(),
+      // G3 · La asistencia se marca desde que la salida empieza hasta 2 horas después de su fin; luego la lista se
+      // cierra y quien no se marcó figura como "No se presentó" (cierre_lista_asistencia en 32-...sql)
+      cierre_lista: cierreLista(data).toISOString(),
+      lista_cerrada: new Date() > cierreLista(data),
+      puede_marcar: data.estado !== 'Cancelada' && new Date(data.fecha_inicio_viaje) <= new Date() && new Date() <= cierreLista(data),
     });
   } catch (e) { next(e); }
 });
@@ -168,6 +179,7 @@ router.post('/salidas/:id/asistencia', limitarMarcas, async (req, res, next) => 
       if (m.includes('ACOMPANANTE_NO_ENCONTRADO')) return fallo(res, 404, 'El acompañante no pertenece a esta reserva.');
       if (m.includes('RESERVA_NO_PAGADA')) return fallo(res, 409, 'La reserva de este pasajero no está pagada.');
       if (m.includes('VIAJE_NO_INICIADO')) return fallo(res, 409, 'La asistencia se marca desde la hora de inicio de la salida.');
+      if (m.includes('LISTA_CERRADA')) return fallo(res, 409, 'La lista de asistencia ya se cerró (2 horas después del fin de la salida).');
       if (m.includes('SALIDA_CANCELADA')) return fallo(res, 409, 'Esta salida fue cancelada.');
       if (faltaSql(error)) return fallo(res, 503, 'El control de asistencia aún no está disponible.');
       throw error;

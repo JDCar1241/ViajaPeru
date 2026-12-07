@@ -15,17 +15,31 @@ const escaparHtml = (v) =>
 
 const TIPOS_DOC = { DNI: 'DNI', CE: 'CE', PASAPORTE: 'Pasaporte' };
 
+// Datos del CONTRATANTE de la reserva (supabase/34-contratante-titular.sql): quien compró y pagó. La boleta va a su
+// nombre y el comprobante se le envía a su correo. El titular (responsable del grupo que viaja) figura entre los pasajeros.
+// Si la base aún no tiene contratante_cliente_id, se usa el titular (como antes).
 async function datosReserva(reservaId) {
   const { data, error } = await supabase
     .from('reservas')
-    .select('id, clientes(tipo_documento, dni, nombres, apellidos, correo)')
+    .select('id, cliente_id, contratante_cliente_id, clientes(tipo_documento, dni, nombres, apellidos, correo)')
     .eq('id', reservaId)
     .maybeSingle();
-  if (error) throw error;
-  return data;
+  if (error) {
+    if (error.code !== '42703') throw error;
+    const viejo = await supabase.from('reservas').select('id, clientes(tipo_documento, dni, nombres, apellidos, correo)')
+      .eq('id', reservaId).maybeSingle();
+    if (viejo.error) throw viejo.error;
+    return viejo.data;
+  }
+  if (!data || !data.contratante_cliente_id || data.contratante_cliente_id === data.cliente_id) return data;
+
+  const { data: contratante, error: e2 } = await supabase
+    .from('clientes').select('tipo_documento, dni, nombres, apellidos, correo').eq('id', data.contratante_cliente_id).maybeSingle();
+  if (e2) throw e2;
+  return { ...data, clientes: contratante || data.clientes };
 }
 
-// Emite la boleta a nombre del titular. Si ya existe un comprobante, devuelve ese.
+// Emite la boleta a nombre del contratante. Si ya existe un comprobante, devuelve ese.
 export async function emitirBoletaAutomatica(reservaId, emitidoPor = null) {
   const r = await datosReserva(reservaId);
   if (!r) throw new Error(`Reserva ${reservaId} no encontrada`);

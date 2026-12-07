@@ -874,3 +874,16 @@ describe('HU-010 · Respaldo · Validaciones de la ruta', () => {
     assert.equal((await desactivar('123')).status, 400);
   });
 });
+
+describe('G2 · Reasignar salidas avisa a los dos guías', () => {
+  test('el guía que recibe las salidas y el que las deja reciben su correo', async () => {
+    const otro = usuario('Guia');
+    personal.push(ficha(otro));
+    salidasDelGuia = 2;
+    const r = await app.pedir('POST', `/api/empleados/${guiaU.id}/reasignar`, { token: principal.token, body: { guia_id: otro.id } });
+    assert.equal(r.status, 200);
+    const asuntos = correo.enviarCorreo.llamadas.map(([c]) => c.asunto);
+    assert.ok(asuntos.some((a) => /Te asignamos 2 salidas/.test(a)), asuntos.join(' | '));
+    assert.ok(asuntos.some((a) => /Ya no tienes a cargo 2 salidas/.test(a)), asuntos.join(' | '));
+  });
+});

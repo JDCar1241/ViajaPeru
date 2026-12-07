@@ -2,12 +2,13 @@
 import { Router } from 'express';
 import { supabase } from '../config/supabase.js';
 import { requiereSesion, fallo } from '../middlewares/auth.middleware.js';
-import { validarReserva, paraRpc } from '../validaciones/reservas.validacion.js';
-import { verificarPasajeros } from '../servicios/verificacion-documentos.js';
+import { validarReserva, paraRpc, validarAcompanante } from '../validaciones/reservas.validacion.js';
+import { verificarPasajeros, verificarIdentidad } from '../servicios/verificacion-documentos.js';
 import { crearLimitador } from '../middlewares/limitar.js';
 import { enviarCorreo } from '../servicios/correo.js';
 import {
   txt,
+  esCorreo,
   telefonoInternacionalValido,
   esTelefonoPeru,
   idValido,
@@ -16,6 +17,8 @@ import {
 import { generarPdf } from '../servicios/comprobante.pdf.js';
 import { liberarVencidas, vencida, MINUTOS_APARTADO, MINUTOS_PAGO } from '../servicios/vencimientos.js';
 import { pasajerosEnOtroViaje, mensajePasajerosEnOtroViaje } from '../servicios/pasajeros-viajes.js';
+import { procesarDevoluciones, textoDevolucion, adjuntoNotaCredito } from '../servicios/devoluciones.js';
+import { EMPRESA } from '../config/empresa.js';
 import { esUsd, tipoCambioDe, aCentimosUsd } from '../utils/moneda.js';
 import { comprobanteCompletoDeReserva } from '../servicios/representacion-comprobante.js';
 import { validarComprador } from './comprobantes.routes.js';
@@ -150,7 +153,7 @@ async function cargarClienteUsuario(req) {
 function aplicarFiltroPropiedad(query, usuario, usuarioId) {
   if (usuario.clienteId) {
     return query.or(
-      `cliente_id.eq.${usuario.clienteId},creado_por.eq.${usuarioId}`
+      `cliente_id.eq.${usuario.clienteId},contratante_cliente_id.eq.${usuario.clienteId},creado_por.eq.${usuarioId}`
     );
   }
 
@@ -166,7 +169,7 @@ async function comprobarPropiedad(req, reservaId) {
 
   let consulta = supabase
     .from('reservas')
-    .select('id, cliente_id, creado_por, estado')
+    .select('id, cliente_id, contratante_cliente_id, creado_por, estado')
     .eq('id', reservaId);
 
   consulta = aplicarFiltroPropiedad(
@@ -185,6 +188,13 @@ async function comprobarPropiedad(req, reservaId) {
 
   return { usuario, reserva };
 }
+
+// CONTRATANTE: la cuenta que compró (supabase/34-contratante-titular.sql). Suyos son el comprobante, el saldo, las
+// devoluciones y la gestión de la reserva (cancelar, cambiar pasajeros o titular). El TITULAR es el responsable del
+// grupo que viaja: si tiene cuenta, ve la reserva, pero no la gestiona.
+const esContratante = (reserva, usuario) =>
+  !!usuario.clienteId && (reserva.contratante_cliente_id ?? reserva.cliente_id) === usuario.clienteId;
+const MSG_NO_CONTRATANTE = 'Esta reserva la compró otra cuenta: solo quien la compró puede gestionarla.';
 
 // GET /api/portal-cliente/saldo
 router.get('/saldo', async (req, res, next) => {
@@ -897,7 +907,9 @@ router.get('/reservas/:id', async (req, res, next) => {
       supabase
         .from('reservas')
         .select('id, estado, total, num_personas, creado_en, pagada_en, saldo_utilizado, saldo_acreditado, ' +
-          'salidas(itinerario, paquetes(itinerario), salidas_cambios(motivo, creado_en, inicio_anterior, inicio_nuevo, fin_anterior, fin_nuevo))')
+          'forma_devolucion, monto_devuelto, ' +
+          'salidas(fecha_inicio_viaje, itinerario, paquetes(itinerario), ' +
+          'salidas_cambios(motivo, motivo_tipo, importante, creado_en, inicio_anterior, inicio_nuevo, fin_anterior, fin_nuevo))')
         .eq('id', id)
         .maybeSingle(),
       supabase
@@ -924,6 +936,11 @@ router.get('/reservas/:id', async (req, res, next) => {
       return fallo(res, 404, 'No se encontró la reserva.');
     }
 
+    const cambiosDespues = (datosReserva.salidas?.salidas_cambios || [])
+      .filter((c) => new Date(c.creado_en) > new Date(datosReserva.creado_en))
+      .sort((a, b) => new Date(b.creado_en) - new Date(a.creado_en));
+    const importante = cambiosDespues.find((c) => c.importante !== false) || null;
+
     // Combinar los datos sin perder la información de obtener_reserva.
     res.json({
       ...data,
@@ -937,9 +954,20 @@ router.get('/reservas/:id', async (req, res, next) => {
       saldo_acreditado: Number(datosReserva.saldo_acreditado || 0),
       itinerario: (datosReserva.salidas?.itinerario?.length ? datosReserva.salidas.itinerario : null)
         || datosReserva.salidas?.paquetes?.itinerario || [],
-      cambios_salida: (datosReserva.salidas?.salidas_cambios || [])
-        .filter((c) => new Date(c.creado_en) > new Date(datosReserva.creado_en))
-        .sort((a, b) => new Date(b.creado_en) - new Date(a.creado_en)),
+      cambios_salida: cambiosDespues,
+      forma_devolucion: datosReserva.forma_devolucion || null,
+      monto_devuelto: Number(datosReserva.monto_devuelto || 0),
+      // A4 · Puede cancelar por un cambio importante de ViajaPerú hecho después de reservar (hasta el inicio del viaje)
+      // A5 · Hasta cuándo puede corregir o reemplazar a sus acompañantes (null = ya no puede)
+      cambio_acompanantes_hasta: ['Pendiente', 'Pagada'].includes(datosReserva.estado)
+        && esContratante(propiedad.reserva, propiedad.usuario)
+        && new Date(datosReserva.salidas?.fecha_inicio_viaje).getTime() - HORAS_CAMBIO_ACOMPANANTE * 3_600_000 > Date.now()
+        ? new Date(new Date(datosReserva.salidas.fecha_inicio_viaje).getTime() - HORAS_CAMBIO_ACOMPANANTE * 3_600_000).toISOString()
+        : null,
+      cancelacion_por_cambio: datosReserva.estado === 'Pagada' && importante
+        && new Date(datosReserva.salidas?.fecha_inicio_viaje) > new Date()
+        ? { forma: importante.motivo_tipo === 'Empresa' ? 'Dinero' : 'Saldo', motivo: importante.motivo }
+        : null,
       metodos_pago: metodosDePago(filaPago.data),
     });
   } catch (e) {
@@ -1271,6 +1299,287 @@ router.post('/reservas/:id/descartar', async (req, res, next) => {
   }
 });
 
+// A5 · PUT /api/portal-cliente/reservas/:id/acompanantes/:acompananteId
+// { tipo_documento, nro_documento, apellidos, nombres, fecha_nacimiento, telefono?, mrz? }
+// El titular corrige los datos de un acompañante o lo reemplaza por otra persona (por ejemplo, se enfermó y viaja
+// otro), hasta 24 horas antes del viaje. El documento de la persona nueva se verifica (RENIEC, Migraciones o MRZ),
+// debe cumplir la edad mínima del paquete y no puede estar en otro viaje que se cruce. No cambia el precio ni el
+// titular. Cancelar a un solo pasajero no está disponible por ahora.
+export const HORAS_CAMBIO_ACOMPANANTE = 24;
+
+router.put('/reservas/:id/acompanantes/:acompananteId', async (req, res, next) => {
+  try {
+    const id = idValido(req.params.id);
+    const acompananteId = idValido(req.params.acompananteId);
+    if (!id || !acompananteId) return fallo(res, 400, 'El pasajero no es válido.');
+
+    const propiedad = await comprobarPropiedad(req, id);
+    if (propiedad.error) return fallo(res, 404, propiedad.error);
+    const { usuario, reserva } = propiedad;
+    if (!['Pendiente', 'Pagada'].includes(reserva.estado)) return fallo(res, 409, 'Esta reserva ya no admite cambios de pasajeros.');
+    if (!esContratante(reserva, usuario)) return fallo(res, 409, MSG_NO_CONTRATANTE);
+
+    const { data: fila, error: e0 } = await supabase
+      .from('reservas')
+      .select('id, salida_id, clientes(tipo_documento, dni), acompanantes(id, tipo_documento, dni), salidas(fecha_inicio_viaje, paquetes(edad_minima))')
+      .eq('id', id)
+      .maybeSingle();
+    if (e0) throw e0;
+    if (!fila) return fallo(res, 404, 'La reserva no existe o no te pertenece.');
+
+    const inicio = fila.salidas?.fecha_inicio_viaje;
+    if (new Date(inicio).getTime() - HORAS_CAMBIO_ACOMPANANTE * 3_600_000 <= Date.now()) {
+      return fallo(res, 409, `Los pasajeros se pueden cambiar hasta ${HORAS_CAMBIO_ACOMPANANTE} horas antes del viaje.`);
+    }
+    const lista = (fila.acompanantes || []).sort((a, b) => a.id - b.id);
+    const posicion = lista.findIndex((a) => a.id === acompananteId);
+    if (posicion < 0) return fallo(res, 404, 'Ese acompañante no pertenece a esta reserva.');
+
+    const v = validarAcompanante(req.body, posicion + 1, inicio, { edadMinima: fila.salidas?.paquetes?.edad_minima || 0 });
+    if (v.error) return fallo(res, 400, v.error);
+    const nuevo = v.acompanante;
+
+    // No puede repetir el documento del titular ni de otro acompañante de la reserva
+    const clave = (t, n) => `${String(t).toUpperCase()}:${String(n).toUpperCase()}`;
+    const ocupados = [clave(fila.clientes?.tipo_documento || 'DNI', fila.clientes?.dni || ''),
+      ...lista.filter((a) => a.id !== acompananteId).map((a) => clave(a.tipo_documento, a.dni))];
+    if (ocupados.includes(clave(nuevo.tipo_documento, nuevo.nro_documento))) {
+      return fallo(res, 400, `El documento ${nuevo.nro_documento} ya está en esta reserva.`);
+    }
+
+    // Ninguna persona puede estar en dos viajes que se crucen; y el documento debe corresponder a ese nombre
+    const cruces = await pasajerosEnOtroViaje(fila.salida_id, [nuevo], { excluirReserva: id });
+    if (cruces.length) return fallo(res, 409, mensajePasajerosEnOtroViaje(cruces));
+    const identidad = await verificarIdentidad(nuevo, `del acompañante ${posicion + 1}`);
+    if (identidad.error) return fallo(res, identidad.estado || 400, identidad.error);
+
+    const datos = paraRpc(nuevo);
+    const { data, error } = await supabase.rpc('reemplazar_acompanante', {
+      p_reserva_id: id,
+      p_acompanante_id: acompananteId,
+      p_datos: {
+        tipo_documento: datos.tipo_documento, dni: datos.dni, apellidos: datos.apellidos, nombres: datos.nombres,
+        fecha_nacimiento: datos.fecha_nacimiento, es_menor: !!datos.es_menor, telefono: datos.telefono || null,
+        nacionalidad: datos.nacionalidad || null,
+      },
+      p_usuario: req.usuario.id,
+    });
+    if (error) {
+      const m = String(error.message || '');
+      const cruce = mensajeCrucePasajero(error, { usuarioId: req.usuario.id });
+      if (cruce) return fallo(res, 409, cruce);
+      if (m.includes('LIMITE_24_HORAS')) return fallo(res, 409, `Los pasajeros se pueden cambiar hasta ${HORAS_CAMBIO_ACOMPANANTE} horas antes del viaje.`);
+      if (m.includes('ACOMPANANTE_NO_ENCONTRADO')) return fallo(res, 404, 'Ese acompañante no pertenece a esta reserva.');
+      if (m.includes('RESERVA_NO_MODIFICABLE') || m.includes('SALIDA_CANCELADA')) return fallo(res, 409, 'Esta reserva ya no admite cambios de pasajeros.');
+      if (error.code === '23505') return fallo(res, 400, `El documento ${nuevo.nro_documento} ya está en esta reserva.`);
+      if (m.includes('DATOS_INVALIDOS') || error.code === '23514') return fallo(res, 400, 'Los datos del pasajero no son válidos.');
+      throw error;
+    }
+
+    // Confirmación por correo al titular (no detiene la respuesta si falla)
+    const correoTitular = usuario.perfil?.correo || req.usuario.correo;
+    if (correoTitular) {
+      const n = (p) => `${p.nombres} ${p.apellidos} (${p.tipo_documento} ${p.numero_documento})`.replace(/[<>&"']/g, '');
+      enviarCorreo({
+        destinatario: correoTitular,
+        asunto: `Cambiaste un pasajero de tu reserva VP-${String(id).padStart(6, '0')} - ${EMPRESA.nombre}`,
+        html: `
+          <div style="font-family:Arial,sans-serif;color:#0F1B2D;max-width:600px;margin:auto">
+            <h2 style="color:#0A2540">${data?.tipo === 'Correccion' ? 'Corregiste los datos de un pasajero' : 'Reemplazaste a un pasajero'}</h2>
+            <p><strong>Antes:</strong> ${n(data.antes)}<br><strong>Ahora:</strong> ${n(data.despues)}</p>
+            <p>El precio y el resto de tu reserva no cambian. Recuerda que cada pasajero debe llevar al viaje el documento registrado.</p>
+          </div>`,
+      }).catch((e) => console.error(`Reserva ${id}: no se pudo confirmar el cambio de pasajero:`, e.message || e));
+    }
+
+    res.json({
+      ...data,
+      mensaje: data?.tipo === 'Correccion' ? 'Datos del acompañante corregidos.' : 'Acompañante reemplazado. Te enviamos la confirmación por correo.',
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// PUT /api/portal-cliente/reservas/:id/titular
+//   { modo: 'acompanante', acompanante_id, correo, telefono }        un acompañante adulto pasa a ser el titular
+//   { modo: 'nuevo', persona: { tipo_documento, nro_documento, apellidos, nombres, fecha_nacimiento, mrz? },
+//     correo, telefono }                                              otra persona reemplaza al titular
+// El TITULAR es el responsable del grupo: un adulto que viaja, contacto del guía y responsable de los menores. Como el
+// dinero es del contratante (la cuenta que compró), se puede cambiar hasta 24 horas antes del viaje, verificando el
+// documento de la persona nueva. No cambia el precio, el comprobante ni el contratante.
+router.put('/reservas/:id/titular', async (req, res, next) => {
+  try {
+    const id = idValido(req.params.id);
+    if (!id) return fallo(res, 400, 'El número de reserva no es válido.');
+    const b = req.body || {};
+
+    const propiedad = await comprobarPropiedad(req, id);
+    if (propiedad.error) return fallo(res, 404, propiedad.error);
+    const { usuario, reserva } = propiedad;
+    if (!['Pendiente', 'Pagada'].includes(reserva.estado)) return fallo(res, 409, 'Esta reserva ya no admite cambios de pasajeros.');
+    if (!esContratante(reserva, usuario)) return fallo(res, 409, MSG_NO_CONTRATANTE);
+
+    const correo = txt(b.correo);
+    const telefono = txt(b.telefono);
+    if (!esCorreo(correo)) return fallo(res, 400, 'Indica el correo del nuevo responsable del grupo.');
+    if (!telefonoInternacionalValido(telefono)) return fallo(res, 400, 'Indica el teléfono del nuevo responsable del grupo (con código de país).');
+
+    const { data: fila, error: e0 } = await supabase
+      .from('reservas')
+      .select('id, salida_id, clientes(tipo_documento, dni), ' +
+        'acompanantes(id, tipo_documento, dni, apellidos, nombres, fecha_nacimiento, es_menor, nacionalidad), ' +
+        'salidas(fecha_inicio_viaje, paquetes(edad_minima))')
+      .eq('id', id)
+      .maybeSingle();
+    if (e0) throw e0;
+    if (!fila) return fallo(res, 404, 'La reserva no existe o no te pertenece.');
+    const inicio = fila.salidas?.fecha_inicio_viaje;
+    if (new Date(inicio).getTime() - HORAS_CAMBIO_ACOMPANANTE * 3_600_000 <= Date.now()) {
+      return fallo(res, 409, `El titular se puede cambiar hasta ${HORAS_CAMBIO_ACOMPANANTE} horas antes del viaje.`);
+    }
+
+    let titular;
+    if (b.modo === 'acompanante') {
+      const a = (fila.acompanantes || []).find((x) => x.id === Number(b.acompanante_id));
+      if (!a) return fallo(res, 404, 'Ese acompañante no pertenece a esta reserva.');
+      if (a.es_menor) return fallo(res, 400, 'El responsable del grupo debe ser mayor de edad.');
+      titular = { tipo_documento: a.tipo_documento, dni: a.dni, apellidos: a.apellidos, nombres: a.nombres,
+        fecha_nacimiento: a.fecha_nacimiento, nacionalidad: a.nacionalidad };
+    } else if (b.modo === 'nuevo') {
+      const v = validarAcompanante(b.persona, 1, inicio, { edadMinima: fila.salidas?.paquetes?.edad_minima || 0 });
+      if (v.error) return fallo(res, 400, v.error.replace(/del acompañante 1/g, 'del nuevo titular').replace(/acompañante 1/g, 'nuevo titular'));
+      const p = v.acompanante;
+      if (p.es_menor) return fallo(res, 400, 'El responsable del grupo debe ser mayor de edad.');
+      const clave = (t, n) => `${String(t).toUpperCase()}:${String(n).toUpperCase()}`;
+      if (clave(p.tipo_documento, p.nro_documento) === clave(fila.clientes?.tipo_documento || 'DNI', fila.clientes?.dni || '')) {
+        return fallo(res, 400, 'Esa persona ya es el titular de la reserva.');
+      }
+      if ((fila.acompanantes || []).some((a) => clave(a.tipo_documento, a.dni) === clave(p.tipo_documento, p.nro_documento))) {
+        return fallo(res, 400, 'Esa persona ya viaja como acompañante: elige "Designar a un acompañante".');
+      }
+      const cruces = await pasajerosEnOtroViaje(fila.salida_id, [p], { excluirReserva: id });
+      if (cruces.length) return fallo(res, 409, mensajePasajerosEnOtroViaje(cruces));
+      const identidad = await verificarIdentidad(p, 'del nuevo titular');
+      if (identidad.error) return fallo(res, identidad.estado || 400, identidad.error);
+      const d = paraRpc(p);
+      titular = { tipo_documento: d.tipo_documento, dni: d.dni, apellidos: d.apellidos, nombres: d.nombres,
+        fecha_nacimiento: d.fecha_nacimiento, nacionalidad: d.nacionalidad };
+    } else {
+      return fallo(res, 400, 'Elige si el nuevo responsable es un acompañante o otra persona.');
+    }
+
+    const { data, error } = await supabase.rpc('cambiar_titular', {
+      p_reserva_id: id, p_modo: b.modo, p_acompanante_id: b.modo === 'acompanante' ? Number(b.acompanante_id) : null,
+      p_titular: { ...titular, correo, telefono }, p_usuario: req.usuario.id,
+    });
+    if (error) {
+      const m = String(error.message || '');
+      const cruce = mensajeCrucePasajero(error, { usuarioId: req.usuario.id });
+      if (cruce) return fallo(res, 409, cruce);
+      if (m.includes('LIMITE_24_HORAS')) return fallo(res, 409, `El titular se puede cambiar hasta ${HORAS_CAMBIO_ACOMPANANTE} horas antes del viaje.`);
+      if (m.includes('TITULAR_MENOR')) return fallo(res, 400, 'El responsable del grupo debe ser mayor de edad.');
+      if (m.includes('DOCUMENTO_REPETIDO')) return fallo(res, 400, 'Esa persona ya viaja como acompañante.');
+      if (m.includes('ACOMPANANTE_NO_ENCONTRADO')) return fallo(res, 404, 'Ese acompañante no pertenece a esta reserva.');
+      if (m.includes('RESERVA_NO_MODIFICABLE') || m.includes('SALIDA_CANCELADA')) return fallo(res, 409, 'Esta reserva ya no admite cambios de pasajeros.');
+      if (m.includes('DATOS_INVALIDOS') || error.code === '23514') return fallo(res, 400, 'Los datos del nuevo titular no son válidos.');
+      throw error;
+    }
+
+    // Avisos: al contratante (confirmación) y al nuevo responsable del grupo
+    const n = (p) => `${p.nombres} ${p.apellidos} (${p.tipo_documento} ${p.numero_documento})`.replace(/[<>&"']/g, '');
+    const codigo = `VP-${String(id).padStart(6, '0')}`;
+    const avisos = [
+      [usuario.perfil?.correo || req.usuario.correo, `Cambiaste el titular de tu reserva ${codigo}`,
+        `<p><strong>Antes:</strong> ${n(data.antes)}<br><strong>Ahora:</strong> ${n(data.despues)}</p>
+         <p>Tú sigues siendo quien compró la reserva: el comprobante, el saldo a favor y la gestión siguen a tu nombre.</p>`],
+      [correo, `Eres el responsable del grupo de la reserva ${codigo}`,
+        `<p>Hola ${n(data.despues).split(' (')[0]}, te designaron como titular (responsable del grupo) de la reserva ${codigo}.</p>
+         <p>El día del viaje preséntate con tu documento a la hora de inicio en nuestra agencia: el guía te contactará como
+         responsable del grupo y de los menores que viajen.</p>`],
+    ];
+    for (const [dest, asunto, cuerpo] of avisos) {
+      if (!dest) continue;
+      enviarCorreo({
+        destinatario: dest, asunto: `${asunto} - ${EMPRESA.nombre}`,
+        html: `<div style="font-family:Arial,sans-serif;color:#0F1B2D;max-width:600px;margin:auto">${cuerpo}</div>`,
+      }).catch((e) => console.error(`Reserva ${id}: no se pudo avisar el cambio de titular a ${dest}:`, e.message || e));
+    }
+
+    res.json({ ...data, mensaje: 'Titular cambiado. Avisamos por correo al nuevo responsable del grupo.' });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// A4 · POST /api/portal-cliente/reservas/:id/cancelar-por-cambio
+// ViajaPerú hizo un cambio importante en la salida DESPUÉS de esta reserva: el cliente puede cancelar hasta el inicio
+// del viaje (sin el límite de 24 horas). Fuerza mayor -> 100% como saldo a favor para otro paquete; decisión de la
+// empresa -> se devuelve el dinero por el mismo medio de pago (y la nota de crédito va al correo).
+router.post('/reservas/:id/cancelar-por-cambio', async (req, res, next) => {
+  try {
+    const id = idValido(req.params.id);
+    if (!id) return fallo(res, 400, 'El número de reserva no es válido.');
+
+    const propiedad = await comprobarPropiedad(req, id);
+    if (propiedad.error) return fallo(res, 404, propiedad.error);
+    const { usuario, reserva } = propiedad;
+
+    if (reserva.estado !== 'Pagada') return fallo(res, 409, 'Solo puedes cancelar reservas que ya fueron pagadas.');
+    if (!esContratante(reserva, usuario)) return fallo(res, 409, MSG_NO_CONTRATANTE);
+
+    const { data, error } = await supabase.rpc('cancelar_por_cambio', {
+      p_reserva_id: id, p_cliente_id: usuario.clienteId, p_usuario: req.usuario.id,
+    });
+    if (error) {
+      const m = String(error.message || '');
+      if (m.includes('SIN_CAMBIO_IMPORTANTE')) {
+        return fallo(res, 409, 'Tu salida no tuvo cambios importantes después de tu reserva (o el viaje ya empezó). ' +
+          'Puedes cancelar con la política normal, hasta 24 horas antes del viaje.');
+      }
+      if (m.includes('RESERVA_NO_PERTENECE_CLIENTE')) return fallo(res, 404, 'La reserva no existe o no te pertenece.');
+      if (m.includes('RESERVA_NO_CANCELABLE')) return fallo(res, 409, 'Esta reserva ya no se puede cancelar.');
+      throw error;
+    }
+
+    const devoluciones = await procesarDevoluciones(data?.devoluciones, req.usuario.id);
+    const aviso = { ...data, devoluciones };
+    let correoEnviado = false;
+    if (data?.correo) {
+      try {
+        const adjunto = data.nota_credito ? await adjuntoNotaCredito(data.nota_credito) : null;
+        await enviarCorreo({
+          destinatario: data.correo,
+          asunto: `Cancelaste tu reserva ${data.codigo} - ${EMPRESA.nombre}`,
+          ...(adjunto ? { adjuntos: [adjunto] } : {}),
+          html: `
+            <div style="font-family:Arial,sans-serif;color:#0F1B2D;max-width:600px;margin:auto">
+              <h2 style="color:#0A2540">Tu reserva ${data.codigo} quedó cancelada</h2>
+              <p>Hola ${String(data.nombres || '').replace(/[<>&"']/g, '')}, cancelaste tu reserva por el cambio que hicimos en tu salida.</p>
+              ${textoDevolucion(aviso).map((t) => `<p>${t}</p>`).join('')}
+              <p>Lamentamos las molestias.</p>
+            </div>`,
+        });
+        correoEnviado = true;
+      } catch (e) {
+        console.error(`Reserva ${id}: no se pudo enviar la confirmación de la cancelación:`, e.message || e);
+      }
+    }
+
+    res.json({
+      id, estado: 'Cancelada', forma: data?.forma,
+      saldo_acreditado: Number(data?.saldo_acreditado || 0),
+      monto_devuelto: Number(data?.monto_devuelto || 0),
+      correo_enviado: correoEnviado,
+      mensaje: data?.forma === 'Dinero'
+        ? 'Reserva cancelada. Te devolvemos tu dinero por el mismo medio con que pagaste; te enviamos el detalle y la nota de crédito por correo.'
+        : 'Reserva cancelada. Te acreditamos el 100% de lo que pagaste como saldo a favor para otro paquete.',
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+
 // POST /api/portal-cliente/reservas/:id/cancelar
 router.post('/reservas/:id/cancelar', async (req, res, next) => {
   try {
@@ -1307,15 +1616,8 @@ router.post('/reservas/:id/cancelar', async (req, res, next) => {
       );
     }
 
-    // La base acredita el saldo al TITULAR de la reserva. Si la cuenta reservó para otra
-    // persona, ese saldo no sería de la cuenta: se atiende por ViajaPerú.
-    if (reserva.cliente_id !== usuario.clienteId) {
-      return fallo(
-        res,
-        409,
-        'Esta reserva está a nombre de otro titular. Para cancelarla, comunícate con ViajaPerú.'
-      );
-    }
+    // El saldo vuelve al CONTRATANTE (la cuenta que compró), aunque el titular sea otra persona
+    if (!esContratante(reserva, usuario)) return fallo(res, 409, MSG_NO_CONTRATANTE);
 
     const { data: resultado, error } = await supabase.rpc(
       'cancelar_reserva_cliente',

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import './cobros.css';
 import { pedir } from '../../servicios/api.js';
 import { useSesion } from '../../servicios/auth.js';
-import { totalReserva } from '../../utils/moneda.js';
+import { totalReserva, soles } from '../../utils/moneda.js';
 
 // Pantalla "COBRAR RESERVAS" de caja (#/cobros; menú del usuario → "Cobrar reservas"). Recepcionista y Gerente.
 // Título, dos pestañas "Pendientes de pago" / "Pagadas", barra celeste de búsqueda y la tabla de reservas
@@ -24,7 +24,10 @@ export default function Cobros() {
       .then((d) => { setFilas(d); setEstado(d.length ? 'listo' : 'vacio'); })
       .catch(() => setEstado('error'));
   };
-  useEffect(() => { if (!sesion) { window.location.hash = '#/login'; return; } buscar(q, vista); }, [sesion, vista]);
+  useEffect(() => {
+    if (!sesion) { window.location.hash = '#/login'; return; }
+    if (vista !== 'Devoluciones') buscar(q, vista);
+  }, [sesion, vista]);
 
   if (!sesion) return null;
   // Otro rol: recuadro "Tu rol no puede cobrar reservas."
@@ -36,10 +39,12 @@ export default function Cobros() {
       <p className="muted">{vista === 'Pendiente' ? 'Reservas pendientes de pago.' : 'Reservas pagadas: emite o descarga su comprobante.'} Busca por documento del cliente o por código.</p>
       {/* Pestañas "Pendientes de pago" / "Pagadas" (la elegida en azul, la otra blanca) */}
       <div className="cb-tabs" role="tablist">
-        {[['Pendiente', 'Pendientes de pago'], ['Pagada', 'Pagadas']].map(([v, t]) => (
+        {[['Pendiente', 'Pendientes de pago'], ['Pagada', 'Pagadas'], ['Devoluciones', 'Devoluciones']].map(([v, t]) => (
           <button key={v} role="tab" aria-selected={vista === v} className={'btn sm' + (vista === v ? '' : ' sec')} onClick={() => setVista(v)}>{t}</button>
         ))}
       </div>
+      {/* A4 · Pestaña "Devoluciones": efectivo por entregar y reembolsos que la pasarela no aceptó */}
+      {vista === 'Devoluciones' ? <Devoluciones /> : (<>
       {/* Barra celeste: casilla "Documento o código" y botón "Buscar" */}
       <form className="filtros" onSubmit={(e) => { e.preventDefault(); buscar(q); }}>
         <label className="fld lg">Documento o código
@@ -75,6 +80,79 @@ export default function Cobros() {
           </table>
         </div>
       )}
+      </>)}
     </main>
+  );
+}
+// ---------------------------------------------
+// A4 · DEVOLUCIONES DE DINERO (ViajaPerú canceló por una decisión de la empresa)
+// Efectivo: el cliente viene a la oficina y se marca "Entregada". Tarjeta, Yape o PayPal que la pasarela no aceptó
+// ("Fallida"): "Reintentar" o, si se resolvió a mano, "Marcar como devuelta".
+// ---------------------------------------------
+const NOMBRE_METODO = { Efectivo: 'Efectivo', Tarjeta: 'Tarjeta', QR: 'Yape', PayPal: 'PayPal' };
+
+function Devoluciones() {
+  const [filas, setFilas] = useState(null);
+  const [error, setError] = useState('');
+  const [aviso, setAviso] = useState(null);
+  const [ocupado, setOcupado] = useState(null); // id en proceso
+
+  const cargar = () => {
+    setError('');
+    pedir('/devoluciones').then(setFilas).catch((e) => setError(e.message || 'No pudimos cargar las devoluciones.'));
+  };
+  useEffect(cargar, []);
+
+  const accion = async (d, tipo) => {
+    setOcupado(d.id);
+    setAviso(null);
+    try {
+      const r = await pedir(`/devoluciones/${d.id}/${tipo}`, { method: 'POST', body: JSON.stringify({}) });
+      setAviso({ ok: true, texto: `${d.codigo}: ${r.mensaje}` });
+      cargar();
+    } catch (e) {
+      setAviso({ ok: false, texto: `${d.codigo}: ${e.message}` });
+      cargar();
+    } finally {
+      setOcupado(null);
+    }
+  };
+
+  if (error) return <div className="error"><strong>{error}</strong><p><button className="btn sec" onClick={cargar}>Reintentar</button></p></div>;
+  if (!filas) return <div className="skeleton" />;
+
+  return (
+    <>
+      <p className="muted">Dinero que ViajaPerú debe devolver por cancelaciones de la empresa. Lo de tarjeta, Yape y PayPal se devuelve solo; aquí quedan el efectivo y lo que la pasarela no aceptó.</p>
+      {aviso && <p className={aviso.ok ? 'vp-ok' : 'vp-alerta'} role="status">{aviso.texto}</p>}
+      {filas.length === 0 ? (
+        <div className="vacio"><strong>No hay devoluciones pendientes</strong></div>
+      ) : (
+        <div className="scroll">
+          <table>
+            <thead><tr><th>Código</th><th>Cliente</th><th>Medio</th><th>Monto</th><th>Estado</th><th></th></tr></thead>
+            <tbody>
+              {filas.map((d) => (
+                <tr key={d.id}>
+                  <td><strong>{d.codigo}</strong><br /><span className="muted">{fecha(d.creado_en)}</span></td>
+                  <td>{d.cliente?.nombre}<br /><span className="muted">{d.cliente?.documento}{d.cliente?.telefono ? ` · ${d.cliente.telefono}` : ''}</span></td>
+                  <td>{NOMBRE_METODO[d.metodo] || d.metodo}</td>
+                  <td><strong>{soles(d.monto)}</strong></td>
+                  <td>{d.estado === 'Fallida' ? <span title={d.error || ''}>La pasarela no la aceptó</span> : 'Por entregar'}</td>
+                  <td>
+                    {d.automatica && (
+                      <button className="btn sm sec" disabled={ocupado === d.id} onClick={() => accion(d, 'reintentar')}>Reintentar</button>
+                    )}{' '}
+                    <button className="btn sm" disabled={ocupado === d.id} onClick={() => accion(d, 'entregar')}>
+                      {d.metodo === 'Efectivo' ? 'Entregada' : 'Marcar como devuelta'}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
   );
 }

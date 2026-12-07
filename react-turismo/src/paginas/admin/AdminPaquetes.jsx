@@ -100,7 +100,7 @@ export default function AdminPaquetes() {
                 <span className="ad-meta">
                   {p.codigo}{' · '}
                   <span className={'ad-estado ' + (p.activo ? 'ad-estado--alaventa' : 'ad-estado--inactiva')}>
-                    {p.activo ? 'Activo' : 'Inactivo'}
+                    {p.activo ? 'Activo' : 'Venta pausada'}
                   </span>
                 </span>
                 <strong>{p.nombre}</strong>

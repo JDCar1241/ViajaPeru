@@ -4,7 +4,7 @@
 
 import { describe, test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { bd, ok, err, correo, reiniciar, usuario, crearApp } from './apoyo/entorno.js';
+import { bd, ok, err, correo, factiliza, reiniciar, usuario, crearApp, isoEnDias, nacimientoConEdad } from './apoyo/entorno.js';
 import { cuentaCliente, CLIENTE_ID, reserva } from './apoyo/datos.js';
 
 const { default: portal } = await import('../src/rutas/portal-cliente.routes.js');
@@ -97,11 +97,19 @@ describe('HU-008 · Cancelar', () => {
     assert.equal(r.cuerpo.mensaje, 'La reserva no existe o no te pertenece.');
   });
 
-  test('una reserva hecha por la cuenta a nombre de otro titular se atiende con ViajaPerú', async () => {
-    propia.cliente_id = 999;
+  test('la cuenta que compró (contratante) cancela aunque el titular sea otra persona: el saldo vuelve a ella', async () => {
+    propia.cliente_id = 999;                  // titular: otra persona (responsable del grupo)
+    propia.contratante_cliente_id = CLIENTE_ID; // contratante: esta cuenta
+    const r = await cancelar();
+    assert.equal(r.status, 200);
+    assert.equal(bd.llamadas('cancelar_reserva_cliente')[0].p_cliente_id, CLIENTE_ID);
+  });
+
+  test('el titular que no compró la reserva no puede cancelarla', async () => {
+    propia.contratante_cliente_id = 999; // la compró otra cuenta
     const r = await cancelar();
     assert.equal(r.status, 409);
-    assert.match(r.cuerpo.mensaje, /a nombre de otro titular/);
+    assert.match(r.cuerpo.mensaje, /solo quien la compró/);
   });
 
   test('la salida ya cancelada por ViajaPerú: 409', async () => {
@@ -135,8 +143,9 @@ describe('HU-008 · Mis reservas', () => {
 
     const [q] = bd.consultas('reservas');
     assert.ok(q.filtros.some(([op, campo, valor]) => op === 'neq' && campo === 'estado' && valor === 'Borrador'));
-    // Solo las de la cuenta: como titular o creadas por ella
-    assert.ok(q.filtros.some(([op, expr]) => op === 'or' && expr === `cliente_id.eq.${CLIENTE_ID},creado_por.eq.${cliente.id}`));
+    // Solo las de la cuenta: como titular, como contratante o creadas por ella
+    assert.ok(q.filtros.some(([op, expr]) => op === 'or'
+      && expr === `cliente_id.eq.${CLIENTE_ID},contratante_cliente_id.eq.${CLIENTE_ID},creado_por.eq.${cliente.id}`));
   });
 
   test('sin reservas: lista vacía', async () => {
@@ -191,5 +200,183 @@ describe('HU-008 · Mis reservas', () => {
   test('el detalle de una reserva ajena: 404', async () => {
     bd.tabla('reservas', ok(null));
     assert.equal((await app.pedir('GET', '/api/portal-cliente/reservas/15', { token: cliente.token })).status, 404);
+  });
+});
+
+describe('A4 · Cancelar porque ViajaPerú cambió la salida (sin el límite de 24 horas)', () => {
+  const cancelarPorCambio = () => app.pedir('POST', '/api/portal-cliente/reservas/15/cancelar-por-cambio', { token: cliente.token });
+
+  test('fuerza mayor: 100% como saldo a favor para otro paquete', async () => {
+    bd.rpc('cancelar_por_cambio', ok({
+      reserva_id: 15, codigo: 'VP-000015', estado_anterior: 'Pagada', forma: 'Saldo', saldo_acreditado: 350, monto_devuelto: 0,
+      devoluciones: [], nota_credito: null, correo: 'juan@correo.pe', nombres: 'Juan', motivo_tipo: 'FuerzaMayor',
+    }));
+    const r = await cancelarPorCambio();
+    assert.equal(r.status, 200);
+    assert.equal(r.cuerpo.forma, 'Saldo');
+    assert.match(r.cuerpo.mensaje, /saldo a favor para otro paquete/);
+    assert.deepEqual(bd.llamadas('cancelar_por_cambio')[0], { p_reserva_id: 15, p_cliente_id: CLIENTE_ID, p_usuario: cliente.id });
+    assert.match(correo.enviarCorreo.llamadas[0][0].html, /saldo a favor para otro paquete/);
+  });
+
+  test('decisión de la empresa: se le devuelve el dinero a su tarjeta', async () => {
+    bd.rpc('cancelar_por_cambio', ok({
+      reserva_id: 15, codigo: 'VP-000015', estado_anterior: 'Pagada', forma: 'Dinero', saldo_acreditado: 0, monto_devuelto: 350,
+      devoluciones: [{ id: 9, metodo: 'Tarjeta', referencia: 'chr_x', monto: 350, moneda: 'PEN', automatica: true }],
+      nota_credito: null, correo: 'juan@correo.pe', nombres: 'Juan', motivo_tipo: 'Empresa',
+    }));
+    bd.tabla('devoluciones', ok(null));
+    const r = await cancelarPorCambio();
+    assert.equal(r.status, 200);
+    assert.equal(r.cuerpo.forma, 'Dinero');
+    assert.match(correo.enviarCorreo.llamadas[0][0].html, /Te devolvimos <strong>S\/\s*350\.00<\/strong> a tu tarjeta/);
+  });
+
+  test('sin un cambio importante después de reservar: 409 y se le recuerda la política normal', async () => {
+    bd.rpc('cancelar_por_cambio', err('SIN_CAMBIO_IMPORTANTE'));
+    const r = await cancelarPorCambio();
+    assert.equal(r.status, 409);
+    assert.match(r.cuerpo.mensaje, /hasta 24 horas antes/);
+  });
+
+  test('una reserva a nombre de otro titular: se atiende por ViajaPerú', async () => {
+    propia.cliente_id = 999;
+    assert.equal((await cancelarPorCambio()).status, 409);
+    assert.equal(bd.llamadas('cancelar_por_cambio').length, 0);
+  });
+});
+
+describe('A5 · Corregir o reemplazar un acompañante (hasta 24 horas antes)', () => {
+  const NUEVO = { tipo_documento: 'DNI', nro_documento: '40000001', apellidos: 'Quispe Mamani', nombres: 'Rosa', fecha_nacimiento: nacimientoConEdad(35) };
+  const cambiar = (body = NUEVO, acomp = 8) =>
+    app.pedir('PUT', `/api/portal-cliente/reservas/15/acompanantes/${acomp}`, { token: cliente.token, body });
+  let fila;
+
+  beforeEach(() => {
+    factiliza.consultarPersona.responder(async (_t, n) => (n === '40000001' ? { nombres: 'ROSA', apellidos: 'QUISPE MAMANI' } : null));
+    fila = {
+      id: 15, salida_id: 3, clientes: { tipo_documento: 'DNI', dni: '45678912' },
+      acompanantes: [{ id: 8, tipo_documento: 'DNI', dni: '71234567' }, { id: 9, tipo_documento: 'DNI', dni: '72345678' }],
+      salidas: { fecha_inicio_viaje: isoEnDias(10), paquetes: { edad_minima: 0 } },
+    };
+    bd.tabla('reservas', (q) => (String(q.columnas).includes('acompanantes(') ? ok(fila) : ok(propia)));
+    bd.rpc('pasajeros_en_otro_viaje', ok([]));
+    bd.rpc('reemplazar_acompanante', ok({
+      tipo: 'Reemplazo',
+      antes: { nombres: 'Ana', apellidos: 'Pérez Ruiz', tipo_documento: 'DNI', numero_documento: '71234567' },
+      despues: { nombres: 'ROSA', apellidos: 'QUISPE MAMANI', tipo_documento: 'DNI', numero_documento: '40000001' },
+    }));
+  });
+
+  test('reemplaza al acompañante verificando el documento de la persona nueva y confirma por correo', async () => {
+    const r = await cambiar();
+    assert.equal(r.status, 200);
+    assert.match(r.cuerpo.mensaje, /Acompañante reemplazado/);
+    const [args] = bd.llamadas('reemplazar_acompanante');
+    assert.equal(args.p_reserva_id, 15);
+    assert.equal(args.p_acompanante_id, 8);
+    assert.equal(args.p_datos.dni, '40000001');
+    assert.deepEqual(factiliza.consultarPersona.llamadas.map((a) => a[1]), ['40000001']);
+    await new Promise((ok2) => setTimeout(ok2, 10));
+    assert.match(correo.enviarCorreo.llamadas[0][0].html, /Antes:.*Ana Pérez Ruiz.*Ahora:.*ROSA QUISPE MAMANI/s);
+  });
+
+  test('a 24 horas o menos del viaje ya no se puede', async () => {
+    fila.salidas.fecha_inicio_viaje = isoEnDias(0.5);
+    const r = await cambiar();
+    assert.equal(r.status, 409);
+    assert.match(r.cuerpo.mensaje, /hasta 24 horas antes/);
+    assert.equal(bd.llamadas('reemplazar_acompanante').length, 0);
+  });
+
+  test('no se repite un documento de la reserva (ni el del titular)', async () => {
+    assert.equal((await cambiar({ ...NUEVO, nro_documento: '45678912' })).status, 400);
+    assert.equal((await cambiar({ ...NUEVO, nro_documento: '72345678' })).status, 400);
+  });
+
+  test('si el nombre no coincide con el documento: 400', async () => {
+    const r = await cambiar({ ...NUEVO, nombres: 'Otra', apellidos: 'Persona' });
+    assert.equal(r.status, 400);
+    assert.equal(bd.llamadas('reemplazar_acompanante').length, 0);
+  });
+
+  test('la persona nueva debe cumplir la edad mínima y no estar en otro viaje', async () => {
+    fila.salidas.paquetes.edad_minima = 40;
+    assert.match((await cambiar()).cuerpo.mensaje, /mayores de 40 años/);
+    fila.salidas.paquetes.edad_minima = 0;
+    bd.rpc('pasajeros_en_otro_viaje', ok([{ tipo_documento: 'DNI', numero: '40000001' }]));
+    assert.equal((await cambiar()).status, 409);
+  });
+
+  test('un acompañante que no es de la reserva: 404; reserva de otro titular: 409', async () => {
+    assert.equal((await cambiar(NUEVO, 99)).status, 404);
+    propia.cliente_id = 999;
+    assert.equal((await cambiar()).status, 409);
+  });
+});
+
+describe('Cambiar al titular (responsable del grupo): el dinero sigue siendo del contratante', () => {
+  const cambiarTitular = (body) => app.pedir('PUT', '/api/portal-cliente/reservas/15/titular', { token: cliente.token, body });
+  const CONTACTO = { correo: 'rosa@correo.pe', telefono: '+51987654321' };
+  let fila;
+
+  beforeEach(() => {
+    factiliza.consultarPersona.responder(async (_t, n) => (n === '40000001' ? { nombres: 'ROSA', apellidos: 'QUISPE MAMANI' } : null));
+    fila = {
+      id: 15, salida_id: 3, clientes: { tipo_documento: 'DNI', dni: '45678912' },
+      acompanantes: [
+        { id: 8, tipo_documento: 'DNI', dni: '71234567', apellidos: 'Pérez Ruiz', nombres: 'Ana', fecha_nacimiento: '1990-01-01', es_menor: false },
+        { id: 9, tipo_documento: 'DNI', dni: '72345678', apellidos: 'Pérez Ruiz', nombres: 'Luis', fecha_nacimiento: '2015-01-01', es_menor: true },
+      ],
+      salidas: { fecha_inicio_viaje: isoEnDias(10), paquetes: { edad_minima: 0 } },
+    };
+    bd.tabla('reservas', (q) => (String(q.columnas).includes('acompanantes(') ? ok(fila) : ok(propia)));
+    bd.rpc('pasajeros_en_otro_viaje', ok([]));
+    bd.rpc('cambiar_titular', ok({
+      modo: 'acompanante',
+      antes: { nombres: 'Juan Carlos', apellidos: 'Pérez López', tipo_documento: 'DNI', numero_documento: '45678912' },
+      despues: { nombres: 'Ana', apellidos: 'Pérez Ruiz', tipo_documento: 'DNI', numero_documento: '71234567' },
+    }));
+  });
+
+  test('designar a un acompañante adulto como responsable del grupo', async () => {
+    const r = await cambiarTitular({ modo: 'acompanante', acompanante_id: 8, ...CONTACTO });
+    assert.equal(r.status, 200);
+    const [args] = bd.llamadas('cambiar_titular');
+    assert.equal(args.p_modo, 'acompanante');
+    assert.equal(args.p_acompanante_id, 8);
+    assert.equal(args.p_titular.dni, '71234567');
+    assert.equal(args.p_titular.correo, 'rosa@correo.pe');
+    await new Promise((listo) => setTimeout(listo, 10));
+    const asuntos = correo.enviarCorreo.llamadas.map(([c]) => c.asunto);
+    assert.ok(asuntos.some((a) => /Cambiaste el titular/.test(a)));
+    assert.ok(asuntos.some((a) => /Eres el responsable del grupo/.test(a)));
+  });
+
+  test('un menor no puede ser el responsable del grupo', async () => {
+    const r = await cambiarTitular({ modo: 'acompanante', acompanante_id: 9, ...CONTACTO });
+    assert.equal(r.status, 400);
+    assert.match(r.cuerpo.mensaje, /mayor de edad/);
+  });
+
+  test('otra persona reemplaza al titular: se verifica su documento', async () => {
+    const persona = { tipo_documento: 'DNI', nro_documento: '40000001', apellidos: 'Quispe Mamani', nombres: 'Rosa', fecha_nacimiento: nacimientoConEdad(35) };
+    assert.equal((await cambiarTitular({ modo: 'nuevo', persona, ...CONTACTO })).status, 200);
+    assert.equal(bd.llamadas('cambiar_titular')[0].p_modo, 'nuevo');
+    assert.equal((await cambiarTitular({ modo: 'nuevo', persona: { ...persona, nombres: 'Otra' }, ...CONTACTO })).status, 400);
+  });
+
+  test('si la persona ya viaja como acompañante, se pide designarla; correo y teléfono obligatorios', async () => {
+    const persona = { tipo_documento: 'DNI', nro_documento: '71234567', apellidos: 'Pérez Ruiz', nombres: 'Ana', fecha_nacimiento: nacimientoConEdad(30) };
+    assert.match((await cambiarTitular({ modo: 'nuevo', persona, ...CONTACTO })).cuerpo.mensaje, /Designar a un acompañante/);
+    assert.equal((await cambiarTitular({ modo: 'acompanante', acompanante_id: 8, telefono: '+51987654321' })).status, 400);
+  });
+
+  test('a 24 horas o menos del viaje ya no se cambia; solo lo hace quien compró', async () => {
+    fila.salidas.fecha_inicio_viaje = isoEnDias(0.5);
+    assert.equal((await cambiarTitular({ modo: 'acompanante', acompanante_id: 8, ...CONTACTO })).status, 409);
+    fila.salidas.fecha_inicio_viaje = isoEnDias(10);
+    propia.contratante_cliente_id = 999;
+    assert.equal((await cambiarTitular({ modo: 'acompanante', acompanante_id: 8, ...CONTACTO })).status, 409);
   });
 });

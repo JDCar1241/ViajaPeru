@@ -971,3 +971,13 @@
   color: var(--muted);
   text-align: center;
 }
+
+/* A5 · "Cambiar datos" de un acompañante: enlace y formulario debajo de su fila */
+.mr-enlace-cambiar { display: inline-block; margin-top: 4px; padding: 0; border: 0; background: none; color: var(--blue); font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: underline; }
+.mr-cambiar-acomp { display: grid; gap: 10px; width: 100%; margin-top: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+.mr-cambiar-acomp__campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.mr-cambiar-acomp__campos label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
+.mr-cambiar-acomp__campos input, .mr-cambiar-acomp__campos select { padding: 8px 10px; border: 1px solid var(--line-d); border-radius: 8px; font: inherit; }
+.mr-cambiar-acomp__botones { display: flex; flex-wrap: wrap; gap: 8px; }
+.mr-persona:has(.mr-cambiar-acomp) { flex-wrap: wrap; }
+.mr-boton.mr-boton-secundario { background: #fff; color: var(--navy); border: 1px solid var(--line-d); }

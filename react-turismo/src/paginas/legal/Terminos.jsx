@@ -90,6 +90,11 @@ export default function Terminos() {
           {e.direccion ? <>, <strong>{e.direccion}</strong></> : ''}. La hora de encuentro es la de la primera actividad del
           itinerario de tu salida, y el viaje termina con la llegada a la agencia, a la hora de su última actividad.
         </p>
+        <p>
+          <strong>Mínimo de viajeros:</strong> algunas salidas indican en la página del paquete un mínimo de viajeros para
+          realizarse. Si al cierre de la inscripción no se alcanza, {e.nombre} puede cancelarla; como es una decisión nuestra, te
+          avisamos por correo y te <strong>devolvemos tu dinero</strong> por el mismo medio con que pagaste.
+        </p>
       </section>
 
       <section id="compra" className="tarjeta">
@@ -103,6 +108,17 @@ export default function Terminos() {
           <li>Cuando el pago es aprobado, la reserva pasa a <strong>pagada</strong> y te enviamos el comprobante por correo.</li>
         </ol>
         <p>Una reserva no está confirmada hasta que su pago es aprobado.</p>
+        <p>
+          <strong>Contratante y titular.</strong> El <strong>contratante</strong> es quien compra y paga desde su cuenta (o en
+          nuestra oficina): el comprobante se emite a su nombre (o a su RUC, si pide factura), el saldo a favor y las
+          devoluciones son suyos, y solo él gestiona la reserva. El <strong>titular</strong> es el responsable del grupo: un
+          adulto que viaja, a quien contacta el guía y que responde por los menores. Pueden ser la misma persona.
+        </p>
+        <p>
+          Hasta 24 horas antes del viaje, el contratante puede corregir los datos de un acompañante, reemplazarlo por otra
+          persona o cambiar al titular (por un acompañante adulto u otra persona), desde Mis reservas. Verificamos el
+          documento de la persona nueva. El precio no cambia.
+        </p>
       </section>
 
       <section id="pago" className="tarjeta">
@@ -134,10 +150,12 @@ export default function Terminos() {
       <section id="cancelacion" className="tarjeta">
         <h2>6. Cancelaciones, cambios y devoluciones</h2>
         <p>
-          Puedes cancelar una reserva pagada hasta <strong>24 horas antes</strong> de la salida y recibir el 100% como
-          saldo a favor. Si {e.nombre} cancela una salida, también recibes el 100% como saldo a favor.{' '}
-          {e.nombre} no devuelve dinero: el saldo a favor es un crédito en soles que se usa para pagar reservas en esta web.
-          Todos los detalles están en la{' '}
+          Puedes cancelar una reserva pagada hasta <strong>24 horas antes</strong> de la salida y recibir el 100% como{' '}
+          <strong>saldo a favor para otro paquete</strong> (un crédito en soles para pagar reservas en esta web; no es
+          dinero en efectivo). Si {e.nombre} cancela o cambia tu salida por <strong>fuerza mayor</strong>, recibes el 100%
+          como saldo a favor para otro paquete; si es por una <strong>decisión de {e.nombre}</strong>, te devolvemos tu
+          dinero por el mismo medio de pago, con su nota de crédito. Si cambiamos tu salida después de que reservaste,
+          puedes cancelar hasta el inicio del viaje. Todos los detalles están en la{' '}
           <a href="#/cancelaciones">Política de cambios, cancelaciones y devoluciones</a>.
         </p>
       </section>

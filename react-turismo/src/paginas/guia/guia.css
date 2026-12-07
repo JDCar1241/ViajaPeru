@@ -119,3 +119,4 @@
 .gu-aclaraciones { margin: 4px 0 0; font-size: 13px; white-space: pre-line; }
 /* Etiqueta verde "En curso" en la tarjeta de una salida que ya empezó */
 .gu-en-curso { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 99px; background: var(--ok-bg); color: var(--ok); font-size: 11px; text-transform: none; }
+.gu-estado--ausente { background: var(--error-bg); color: var(--error); }
