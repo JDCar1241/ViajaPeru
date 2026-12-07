@@ -365,3 +365,20 @@ describe('Reglas de la compra: edad mínima del paquete (A6) y pasajeros en otro
     assert.equal(bd.llamadas('completar_reserva').length, 0);
   });
 });
+
+describe('Un guía no puede viajar como pasajero en la salida que guía', () => {
+  test('si un pasajero es el guía de esta salida: 409', async () => {
+    bd.rpc('pasajeros_en_otro_viaje', ok([{ tipo_documento: 'DNI', numero: '71234567', es_guia: true, misma_salida: true, paquete: 'Huanchaco', fecha_inicio_viaje: isoEnDias(20) }]));
+    const r = await completar(completo());
+    assert.equal(r.status, 409);
+    assert.match(r.cuerpo.mensaje, /^Ana Pérez Ruiz \(DNI 71234567\) es el guía de esta salida: un guía no puede viajar como pasajero/);
+    assert.equal(bd.llamadas('completar_reserva').length, 0);
+  });
+
+  test('si es guía de otra salida a esa hora, también: 409', async () => {
+    bd.rpc('pasajeros_en_otro_viaje', ok([{ tipo_documento: 'DNI', numero: '71234567', es_guia: true, misma_salida: false, paquete: 'Chan Chan', fecha_inicio_viaje: isoEnDias(20) }]));
+    const r = await completar(completo());
+    assert.equal(r.status, 409);
+    assert.match(r.cuerpo.mensaje, /es guía de ViajaPerú en ese horario/);
+  });
+});

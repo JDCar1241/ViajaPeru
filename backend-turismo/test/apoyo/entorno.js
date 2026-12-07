@@ -115,6 +115,8 @@ mock.module(url('../../src/servicios/correo.js'), {
 // Deja todo como al inicio (llamar en beforeEach)
 export function reiniciar() {
   bd.reiniciar();
+  // Por defecto ningún guía viaja como pasajero (37-guia-no-es-pasajero.sql); cada prueba puede cambiarlo
+  bd.rpc('guia_viaja_como_pasajero', ok([]));
   for (const f of [culqi.crearCargo, culqi.reembolsar, ...Object.values(paypal), factiliza.consultarPersona, factiliza.consultarFactiliza, correo.enviarCorreo]) {
     f.reiniciar();
   }

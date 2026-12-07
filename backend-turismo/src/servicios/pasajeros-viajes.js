@@ -1,6 +1,7 @@
 import { supabase } from '../config/supabase.js';
 
-// A3 · Un pasajero no puede estar en dos viajes que se crucen (ni dos veces en la misma salida).
+// A3 · Un pasajero no puede estar en dos viajes que se crucen (ni dos veces en la misma salida), y un GUÍA no puede
+// viajar como pasajero en la salida que guía ni en otra que se cruce (se compara por documento).
 // Se revisan titulares y acompañantes de reservas Pendientes o Pagadas (supabase/29-cancelar-salida-edad-pasajeros.sql).
 // Lo usan la compra online (al completar la reserva) y la reserva presencial (caja).
 
@@ -39,6 +40,13 @@ export function mensajePasajerosEnOtroViaje(cruces, { conDetalle = false } = {})
     ? `: reserva ${c.codigo}, ${c.paquete}, del ${corta(c.fecha_inicio_viaje)}${c.fecha_fin ? ` al ${corta(c.fecha_fin)}` : ''}`
     : '';
   const otros = cruces.length > 1 ? ` (y ${cruces.length - 1} pasajero(s) más)` : '';
+  // Un guía no puede viajar como pasajero en la salida que guía ni en otra que se cruce (37-guia-no-es-pasajero.sql)
+  if (c.es_guia) {
+    const cual = c.misma_salida
+      ? 'es el guía de esta salida'
+      : `es guía de ViajaPerú en ese horario${conDetalle ? ` (${c.paquete}, del ${corta(c.fecha_inicio_viaje)}${c.fecha_fin ? ` al ${corta(c.fecha_fin)}` : ''})` : ''}`;
+    return `${quien} ${cual}: un guía no puede viajar como pasajero mientras guía una salida${otros}.`;
+  }
   return `${quien} ya tiene otro viaje que se cruza con esta salida${detalle}${otros}. ` +
     'Una persona no puede estar en dos viajes a la vez.';
 }

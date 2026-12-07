@@ -49,8 +49,26 @@ export async function buscarCruces(propuestas, { excluir = [] } = {}) {
       },
     }));
 
-  const cruces = [];
+  // El guía no puede viajar como PASAJERO en esos horarios (37-guia-no-es-pasajero.sql): se compara por su documento
+  const comoPasajero = [];
+  for (const guia of new Set(lista.map((p) => p.guia_id))) {
+    const suyas = lista.filter((p) => p.guia_id === guia);
+    const { data: viajes, error: eV } = await supabase.rpc('guia_viaja_como_pasajero', {
+      p_guia: guia,
+      p_rangos: suyas.map((p) => ({ inicio: new Date(p.rango.inicio).toISOString(), fin: new Date(p.rango.fin).toISOString() })),
+    });
+    if (eV) throw eV;
+    for (const v of Array.isArray(viajes) ? viajes : []) {
+      const p = suyas[v.indice];
+      if (p && !comoPasajero.some((c) => c.propuesta === p)) {
+        comoPasajero.push({ propuesta: p, salida: { id: null, codigo: v.codigo, paquete: v.paquete, fecha_inicio_viaje: v.fecha_inicio_viaje, fecha_fin: v.fecha_fin, como_pasajero: true } });
+      }
+    }
+  }
+
+  const cruces = [...comoPasajero];
   lista.forEach((p, i) => {
+    if (comoPasajero.some((c) => c.propuesta === p)) return;
     const conGuardada = ocupadas.find((o) => o.guia_id === p.guia_id && seCruzan(o.rango, p.rango));
     if (conGuardada) { cruces.push({ propuesta: p, salida: conGuardada.salida }); return; }
     // También entre las propuestas (p. ej. un patrón recurrente con viajes más largos que su frecuencia)
@@ -103,6 +121,11 @@ export const describirSalida = (s) =>
 
 // Texto para el aviso rojo de la pantalla
 export function mensajeCruces(cruces, { maximo = 5 } = {}) {
+  const pasajero = cruces.find((c) => c.salida?.como_pasajero);
+  if (pasajero && cruces.length === 1) {
+    return `El guía viaja como pasajero en la reserva ${pasajero.salida.codigo} (${describirSalida({ ...pasajero.salida, codigo: '' })}), ` +
+      'que se cruza con esta salida: un guía no puede guiar y viajar como pasajero a la vez. Elige otro guía o cambia la fecha.';
+  }
   if (cruces.length === 1) {
     const [c] = cruces;
     return `El guía ya tiene la salida ${describirSalida(c.salida)}, que se cruza con la del ${corta(c.propuesta.inicio)}. ` +

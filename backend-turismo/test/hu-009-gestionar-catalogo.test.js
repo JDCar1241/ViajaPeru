@@ -969,3 +969,25 @@ describe('Fechas de una salida nueva: nada en el pasado', () => {
     assert.ok(new Date(s.fecha_apertura_inscripcion) >= new Date(Date.now() - 60_000)); // no 30 días atrás
   });
 });
+
+describe('Al asignar un guía: no puede tener una reserva como pasajero en ese horario', () => {
+  const puntual = (extra = {}) => ({
+    tipo: 'Puntual', apertura: `${Y}-01-01T00:00`, cierre: `${Y}-03-09T18:00`, inicio: `${Y}-03-10T06:30`,
+    cupos_totales: 20, guia_id: GUIA, ...extra,
+  });
+
+  test('programar una salida con un guía que ese día viaja como pasajero: 409 y no se guarda', async () => {
+    bd.rpc('guia_viaja_como_pasajero', ok([{ indice: 0, codigo: 'VP-000040', paquete: 'Chan Chan', fecha_inicio_viaje: `${Y}-03-10T13:00:00Z`, fecha_fin: `${Y}-03-10T20:00:00Z` }]));
+    const r = await pedir('POST', '/paquetes/9/salidas', puntual());
+    assert.equal(r.status, 409);
+    assert.match(r.cuerpo.mensaje, /El guía viaja como pasajero en la reserva VP-000040/);
+    assert.equal(bd.consultas('salidas').filter((q) => q.accion === 'insert').length, 0);
+    const [args] = bd.llamadas('guia_viaja_como_pasajero');
+    assert.equal(args.p_guia, GUIA);
+    assert.equal(args.p_rangos[0].inicio, `${Y}-03-10T11:30:00.000Z`);
+  });
+
+  test('sin reservas como pasajero en ese horario, se programa normal', async () => {
+    assert.equal((await pedir('POST', '/paquetes/9/salidas', puntual())).status, 201);
+  });
+});
