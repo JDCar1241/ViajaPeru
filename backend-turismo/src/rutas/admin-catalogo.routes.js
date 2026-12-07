@@ -8,7 +8,7 @@ import { EMPRESA } from '../config/empresa.js';
 import { procesarDevoluciones, textoDevolucion, adjuntoNotaCredito } from '../servicios/devoluciones.js';
 import { avisarGuia, avisarGuiasPorSalida } from '../servicios/avisos-guia.js';
 import {
-  RE_HORA, validarItinerario, horaInicio, finSegunItinerario, fechaLima, horaLima, diaLima,
+  RE_HORA, MSG_MINIMO, validarItinerario, horaInicio, finSegunItinerario, fechaLima, horaLima, diaLima,
 } from '../utils/itinerario.js';
 import {
   buscarCruces, ocupacionGuias, mensajeCruces, crucesJson, esErrorCruce, MSG_CRUCE,
@@ -105,8 +105,8 @@ function validarPaquete(b = {}) {
     errores.edad_minima = 'La edad mínima debe ser un número entero entre 0 (sin límite) y 99.';
   }
 
-  // Itinerario obligatorio, con al menos 2 actividades { dia: 1..30, hora: "HH:mm" (24 h), descripcion }.
-  // Se guarda ordenado por día y hora. La primera actividad (Día 1) marca la hora de inicio de las salidas
+  // Itinerario obligatorio de UN SOLO DÍA, con al menos 2 actividades { hora: "HH:mm" (24 h), descripcion }.
+  // Se guarda ordenado por hora. La primera actividad (desde las 04:00) marca la hora de inicio de las salidas
   // y la última, el fin del paquete: con ellas se calcula la finalización de cada salida.
   const { error: errorItinerario, itinerario } = validarItinerario(b.itinerario);
   if (errorItinerario) errores.itinerario = errorItinerario;
@@ -123,13 +123,19 @@ function validarPaquete(b = {}) {
   };
 }
 
-// La hora de inicio de cada salida es la de la primera actividad de su itinerario (Día 1) y su finalización,
-// la de la última actividad (utils/itinerario.js). Un paquete sin un itinerario completo no programa salidas.
+// La hora de inicio de cada salida es la de la primera actividad de su itinerario y su finalización, la de la
+// última actividad, el mismo día (utils/itinerario.js: paquetes de un solo día, desde las 04:00). Un paquete sin un itinerario completo no programa salidas.
 const MSG_SIN_ITINERARIO =
   'Completa el itinerario del paquete y guárdalo: necesita al menos 2 actividades (la primera marca el inicio ' +
   'de las salidas y la última, su fin).';
-const msgHora = (hora) => `La hora de inicio debe ser ${hora}, la de la primera actividad del itinerario (Día 1).`;
+const msgHora = (hora) => `La hora de inicio debe ser ${hora}, la de la primera actividad del itinerario.`;
 const itinerarioCompleto = (it) => !validarItinerario(it).error;
+// Por qué el itinerario guardado no sirve para programar salidas (p. ej. un paquete antiguo que empieza a las 03:00)
+const msgItinerario = (it) => {
+  const e = validarItinerario(it).error;
+  return !e || e === MSG_MINIMO || e === 'Agrega el itinerario del paquete.' ? MSG_SIN_ITINERARIO
+    : `Corrige el itinerario del paquete y guárdalo antes de programar salidas: ${e}`;
+};
 
 // 409 con la lista de cruces (la pantalla marca cada fecha en conflicto)
 const conCruces = (res, cruces) => {
@@ -513,7 +519,7 @@ router.post('/paquetes/:id/salidas', async (req, res, next) => {
     const { data: paquete, error: eP } = await supabase.from('paquetes').select('id, codigo, nombre, itinerario').eq('id', paqueteId).maybeSingle();
     if (eP) throw eP;
     if (!paquete) return fallo(res, 404, 'Paquete no encontrado.');
-    if (!itinerarioCompleto(paquete.itinerario)) return fallo(res, 409, MSG_SIN_ITINERARIO);
+    if (!itinerarioCompleto(paquete.itinerario)) return fallo(res, 409, msgItinerario(paquete.itinerario));
     const horaItinerario = horaInicio(paquete.itinerario);
     const finDe = (inicio) => finSegunItinerario(inicio, paquete.itinerario);
 
@@ -671,7 +677,7 @@ router.put('/salidas/:id', async (req, res, next) => {
 
     // La hora de inicio es la de la primera actividad del itinerario DE ESTA SALIDA
     if (fechas.p_fecha) {
-      if (!itinerarioCompleto(actual.itinerario)) return fallo(res, 409, MSG_SIN_ITINERARIO);
+      if (!itinerarioCompleto(actual.itinerario)) return fallo(res, 409, msgItinerario(actual.itinerario));
       const hora = horaInicio(actual.itinerario);
       if (horaLima(fechas.p_fecha) !== hora) return fallo(res, 400, msgHora(hora));
     }
@@ -986,12 +992,13 @@ const ERRORES_CAMBIO = {
   TIPO_MOTIVO_NO_VALIDO: [400, MSG_TIPO_MOTIVO],
 };
 
-// Itinerario agrupado por día, para el correo
+// Itinerario para el correo, por hora. Solo un itinerario antiguo de varios días lleva los títulos "Día N".
 const itinerarioHtml = (it) => {
   const dias = {};
   for (const a of it || []) (dias[Number(a.dia) || 1] ||= []).push(a);
+  const variosDias = Object.keys(dias).length > 1;
   return Object.keys(dias).map(Number).sort((x, y) => x - y).map((dia) => `
-    <p style="margin:12px 0 4px"><strong>Día ${dia}</strong></p>
+    ${variosDias ? `<p style="margin:12px 0 4px"><strong>Día ${dia}</strong></p>` : ''}
     <ul style="margin:0;padding-left:18px">
       ${dias[dia].map((a) => `<li><strong>${escHtml(a.hora)}</strong> ${escHtml(a.descripcion)}</li>`).join('')}
     </ul>`).join('');

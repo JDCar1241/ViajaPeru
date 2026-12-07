@@ -1,5 +1,5 @@
 // Formato de fechas y horas que se ven en las pantallas del gerente ("sáb., 10 mar. 2027, 06:30") y valores
-// iniciales de las casillas de fecha; MAX_CUPOS y MAX_DIAS son los límites de "Cupos (máx. 40)" y "Día 1..30".
+// iniciales de las casillas de fecha; MAX_CUPOS es el límite de "Cupos (máx. 40)". Paquetes de un solo día.
 // Utilidades de fecha para las pantallas del Administrador (siempre en hora de Lima, UTC-5).
 
 const LIMA_MS = 5 * 60 * 60 * 1000;
@@ -30,8 +30,12 @@ export const aDiaLima = (iso) => new Date(iso).toLocaleDateString('en-CA', { tim
 // Límite de cupos por salida (igual que MAX_CUPOS en backend-turismo/src/rutas/admin-catalogo.routes.js)
 export const MAX_CUPOS = 40;
 
-// Itinerario: una actividad = { dia, hora: "HH:mm" (24 h), descripcion }
-export const MAX_DIAS = 30;
+// Itinerario: una actividad = { hora: "HH:mm" (24 h), descripcion }. Los paquetes son de UN SOLO DÍA y empiezan
+// desde las 04:00 (igual que el Backend: utils/itinerario.js). Los itinerarios antiguos pueden traer "dia".
+export const HORA_MINIMA_INICIO = '04:00';
+
+// ¿Un itinerario antiguo de varios días? (al editarlo hay que dejarlo en un solo día)
+export const esDeVariosDias = (it) => Array.isArray(it) && it.some((a) => Number(a?.dia) > 1);
 
 // Horas antiguas escritas a mano ("6:00 am", "6 pm", "06:30") -> "HH:mm". Si no se entiende, ''.
 export function normalizarHora(texto) {
@@ -60,11 +64,11 @@ const RE_HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 // Paquete nuevo: dos filas para recordar que hacen falta el inicio y el fin
 export const ITINERARIO_INICIAL = [
-  { dia: 1, hora: '', descripcion: '' },
-  { dia: 1, hora: '', descripcion: '' },
+  { hora: '', descripcion: '' },
+  { hora: '', descripcion: '' },
 ];
 
-// Hora de salida = primera actividad del Día 1 (o null si no hay itinerario válido)
+// Hora de salida = la de la primera actividad (o null si no hay itinerario válido)
 export const horaDeSalida = (it) => {
   const primera = Array.isArray(it) && it.length ? ordenarItinerario(it)[0] : null;
   return primera && RE_HORA.test(primera.hora) ? primera.hora : null;
@@ -76,13 +80,14 @@ export function revisarItinerario(it) {
   if (!Array.isArray(it) || it.length < 2) {
     return 'El itinerario necesita al menos 2 actividades: la primera marca el inicio del paquete y la última, su fin.';
   }
-  if (it.some((a) => !a.hora || !String(a.descripcion || '').trim())) return 'Cada actividad necesita día, hora y descripción.';
+  if (esDeVariosDias(it)) return 'Los paquetes son de un solo día: todas las actividades deben ser del mismo día.';
+  if (it.some((a) => !a.hora || !String(a.descripcion || '').trim())) return 'Cada actividad necesita hora y descripción.';
   const ordenado = ordenarItinerario(it);
   const [primera, ultima] = [ordenado[0], ordenado[ordenado.length - 1]];
-  if (Number(primera.dia) !== 1) return 'El itinerario debe empezar en el Día 1.';
-  if (Number(ultima.dia) === Number(primera.dia) && ultima.hora === primera.hora) {
-    return 'La última actividad (fin del paquete) debe ser posterior a la primera.';
+  if (primera.hora < HORA_MINIMA_INICIO) {
+    return `El paquete no puede empezar antes de las ${HORA_MINIMA_INICIO}: revisa la hora de la primera actividad.`;
   }
+  if (ultima.hora === primera.hora) return 'La última actividad (fin del paquete) debe ser posterior a la primera.';
   return '';
 }
 

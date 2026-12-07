@@ -140,3 +140,12 @@
 .ad-tc__form .fld { min-width: 140px; flex: 0 0 140px; }
 .ad-tc p { margin: 10px 0 0; }
 .ad-precio { text-align: right; } /* precio real y, debajo, el equivalente en la otra moneda */
+/* Paquetes de un solo día: el itinerario solo tiene Hora | Actividad | botones.
+   En pantallas chicas: hora y botones arriba, la actividad debajo a todo el ancho. */
+.ad-actividad--un-dia { grid-template-columns: 120px 1fr auto; }
+@media (max-width: 720px) {
+  .ad-actividad.ad-actividad--un-dia { grid-template-columns: 1fr auto; }
+  .ad-actividad--un-dia > input[type="time"] { grid-column: 1; grid-row: 1; }
+  .ad-actividad--un-dia .ad-actividad__botones { grid-column: 2; grid-row: 1; }
+  .ad-actividad--un-dia > input:not([type="time"]) { grid-column: 1 / -1; grid-row: 2; }
+}

@@ -4,7 +4,7 @@ import { pedir } from '../../servicios/api.js';
 import { useSesion } from '../../servicios/auth.js';
 import {
   fechaHoraLima, hoyLima, aInputLima, aDiaLima, ahoraLima, MAX_CUPOS, horaDeSalida,
-  normalizarHora, ordenarItinerario, revisarItinerario, finDeSalida, duracionTexto, isoLima, salidaOcupada,
+  normalizarHora, ordenarItinerario, revisarItinerario, esDeVariosDias, finDeSalida, duracionTexto, isoLima, salidaOcupada,
   ITINERARIO_INICIAL,
 } from './fechas.js';
 import './salidas.css';
@@ -33,10 +33,10 @@ const minimoSugerido = (cupos) => Math.max(1, Math.round((Number(cupos) || 0) * 
 
 const VACIO = { nombre: '', destino: '', costo: '', moneda: 'PEN', foto_url: '', aclaraciones: '', edad_minima: '0', itinerario: ITINERARIO_INICIAL };
 
-// Datos antiguos: sin día (-> Día 1) y con horas escritas a mano (-> "HH:mm")
+// Paquetes de un solo día: el itinerario no lleva "dia". Datos antiguos con horas escritas a mano -> "HH:mm".
+// (Un itinerario antiguo de varios días pierde aquí sus días: la pantalla avisa para que el gerente lo corrija.)
 const normalizarItinerario = (it) =>
   (Array.isArray(it) ? it : []).map((a) => ({
-    dia: Number(a?.dia) >= 1 ? Number(a.dia) : 1,
     hora: normalizarHora(a?.hora),
     descripcion: a?.descripcion || '',
   }));
@@ -63,7 +63,7 @@ export default function AdminPaquete({ id }) {
   const [confirmarOrden, setConfirmarOrden] = useState(false);
   // TUR-54: código y estado del paquete
   const [info, setInfo] = useState({ codigo: '', activo: false });
-  // Itinerario GUARDADO del paquete: su primera actividad (Día 1) da la hora de inicio de las salidas nuevas
+  // Itinerario GUARDADO del paquete: su primera actividad da la hora de inicio de las salidas nuevas
   // y la última, su finalización
   const [itinerarioGuardado, setItinerarioGuardado] = useState([]);
   const [confirmarEstado, setConfirmarEstado] = useState(false);
@@ -89,6 +89,7 @@ export default function AdminPaquete({ id }) {
           aclaraciones: p.aclaraciones || '',
           edad_minima: String(p.edad_minima ?? 0),
           itinerario: normalizarItinerario(p.itinerario),
+          variosDias: esDeVariosDias(p.itinerario), // itinerario antiguo de varios días: hay que dejarlo en uno
         });
         setInfo({ codigo: p.codigo || '', activo: p.activo !== false });
         setItinerarioGuardado(Array.isArray(p.itinerario) ? p.itinerario : []);
@@ -153,7 +154,7 @@ export default function AdminPaquete({ id }) {
     enviarPaquete(form.itinerario);
   };
 
-  // Botón de la ventana "Itinerario fuera de orden": ordena por día y hora y guarda
+  // Botón de la ventana "Itinerario fuera de orden": ordena por hora y guarda
   const reordenarYGuardar = () => {
     const ordenado = ordenarItinerario(form.itinerario);
     setForm({ ...form, itinerario: ordenado });
@@ -167,8 +168,9 @@ export default function AdminPaquete({ id }) {
       const cuerpo = {
         ...form,
         costo: Number(form.costo),
+        variosDias: undefined, // solo de pantalla
         edad_minima: Number(form.edad_minima || 0),
-        itinerario: itinerario.map((a) => ({ ...a, dia: Number(a.dia), descripcion: a.descripcion.trim() })),
+        itinerario: itinerario.map((a) => ({ hora: a.hora, descripcion: a.descripcion.trim() })),
       };
       if (nuevo) {
         const r = await enviar('/admin/paquetes', 'POST', cuerpo);
@@ -319,6 +321,12 @@ export default function AdminPaquete({ id }) {
           onChange={(itinerario) => setForm((f) => ({ ...f, itinerario }))}
           error={errores.itinerario}
         />
+        {form.variosDias && (
+          <p className="vp-alerta" role="status">
+            Este paquete tenía un itinerario de <strong>varios días</strong>. Ahora los paquetes son de un solo día: revisa las
+            actividades y sus horas antes de guardar. Las salidas que ya tienen reservas conservan su itinerario original.
+          </p>
+        )}
         {!nuevo && reservasFuturas > 0 && (
           <p className="muted ad-nota">
             Si cambias el itinerario, solo lo tomarán las salidas futuras <strong>sin reservas</strong>. Las que ya
@@ -671,7 +679,7 @@ function Salidas({ paqueteId, salidas, guias, itinerario, recargar }) {
               <label className="ad-campo">Día de inicio del viaje
                 <input type="date" required min={hoyLima()} value={puntual.dia}
                        onChange={(e) => setPuntual({ ...puntual, dia: e.target.value })} />
-                <small className="muted">Hora: {horaSalida} (primera actividad del Día 1)</small>
+                <small className="muted">Hora: {horaSalida} (primera actividad del itinerario)</small>
               </label>
               <div className="ad-campo">Finalización del viaje
                 <strong>{finPuntual ? fechaHoraLima(finPuntual) : '—'}</strong>
@@ -713,7 +721,7 @@ function Salidas({ paqueteId, salidas, guias, itinerario, recargar }) {
                 )}
                 <label className="ad-campo">A las (hora de inicio)
                   <input type="time" value={horaSalida} readOnly disabled />
-                  <small className="muted">La de la primera actividad del Día 1</small>
+                  <small className="muted">La de la primera actividad del itinerario</small>
                 </label>
                 <label className="ad-campo">Desde
                   <input type="date" required min={hoyLima()} value={rec.desde} onChange={cambiarRec('desde')} />
@@ -990,7 +998,7 @@ function Salida({ s, guias, ocupado, accion }) {
                    disabled={s.reservas_activas > 0 || !horaSalida}
                    title={s.reservas_activas > 0 ? 'Tiene reservas: el inicio no se puede cambiar' : undefined}
                    onChange={(e) => setF({ ...f, dia: e.target.value })} />
-            {horaSalida && <small className="muted">Hora: {horaSalida} (primera actividad del Día 1)</small>}
+            {horaSalida && <small className="muted">Hora: {horaSalida} (primera actividad del itinerario)</small>}
           </label>
           <div className="ad-campo">Finalización del viaje
             <strong>{finEdit ? fechaHoraLima(finEdit) : '—'}</strong>
@@ -1100,15 +1108,16 @@ function Salida({ s, guias, ocupado, accion }) {
   );
 }
 
-// Itinerario de solo lectura, agrupado por día
+// Itinerario de solo lectura, por hora ("Día N" solo en un itinerario antiguo de varios días)
 function ItinerarioCorto({ itinerario }) {
   const porDia = {};
   for (const a of ordenarItinerario(itinerario)) (porDia[Number(a.dia) || 1] ||= []).push(a);
+  const variosDias = Object.keys(porDia).length > 1;
   return (
     <div className="ad-nota">
       {Object.keys(porDia).map((dia) => (
         <p key={dia} className="muted">
-          <strong>Día {dia}:</strong> {porDia[dia].map((a) => `${a.hora} ${a.descripcion}`).join(' · ')}
+          {variosDias && <strong>Día {dia}: </strong>}{porDia[dia].map((a) => `${a.hora} ${a.descripcion}`).join(' · ')}
         </p>
       ))}
     </div>
@@ -1146,7 +1155,7 @@ function CambioForzado({ s, ocupado, accion, onCerrar }) {
   const aplicar = async () => {
     setConfirmar(false);
     const r = await accion(() => enviar(`/admin/salidas/${s.id}/cambiar-itinerario`, 'POST', {
-      itinerario: ordenarItinerario(itinerario).map((a) => ({ ...a, dia: Number(a.dia), descripcion: a.descripcion.trim() })),
+      itinerario: ordenarItinerario(itinerario).map((a) => ({ hora: a.hora, descripcion: a.descripcion.trim() })),
       dia,
       motivo: motivo.trim(),
       motivo_tipo: tipo,

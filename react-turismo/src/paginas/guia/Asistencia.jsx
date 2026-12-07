@@ -166,9 +166,9 @@ export default function Asistencia({ id }) {
           {salida.itinerario?.length > 0 && (
             <details>
               <summary>Itinerario de la salida</summary>
-              {porDia(salida.itinerario).map(([dia, acts]) => (
+              {porDia(salida.itinerario).map(([dia, acts], _k, grupos) => (
                 <div key={dia} className="gu-dia">
-                  <strong>Día {dia}</strong>
+                  {grupos.length > 1 && <strong>Día {dia}</strong>}
                   <ul>{acts.map((a, k) => <li key={k}><b>{a.hora}</b> {a.descripcion}</li>)}</ul>
                 </div>
               ))}

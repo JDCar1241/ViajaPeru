@@ -156,7 +156,8 @@ export default function Detalle({ id }) {
             {itinerario.length ? (
               dias.map((dia) => (
                 <div className="detalle-dia" key={dia}>
-                  <h3>Día {dia}</h3>
+                  {/* "Día N" solo en un itinerario antiguo de varios días: los paquetes son de un solo día */}
+                  {dias.length > 1 && <h3>Día {dia}</h3>}
                   <ol className="timeline">
                     {porDia[dia].map((i, k) => (
                       <li key={k}>
@@ -232,7 +233,7 @@ export default function Detalle({ id }) {
                               .sort((a, b) => (Number(a.dia) || 1) - (Number(b.dia) || 1) || String(a.hora).localeCompare(String(b.hora)))
                               .map((i, j) => (
                                 <li key={j}>
-                                  <strong>Día {Number(i.dia) || 1} · {i.hora}</strong>
+                                  <strong>{Number(i.dia) > 1 ? `Día ${i.dia} · ` : ''}{i.hora}</strong>
                                   <span>{i.descripcion}</span>
                                 </li>
                               ))}

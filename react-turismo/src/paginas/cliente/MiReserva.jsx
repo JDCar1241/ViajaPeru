@@ -762,7 +762,7 @@ export default function MiReserva() {
                   <section className="mr-seccion">
                     <div className="mr-titulo-seccion">
                       <h2>Itinerario</h2>
-                      <p>Actividades del paquete, día por día</p>
+                      <p>Actividades del paquete, hora por hora</p>
                     </div>
                     {Array.isArray(reserva.cambios_salida) && reserva.cambios_salida.length > 0 && (
                       <div className="vp-alerta" role="status">
@@ -791,9 +791,10 @@ export default function MiReserva() {
                       </div>
                     )}
                     <div className="mr-itinerario">
-                      {itinerarioPorDia(reserva.itinerario).map(([dia, actividades]) => (
+                      {itinerarioPorDia(reserva.itinerario).map(([dia, actividades], _k, grupos) => (
                         <div key={dia} className="mr-dia">
-                          <strong>Día {dia}</strong>
+                          {/* "Día N" solo en un itinerario antiguo de varios días: los paquetes son de un solo día */}
+                          {grupos.length > 1 && <strong>Día {dia}</strong>}
                           <ul>
                             {actividades.map((a, k) => (
                               <li key={k}>

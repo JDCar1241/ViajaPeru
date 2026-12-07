@@ -79,7 +79,7 @@ export default function Terminos() {
         </p>
         <ul>
           <li>el destino, la duración y una foto referencial;</li>
-          <li>el <strong>itinerario</strong> día por día;</li>
+          <li>el <strong>itinerario</strong> hora por hora (los paquetes son de un solo día);</li>
           <li>la <strong>información importante</strong>: qué incluye y qué no incluye el paquete, y lo que debes llevar;</li>
           <li>el <strong>precio por persona en soles</strong>;</li>
           <li>las <strong>salidas programadas</strong> con su fecha, hora y cupos disponibles.</li>
