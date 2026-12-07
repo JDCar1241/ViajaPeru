@@ -219,17 +219,18 @@ describe('A4 · Cancelar porque ViajaPerú cambió la salida (sin el límite de 
     assert.match(correo.enviarCorreo.llamadas[0][0].html, /saldo a favor para otro paquete/);
   });
 
-  test('decisión de la empresa: se le devuelve el dinero a su tarjeta', async () => {
+  test('decisión de la empresa: se le devolverá el dinero a su tarjeta en ~15 días hábiles', async () => {
     bd.rpc('cancelar_por_cambio', ok({
       reserva_id: 15, codigo: 'VP-000015', estado_anterior: 'Pagada', forma: 'Dinero', saldo_acreditado: 0, monto_devuelto: 350,
-      devoluciones: [{ id: 9, metodo: 'Tarjeta', referencia: 'chr_x', monto: 350, moneda: 'PEN', automatica: true }],
+      devoluciones: [{ id: 9, metodo: 'Tarjeta', referencia: 'chr_x', monto: 350, moneda: 'PEN', automatica: false }],
       nota_credito: null, correo: 'juan@correo.pe', nombres: 'Juan', motivo_tipo: 'Empresa',
     }));
     bd.tabla('devoluciones', ok(null));
     const r = await cancelarPorCambio();
     assert.equal(r.status, 200);
     assert.equal(r.cuerpo.forma, 'Dinero');
-    assert.match(correo.enviarCorreo.llamadas[0][0].html, /Te devolvimos <strong>S\/\s*350\.00<\/strong> a tu tarjeta/);
+    assert.match(correo.enviarCorreo.llamadas[0][0].html, /Te devolveremos <strong>S\/\s*350\.00<\/strong> a tu tarjeta/);
+    assert.match(r.cuerpo.mensaje, /15 días hábiles/);
   });
 
   test('sin un cambio importante después de reservar: 409 y se le recuerda la política normal', async () => {

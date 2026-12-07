@@ -34,7 +34,7 @@ export default function Cancelaciones() {
         </div>
         <div>
           <strong>Si {e.nombre} cancela</strong>
-          <span>Por fuerza mayor: 100% como saldo a favor para otro paquete. Por decisión nuestra: te devolvemos tu dinero.</span>
+          <span>Por fuerza mayor: 100% como saldo a favor para otro paquete. Por decisión nuestra: te devolvemos tu dinero en unos 15 días hábiles.</span>
         </div>
       </div>
 
@@ -42,7 +42,7 @@ export default function Cancelaciones() {
         Cuando cancelas tú, o cuando cancelamos por fuerza mayor, lo que corresponda se acredita como{' '}
         <strong>saldo a favor para otro paquete</strong>: un crédito en soles que queda en tu cuenta y se usa para pagar
         reservas dentro de esta web; <strong>no es dinero en efectivo</strong>. Solo cuando la cancelación o el cambio es
-        por una <strong>decisión de {e.nombre}</strong> te devolvemos el dinero.
+        por una <strong>decisión de {e.nombre}</strong> te devolvemos el dinero, en un plazo aproximado de 15 días hábiles.
       </p>
 
       {/* Secciones 1 a 5 en recuadros blancos (el título de cada una está en su <h2>) */}
@@ -99,10 +99,10 @@ export default function Cancelaciones() {
           </li>
           <li>
             <strong>Decisión de {e.nombre}</strong> (por ejemplo, no se alcanzó el mínimo de viajeros o un problema con
-            nuestros proveedores): te <strong>devolvemos tu dinero por el mismo medio con que pagaste</strong>. A tu tarjeta,
-            Yape o PayPal se devuelve al instante (tu banco puede tardar algunos días en reflejarlo); si pagaste en efectivo, lo
-            recibes en nuestra oficina. Te enviamos por correo la <strong>nota de crédito</strong> que anula tu comprobante. Lo
-            que hayas pagado con saldo a favor vuelve a tu saldo.
+            nuestros proveedores): te <strong>devolvemos tu dinero por el mismo medio con que pagaste</strong> (tarjeta, Yape o
+            PayPal; si pagaste en efectivo, lo recibes en nuestra oficina) en un <strong>plazo aproximado de 15 días
+            hábiles</strong>, y te avisamos por correo cuando lo hacemos. Te enviamos también la <strong>nota de crédito</strong>
+            que anula tu comprobante. Lo que hayas pagado con saldo a favor vuelve a tu saldo al instante.
           </li>
         </ul>
         <p>

@@ -85,29 +85,37 @@ export default function Cobros() {
   );
 }
 // ---------------------------------------------
-// A4 · DEVOLUCIONES DE DINERO (ViajaPerú canceló por una decisión de la empresa)
-// Efectivo: el cliente viene a la oficina y se marca "Entregada". Tarjeta, Yape o PayPal que la pasarela no aceptó
-// ("Fallida"): "Reintentar" o, si se resolvió a mano, "Marcar como devuelta".
+// A4 · DEVOLUCIONES DE DINERO (ViajaPerú canceló por una decisión de la empresa: supabase/36-devoluciones-manuales.sql)
+// Ya no hay reembolsos automáticos: la gerencia (o caja) devuelve el dinero por el MISMO medio con que se pagó, en un
+// plazo aproximado de 15 días hábiles, y aquí lo marca como devuelto (con el n.º de operación o una nota). Al marcarla,
+// el cliente recibe un correo. "Ver devueltas" muestra el historial.
 // ---------------------------------------------
-const NOMBRE_METODO = { Efectivo: 'Efectivo', Tarjeta: 'Tarjeta', QR: 'Yape', PayPal: 'PayPal' };
+const NOMBRE_METODO = { Efectivo: 'Efectivo', Tarjeta: 'Tarjeta (Culqi)', QR: 'Yape (Culqi)', PayPal: 'PayPal' };
+const dolares = (n) => `US$ ${Number(n).toFixed(2)}`;
+const diaCorto = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('es-PE', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 function Devoluciones() {
   const [filas, setFilas] = useState(null);
+  const [verDevueltas, setVerDevueltas] = useState(false);
+  const [notas, setNotas] = useState({}); // id -> n.º de operación / nota
   const [error, setError] = useState('');
   const [aviso, setAviso] = useState(null);
   const [ocupado, setOcupado] = useState(null); // id en proceso
 
-  const cargar = () => {
+  const cargar = (devueltas = verDevueltas) => {
     setError('');
-    pedir('/devoluciones').then(setFilas).catch((e) => setError(e.message || 'No pudimos cargar las devoluciones.'));
+    setFilas(null);
+    pedir(`/devoluciones${devueltas ? '?estado=Devuelta' : ''}`)
+      .then(setFilas)
+      .catch((e) => setError(e.message || 'No pudimos cargar las devoluciones.'));
   };
-  useEffect(cargar, []);
+  useEffect(() => { cargar(false); }, []);
 
-  const accion = async (d, tipo) => {
+  const marcar = async (d) => {
     setOcupado(d.id);
     setAviso(null);
     try {
-      const r = await pedir(`/devoluciones/${d.id}/${tipo}`, { method: 'POST', body: JSON.stringify({}) });
+      const r = await pedir(`/devoluciones/${d.id}/entregar`, { method: 'POST', body: JSON.stringify({ nota: (notas[d.id] || '').trim() }) });
       setAviso({ ok: true, texto: `${d.codigo}: ${r.mensaje}` });
       cargar();
     } catch (e) {
@@ -118,39 +126,65 @@ function Devoluciones() {
     }
   };
 
-  if (error) return <div className="error"><strong>{error}</strong><p><button className="btn sec" onClick={cargar}>Reintentar</button></p></div>;
-  if (!filas) return <div className="skeleton" />;
+  const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Lima' });
+  if (error) return <div className="error"><strong>{error}</strong><p><button className="btn sec" onClick={() => cargar()}>Reintentar</button></p></div>;
 
   return (
     <>
-      <p className="muted">Dinero que ViajaPerú debe devolver por cancelaciones de la empresa. Lo de tarjeta, Yape y PayPal se devuelve solo; aquí quedan el efectivo y lo que la pasarela no aceptó.</p>
+      <p className="muted">
+        Dinero que ViajaPerú debe devolver por cancelaciones de la empresa, por el <strong>mismo medio con que se pagó</strong>,
+        en un plazo aproximado de <strong>15 días hábiles</strong>. Haz la devolución (desde el panel de Culqi o PayPal, o en
+        efectivo en la oficina) y márcala aquí: el cliente recibe un correo.
+      </p>
+      <div className="cb-tabs">
+        <button className={'btn sm' + (verDevueltas ? ' sec' : '')} onClick={() => { setVerDevueltas(false); cargar(false); }}>Por devolver</button>
+        <button className={'btn sm' + (verDevueltas ? '' : ' sec')} onClick={() => { setVerDevueltas(true); cargar(true); }}>Ver devueltas</button>
+      </div>
       {aviso && <p className={aviso.ok ? 'vp-ok' : 'vp-alerta'} role="status">{aviso.texto}</p>}
-      {filas.length === 0 ? (
-        <div className="vacio"><strong>No hay devoluciones pendientes</strong></div>
+      {!filas ? <div className="skeleton" /> : filas.length === 0 ? (
+        <div className="vacio"><strong>{verDevueltas ? 'Aún no hay devoluciones hechas' : 'No hay devoluciones pendientes'}</strong></div>
       ) : (
         <div className="scroll">
           <table>
-            <thead><tr><th>Código</th><th>Cliente</th><th>Medio</th><th>Monto</th><th>Estado</th><th></th></tr></thead>
+            <thead><tr><th>Código</th><th>Cliente (quien pagó)</th><th>Medio y referencia del pago</th><th>Monto</th><th>{verDevueltas ? 'Devuelta' : 'Plazo'}</th><th></th></tr></thead>
             <tbody>
-              {filas.map((d) => (
-                <tr key={d.id}>
-                  <td><strong>{d.codigo}</strong><br /><span className="muted">{fecha(d.creado_en)}</span></td>
-                  <td>{d.cliente?.nombre}<br /><span className="muted">{d.cliente?.documento}{d.cliente?.telefono ? ` · ${d.cliente.telefono}` : ''}</span></td>
-                  <td>{NOMBRE_METODO[d.metodo] || d.metodo}</td>
-                  <td><strong>{soles(d.monto)}</strong></td>
-                  <td>{d.estado === 'Fallida'
-                    ? <><strong className="dv-fallo">La pasarela no la aceptó</strong>{d.error && <><br /><span className="muted dv-motivo">Motivo: {d.error}</span></>}</>
-                    : 'Por entregar'}</td>
-                  <td>
-                    {d.automatica && (
-                      <button className="btn sm sec" disabled={ocupado === d.id} onClick={() => accion(d, 'reintentar')}>Reintentar</button>
-                    )}{' '}
-                    <button className="btn sm" disabled={ocupado === d.id} onClick={() => accion(d, 'entregar')}>
-                      {d.metodo === 'Efectivo' ? 'Entregada' : 'Marcar como devuelta'}
-                    </button>
-                  </td>
-                </tr>
-              ))}
+              {filas.map((d) => {
+                const vencida = !verDevueltas && d.fecha_limite && d.fecha_limite < hoy;
+                return (
+                  <tr key={d.id}>
+                    <td><strong>{d.codigo}</strong><br /><span className="muted">Cancelada el {fecha(d.creado_en)}</span></td>
+                    <td>
+                      {d.cliente?.nombre}<br />
+                      <span className="muted">{d.cliente?.documento}{d.cliente?.telefono ? ` · ${d.cliente.telefono}` : ''}</span>
+                      {d.cliente?.correo && <><br /><span className="muted">{d.cliente.correo}</span></>}
+                    </td>
+                    <td>
+                      {NOMBRE_METODO[d.metodo] || d.metodo}{d.medio ? ` · ${d.medio}` : ''}
+                      {d.referencia && <><br /><span className="muted dv-motivo">Pago: {d.referencia}</span></>}
+                    </td>
+                    <td>
+                      <strong>{d.moneda === 'USD' && d.monto_moneda ? dolares(d.monto_moneda) : soles(d.monto)}</strong>
+                      {d.moneda === 'USD' && d.monto_moneda && <><br /><span className="muted">({soles(d.monto)})</span></>}
+                    </td>
+                    <td>
+                      {verDevueltas
+                        ? <>{d.procesada_en ? fecha(d.procesada_en) : ''}{d.referencia_devolucion && <><br /><span className="muted dv-motivo">{d.referencia_devolucion}</span></>}</>
+                        : <span className={vencida ? 'dv-fallo' : ''}>Hasta el {diaCorto(d.fecha_limite)}{vencida ? ' (vencido)' : ''}</span>}
+                    </td>
+                    <td>
+                      {!verDevueltas && (
+                        <div className="dv-marcar">
+                          <input placeholder="N.º de operación o nota (opcional)" maxLength={200} value={notas[d.id] || ''}
+                                 onChange={(e) => setNotas({ ...notas, [d.id]: e.target.value })} aria-label={`Referencia de la devolución ${d.codigo}`} />
+                          <button className="btn sm" disabled={ocupado === d.id} onClick={() => marcar(d)}>
+                            {ocupado === d.id ? 'Guardando…' : 'Marcar como devuelta'}
+                          </button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

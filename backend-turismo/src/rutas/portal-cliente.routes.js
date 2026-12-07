@@ -1572,7 +1572,7 @@ router.post('/reservas/:id/cancelar-por-cambio', async (req, res, next) => {
       monto_devuelto: Number(data?.monto_devuelto || 0),
       correo_enviado: correoEnviado,
       mensaje: data?.forma === 'Dinero'
-        ? 'Reserva cancelada. Te devolvemos tu dinero por el mismo medio con que pagaste; te enviamos el detalle y la nota de crédito por correo.'
+        ? 'Reserva cancelada. Te devolveremos tu dinero por el mismo medio con que pagaste en un plazo aproximado de 15 días hábiles; te enviamos el detalle y la nota de crédito por correo.'
         : 'Reserva cancelada. Te acreditamos el 100% de lo que pagaste como saldo a favor para otro paquete.',
     });
   } catch (e) {

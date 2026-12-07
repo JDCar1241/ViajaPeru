@@ -462,7 +462,7 @@ function Texto({ etiqueta, valor, error, ayuda, ...props }) {
 // A4 · TIPO DE MOTIVO cuando ViajaPerú cancela o cambia una salida: decide cómo se devuelve a los clientes
 const TIPOS_MOTIVO = [
   ['FuerzaMayor', 'Fuerza mayor', 'Clima, huaico, cierre de vías, autoridades, huelga. Lo pagado vuelve al 100% como saldo a favor para otro paquete.'],
-  ['Empresa', 'Decisión de la empresa', 'No se alcanzó el mínimo, falta de guía o transporte, proveedor, error de programación. Se devuelve el dinero por el medio con que se pagó.'],
+  ['Empresa', 'Decisión de la empresa', 'No se alcanzó el mínimo, falta de guía o transporte, proveedor, error de programación. Se devuelve el dinero por el medio con que se pagó, en unos 15 días hábiles (lo marcas en Caja > Devoluciones).'],
 ];
 
 function TipoMotivo({ valor, onChange, nombre }) {
@@ -497,6 +497,10 @@ const RECURRENTE_VACIA = {
 };
 
 const entero = (v) => Number.parseInt(v, 10) || 0;
+
+// Filtros de la lista de salidas (los estados son los de la pastilla de cada tarjeta: estadoSalida)
+const FILTRO_VACIO = { estado: '', desde: '', hasta: '', conReservas: false };
+const ESTADOS_SALIDA = ['A la venta', 'Próximamente', 'Inscripción cerrada', 'Inactiva', 'Realizada', 'Cancelada'];
 
 // Primer día que se puede elegir para el inicio: hoy, si la hora de inicio todavía no pasó; si no, mañana
 const primerDiaPosible = (hora) => {
@@ -548,6 +552,17 @@ function Salidas({ paqueteId, salidas, guias, itinerario, recargar }) {
   const [vista, setVista] = useState(null); // previsualización de la recurrencia
   const [aviso, setAviso] = useState(null);
   const [ocupado, setOcupado] = useState(false);
+  // Filtros de la lista de salidas: estado (el mismo de la pastilla de cada tarjeta), rango de fechas de inicio
+  // (hora de Lima) y "solo con reservas". Se filtra en pantalla: las salidas ya están cargadas.
+  const [filtro, setFiltro] = useState(FILTRO_VACIO);
+  const hayFiltro = filtro.estado !== '' || filtro.desde !== '' || filtro.hasta !== '' || filtro.conReservas;
+  const visibles = salidas.filter((x) => {
+    const dia = aDiaLima(x.fecha_inicio_viaje);
+    return (!filtro.estado || estadoSalida(x) === filtro.estado)
+      && (!filtro.desde || dia >= filtro.desde)
+      && (!filtro.hasta || dia <= filtro.hasta)
+      && (!filtro.conReservas || (x.reservas_activas || 0) > 0);
+  });
 
   const horaSalida = horaDeSalida(itinerario);
   const completo = !!horaSalida && !revisarItinerario(itinerario);
@@ -819,11 +834,44 @@ function Salidas({ paqueteId, salidas, guias, itinerario, recargar }) {
       {salidas.length === 0
         ? <p className="muted">Este paquete no tiene salidas. Necesita al menos una para poder activarse y aparecer en el catálogo.</p>
         : (
-          <div className="ad-salidas">
-            {salidas.map((s) => (
-              <Salida key={s.id} s={s} guias={guias} ocupado={ocupado} accion={accion} />
-            ))}
-          </div>
+          <>
+            {/* FILTROS: Estado, Desde / Hasta (fecha de inicio), "Solo con reservas", contador y "Limpiar filtros" */}
+            <div className="sl-filtros" role="search" aria-label="Filtrar salidas">
+              <label className="ad-campo">Estado
+                <select value={filtro.estado} onChange={(e) => setFiltro({ ...filtro, estado: e.target.value })}>
+                  <option value="">Todos</option>
+                  {ESTADOS_SALIDA.map((t) => <option key={t} value={t}>{t}</option>)}
+                </select>
+              </label>
+              <label className="ad-campo">Inicio desde
+                <input type="date" value={filtro.desde} onChange={(e) => setFiltro({ ...filtro, desde: e.target.value })} />
+              </label>
+              <label className="ad-campo">Inicio hasta
+                <input type="date" min={filtro.desde || undefined} value={filtro.hasta}
+                       onChange={(e) => setFiltro({ ...filtro, hasta: e.target.value })} />
+              </label>
+              <label className="sl-casilla sl-filtros__check">
+                <input type="checkbox" checked={filtro.conReservas} onChange={(e) => setFiltro({ ...filtro, conReservas: e.target.checked })} />
+                Solo con reservas
+              </label>
+              <div className="sl-filtros__pie">
+                <span className="muted">
+                  {hayFiltro ? `${visibles.length} de ${salidas.length} salida(s)` : `${salidas.length} salida(s)`}
+                </span>
+                {hayFiltro && <button type="button" className="btn sec sm" onClick={() => setFiltro(FILTRO_VACIO)}>Limpiar filtros</button>}
+              </div>
+            </div>
+
+            {visibles.length === 0
+              ? <p className="muted">Ninguna salida coincide con los filtros.</p>
+              : (
+                <div className="ad-salidas">
+                  {visibles.map((s) => (
+                    <Salida key={s.id} s={s} guias={guias} ocupado={ocupado} accion={accion} />
+                  ))}
+                </div>
+              )}
+          </>
         )}
     </section>
   );
@@ -1227,7 +1275,7 @@ function CambioForzado({ s, ocupado, accion, onCerrar }) {
           {soloTexto
             ? 'Si de verdad solo cambia un texto, no podrán cancelar fuera del plazo normal.'
             : tipo === 'Empresa'
-              ? 'Quienes ya pagaron podrán cancelar hasta el inicio del viaje y recibir su dinero por el mismo medio de pago.'
+              ? 'Quienes ya pagaron podrán cancelar hasta el inicio del viaje y recibir su dinero por el mismo medio de pago (en unos 15 días hábiles).'
               : 'Quienes ya pagaron podrán cancelar hasta el inicio del viaje y recibir el 100% como saldo a favor para otro paquete.'}
         </p>
       </Confirmar>

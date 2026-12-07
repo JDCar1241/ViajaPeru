@@ -735,53 +735,36 @@ describe('Cancelar una salida (A1)', () => {
     assert.match(r.cuerpo.mensaje, /fuerza mayor o una decisión de la empresa/);
   });
 
-  test('por decisión de la empresa: devuelve el dinero por el medio de pago, adjunta la nota de crédito y deja el efectivo a Caja', async () => {
+  test('por decisión de la empresa: el dinero se devolverá en ~15 días hábiles (todo queda pendiente en Devoluciones) y va la nota de crédito', async () => {
     bd.rpc('cancelar_salida', ok({
       salida_id: 50, paquete: 'Machu Picchu Clásico', fecha_inicio_viaje: `${Y}-03-10T11:30:00Z`, motivo_tipo: 'Empresa',
       avisos: [
         { correo: 'a@correo.pe', codigo: 'VP-000015', nombres: 'Ana', estado_anterior: 'Pagada', forma: 'Dinero', saldo_acreditado: 100, monto_devuelto: 600,
           nota_credito: { id: 3, serie: 'BC01', numero: 1, comprobante_id: 20 },
           devoluciones: [
-            { id: 1, metodo: 'Tarjeta', referencia: 'chr_abc', monto: 400, moneda: 'PEN', automatica: true },
-            { id: 2, metodo: 'PayPal', referencia: 'CAP9', monto: 100, moneda: 'USD', monto_moneda: 27, automatica: true },
+            { id: 1, metodo: 'Tarjeta', referencia: 'chr_abc', monto: 400, moneda: 'PEN', automatica: false },
+            { id: 2, metodo: 'PayPal', referencia: 'CAP9', monto: 100, moneda: 'USD', monto_moneda: 27, automatica: false },
             { id: 3, metodo: 'Efectivo', referencia: null, monto: 100, moneda: 'PEN', automatica: false },
           ] },
       ],
     }));
-    bd.tabla('devoluciones', ok(null));
     bd.rpc('obtener_comprobante', ok({ id: 20, tipo: 'Boleta', serie: 'B001', numero: 15, total: 600, moneda: 'PEN', emitido_en: `${Y}-01-10T10:00:00Z`, detalle: { paquete: 'Machu Picchu Clásico', num_personas: 2 } }));
     bd.tabla('notas_credito', ok({ serie: 'BC01', numero: 1, motivo: 'No se alcanzó el mínimo', motivo_codigo: '01', emitido_en: `${Y}-02-01T10:00:00Z` }));
 
     const r = await cancelar({ motivo: 'No se alcanzó el mínimo de viajeros', motivo_tipo: 'Empresa' });
     assert.equal(r.status, 200);
     assert.equal(bd.llamadas('cancelar_salida')[0].p_motivo_tipo, 'Empresa');
-    assert.deepEqual(culqi.reembolsar.llamadas[0][0], { cargoId: 'chr_abc', centimos: 40000 });
-    assert.deepEqual(paypal.reembolsarCaptura.llamadas[0][0], { capturaId: 'CAP9', centimos: 2700 }); // en la moneda del cobro
-    assert.equal(r.cuerpo.devoluciones_en_caja, 1); // el efectivo
-    assert.match(r.cuerpo.mensaje, /se devolvió el dinero/);
+    assert.equal(culqi.reembolsar.llamadas.length, 0);           // ya no hay reembolsos automáticos
+    assert.equal(paypal.reembolsarCaptura.llamadas.length, 0);
+    assert.equal(r.cuerpo.devoluciones_en_caja, 3);              // las tres quedan para la gerencia
+    assert.match(r.cuerpo.mensaje, /15 días hábiles/);
 
     const [[mail]] = correo.enviarCorreo.llamadas;
-    assert.match(mail.html, /Te devolvimos <strong>S\/\s*400\.00<\/strong> a tu tarjeta/);
-    assert.match(mail.html, /en <strong>efectivo<\/strong>: acércate a nuestra oficina/);
+    assert.match(mail.html, /Te devolveremos <strong>S\/\s*400\.00<\/strong> a tu tarjeta/);
+    assert.match(mail.html, /plazo aproximado de <strong>15 días hábiles<\/strong>/);
+    assert.match(mail.html, /en <strong>efectivo<\/strong> en un plazo aproximado/);
     assert.match(mail.html, /saldo a favor .*volvió a tu saldo/);
     assert.equal(mail.adjuntos[0].nombre, 'nota-credito-BC01-00000001.pdf');
-    const anotadas = bd.consultas('devoluciones').filter((q) => q.accion === 'update').map((q) => q.valores.estado);
-    assert.deepEqual(anotadas, ['Devuelta', 'Devuelta']);
-  });
-
-  test('si la pasarela rechaza el reembolso, queda Fallida para Caja (la cancelación no se deshace)', async () => {
-    bd.rpc('cancelar_salida', ok({
-      salida_id: 50, paquete: 'X', fecha_inicio_viaje: `${Y}-03-10T11:30:00Z`, motivo_tipo: 'Empresa',
-      avisos: [{ correo: 'a@correo.pe', codigo: 'VP-000015', estado_anterior: 'Pagada', forma: 'Dinero', saldo_acreditado: 0,
-                 devoluciones: [{ id: 1, metodo: 'Tarjeta', referencia: 'chr_abc', monto: 400, moneda: 'PEN', automatica: true }] }],
-    }));
-    bd.tabla('devoluciones', ok(null));
-    culqi.reembolsar.responder(async () => { throw new Error('Tarjeta vencida'); });
-    const r = await cancelar({ motivo: 'No se alcanzó el mínimo de viajeros', motivo_tipo: 'Empresa' });
-    assert.equal(r.status, 200);
-    assert.equal(r.cuerpo.devoluciones_en_caja, 1);
-    assert.equal(bd.consultas('devoluciones').find((q) => q.accion === 'update').valores.estado, 'Fallida');
-    assert.match(correo.enviarCorreo.llamadas[0][0].html, /Estamos procesando la devolución/);
   });
 
   test('una salida que ya empezó no se cancela', async () => {

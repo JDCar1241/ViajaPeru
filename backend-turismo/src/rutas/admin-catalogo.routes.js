@@ -871,7 +871,7 @@ async function cancelarSalidaYAvisar(id, motivo, motivoTipo, usuarioId) {
 }
 
 const comoSeDevolvio = (motivoTipo) => (motivoTipo === 'Empresa'
-  ? 'se devolvió el dinero por el medio de pago de cada cliente'
+  ? 'su dinero se devolverá por el mismo medio de pago en un plazo aproximado de 15 días hábiles'
   : 'lo pagado volvió al 100% como saldo a favor');
 
 router.post('/salidas/:id/cancelar', async (req, res, next) => {
@@ -892,7 +892,7 @@ router.post('/salidas/:id/cancelar', async (req, res, next) => {
       mensaje: r.reservas_canceladas
         ? `Salida cancelada. Se cancelaron ${r.reservas_canceladas} reserva(s) (${r.pagadas} pagada(s): ${comoSeDevolvio(motivoTipo)}) ` +
           `y se avisó por correo a ${r.correos_enviados}.` +
-          (r.devoluciones_en_caja ? ` ${r.devoluciones_en_caja} devolución(es) quedan pendientes en Caja (efectivo o reembolsos que la pasarela no aceptó).` : '')
+          (r.devoluciones_en_caja ? ` ${r.devoluciones_en_caja} devolución(es) quedan pendientes en Caja > Devoluciones: márcalas cuando las hagas.` : '')
         : 'Salida cancelada. No tenía reservas.',
     });
   } catch (e) { next(e); }
@@ -966,7 +966,7 @@ router.post('/paquetes/:id/cancelar-salidas', async (req, res, next) => {
       devoluciones_en_caja: enCaja, fallidas,
       mensaje: `Se cancelaron ${canceladas} de ${lista.length} salida(s) y ${reservasCanceladas} reserva(s)` +
         (reservasCanceladas ? ` (${comoSeDevolvio(motivoTipo)}); se avisó por correo a ${correos}` : '') + '.' +
-        (enCaja ? ` ${enCaja} devolución(es) quedan pendientes en Caja.` : '') +
+        (enCaja ? ` ${enCaja} devolución(es) quedan pendientes en Caja > Devoluciones: márcalas cuando las hagas.` : '') +
         (fallidas.length ? ` ${fallidas.length} salida(s) no se pudieron cancelar: revísalas en la lista.` : ''),
     });
   } catch (e) { next(e); }
@@ -1038,7 +1038,7 @@ function correoCambio(d, aviso, motivo) {
             ? `<p>Es una corrección del texto del itinerario: las fechas, las horas y las actividades no cambian.</p>`
             : d.motivo_tipo === 'Empresa'
               ? `<p>Si el cambio no te conviene, puedes cancelar tu reserva desde <strong>"Mis reservas"</strong> hasta el inicio del
-                 viaje y te <strong>devolvemos tu dinero</strong> por el mismo medio con que pagaste.</p>`
+                 viaje y te <strong>devolvemos tu dinero</strong> por el mismo medio con que pagaste, en un plazo aproximado de 15 días hábiles.</p>`
               : `<p>Si el cambio no te conviene, puedes cancelar tu reserva desde <strong>"Mis reservas"</strong> hasta el inicio del
                  viaje y te devolvemos el <strong>100% de lo que pagaste como saldo a favor para otro paquete</strong>.</p>`}
         <p>Si tienes dudas, responde a este correo o comunícate con nosotros. Lamentamos las molestias.</p>
