@@ -36,9 +36,19 @@ export async function procesarDevoluciones(lista, usuarioId = null) {
       cambios = { estado: 'Devuelta', referencia_devolucion: idReembolso, error: null, procesada_en: new Date().toISOString(), procesada_por: usuarioId };
     } catch (e) {
       console.error(`Devolución ${d.id}: la pasarela no la aceptó.`, e.detalle || e.message || e);
-      cambios = { estado: 'Fallida', error: String(e.message || 'La pasarela rechazó el reembolso').slice(0, 300) };
+      const codigo = e.detalle?.problema || e.detalle?.merchant_message || e.detalle?.user_message || null;
+      if (codigo === 'CAPTURE_FULLY_REFUNDED') {
+        // Ya estaba devuelto (por ejemplo, desde el panel de PayPal): no hay nada que reintentar
+        cambios = { estado: 'Devuelta', referencia_devolucion: 'Ya estaba devuelto en PayPal', error: null,
+          procesada_en: new Date().toISOString(), procesada_por: usuarioId };
+      } else {
+        const texto = `${e.message || 'La pasarela rechazó el reembolso'}${codigo ? ` [${codigo}]` : ''}` +
+          `${e.detalle?.debug_id ? ` (debug_id ${e.detalle.debug_id})` : ''}`;
+        cambios = { estado: 'Fallida', error: texto.slice(0, 300) };
+      }
     }
-    const { error } = await supabase.from('devoluciones').update(cambios).eq('id', d.id).eq('estado', d.estado || 'Pendiente');
+    // Pendiente o Fallida (un reintento parte de Fallida): nunca se pisa una Devuelta
+    const { error } = await supabase.from('devoluciones').update(cambios).eq('id', d.id).in('estado', ['Pendiente', 'Fallida']);
     if (error) console.error(`Devolución ${d.id}: no se pudo anotar el resultado.`, error.message);
     resultado.push({ ...d, ...cambios });
   }

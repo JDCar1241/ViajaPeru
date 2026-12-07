@@ -79,6 +79,17 @@ function mensajeUsuario(problema) {
   if (problema === 'ORDER_NOT_APPROVED') return 'Aún no aprobaste el pago en la ventana de PayPal.';
   if (problema === 'ORDER_ALREADY_CAPTURED') return 'Este pago de PayPal ya fue procesado.';
   if (problema === 'PAYER_ACTION_REQUIRED') return 'PayPal necesita que completes un paso más en su ventana.';
+  // Reembolsos (POST /v2/payments/captures/{id}/refund)
+  if (problema === 'REFUND_AMOUNT_EXCEEDED') return 'PayPal: el monto a devolver es mayor que lo cobrado en esa captura.';
+  if (problema === 'CAPTURE_FULLY_REFUNDED') return 'PayPal: ese pago ya estaba devuelto por completo.';
+  if (problema === 'TRANSACTION_REFUSED' || problema === 'INSUFFICIENT_FUNDS') {
+    return 'PayPal rechazó el reembolso (fondos insuficientes o pago aún retenido en la cuenta de PayPal).';
+  }
+  if (problema === 'REFUND_TIME_LIMIT_EXCEEDED') return 'PayPal: pasó el plazo para devolver ese pago.';
+  if (problema === 'PERMISSION_DENIED' || problema === 'NOT_AUTHORIZED') return 'PayPal: la app no tiene permiso para hacer reembolsos.';
+  if (problema === 'RESOURCE_NOT_FOUND' || problema === 'INVALID_RESOURCE_ID') {
+    return 'PayPal no encontró ese pago (¿se cobró en otro entorno: sandbox o live?).';
+  }
   return 'PayPal no pudo procesar el pago.';
 }
 
