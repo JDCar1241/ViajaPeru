@@ -13,7 +13,7 @@ import { useMonedaVista, precioVista } from '../../servicios/moneda-vista.js';
 const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Lima' }); // YYYY-MM-DD
 
 const POR_PAGINA = 9; // se envía como limit; offset = (pagina - 1) * limit
-const INICIAL = { lugar: '', fecha_desde: '', fecha_hasta: '', orden: 'costo|asc' };
+const INICIAL = { lugar: '', fecha_desde: '', fecha_hasta: '', orden: 'fecha|asc' }; // por defecto: la próxima salida primero (como la portada)
 
 // TARJETA de un paquete: foto (o recuadro celeste "Sin foto"), nombre, cupos en azul, precio y "Ver detalle".
 // El precio se ve en la moneda del selector "S/ | US$"; si se convirtió, debajo va el precio original en gris.
@@ -95,6 +95,7 @@ export default function Catalogo() {
         </label>
         <label className="fld">Ordenar por
           <select name="orden" value={borrador.orden} onChange={cambiar}>
+            <option value="fecha|asc">Próxima salida</option>
             <option value="costo|asc">Precio (menor a mayor)</option>
             <option value="costo|desc">Precio (mayor a menor)</option>
             <option value="capacidad|desc">Mayor capacidad</option>
@@ -129,7 +130,7 @@ export default function Catalogo() {
         {/* Cuadrícula de tarjetas y, debajo, "Anterior · Página N · Siguiente" */}
         {!error && lista && lista.length > 0 && (
           <>
-            <div className="grid">{lista.map(p => <Tarjeta key={p.id} p={p} vista={vista} tc={tc} />)}</div>
+            <div className="grid">{lista.map(p => <Tarjeta key={p.id} p={p} vista={vista} tc={tc} conFecha />)}</div>
             <nav className="paginacion" aria-label="Paginación">
               <button className="btn sec" disabled={pagina === 1} onClick={() => setPagina(pagina - 1)}>Anterior</button>
               <span>Página {pagina}</span>

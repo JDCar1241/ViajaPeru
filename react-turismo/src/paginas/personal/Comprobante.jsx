@@ -128,6 +128,8 @@ export default function Comprobante({ id }) {
     }
     if (tipo === 'factura') {
       if (!RE_RUC.test(fac.ruc.trim())) n.ruc = 'El RUC tiene 11 dígitos y empieza con 10, 15, 16, 17 o 20.';
+      else if (busqRuc.estado === 'baja') n.ruc = busqRuc.msg;
+      else if (!['ok', 'vacio'].includes(busqRuc.estado)) n.ruc = 'Busca el RUC: la razón social y la dirección se toman de SUNAT.';
       if (!fac.razon.trim()) n.razon = 'Escribe la razón social.';
       if (!fac.direccion.trim()) n.direccion = 'Escribe la dirección.';
     }
@@ -156,12 +158,15 @@ export default function Comprobante({ id }) {
   const setF = (k) => (e) => setFac({ ...fac, [k]: e.target.value });
 
   // Al cambiar el RUC solo se aceptan dígitos y se limpia el mensaje de la búsqueda anterior
+  // (si los datos venían de SUNAT, se borran: son de otro RUC)
   const cambiarRuc = (e) => {
+    const deSunat = busqRuc.estado === 'ok' || busqRuc.estado === 'baja';
     setBusqRuc({ estado: 'idle', msg: '' });
-    setFac({ ...fac, ruc: e.target.value.replace(/\D/g, '').slice(0, 11) });
+    setFac({ ruc: e.target.value.replace(/\D/g, '').slice(0, 11), razon: deSunat ? '' : fac.razon, direccion: deSunat ? '' : fac.direccion });
   };
 
-  // Botón "Buscar RUC": completa razón social y dirección con SUNAT
+  // Botón "Buscar RUC": completa razón social y dirección con SUNAT. Esos datos NO se editan (son los oficiales);
+  // solo si SUNAT no encuentra el RUC o no responde se escriben a mano. Un RUC que no está ACTIVO no recibe factura.
   async function buscarRuc() {
     const ruc = fac.ruc.trim();
     if (!RE_RUC.test(ruc)) return setBusqRuc({ estado: 'error', msg: 'Escribe un RUC de 11 dígitos para buscar.' });
@@ -169,13 +174,16 @@ export default function Comprobante({ id }) {
     try {
       const d = await pedir('/consultas/ruc/' + ruc);
       if (!d?.encontrado) {
-        return setBusqRuc({ estado: 'vacio', msg: 'No encontramos este RUC en la consulta. Ingresa los datos a mano.' });
+        return setBusqRuc({ estado: 'vacio', msg: 'No encontramos este RUC en SUNAT. Revisa el número o ingresa los datos a mano.' });
       }
-      setFac((f) => ({ ...f, razon: d.razon_social, direccion: d.direccion }));
+      setFac((f) => ({ ...f, razon: d.razon_social, direccion: d.direccion || '' }));
       setErr({});
+      if (d.estado && d.estado !== 'ACTIVO') {
+        return setBusqRuc({ estado: 'baja', msg: `Este RUC figura en SUNAT como ${d.estado}: no se le puede emitir factura. Emite boleta o pide otro RUC.` });
+      }
       setBusqRuc(d.activo
-        ? { estado: 'ok', msg: 'Datos encontrados. Revísalos y corrígelos si hace falta.' }
-        : { estado: 'aviso', msg: `Ojo: este RUC figura como ${d.estado} y ${d.condicion}. Confirma con el cliente antes de emitir la factura.` });
+        ? { estado: 'ok', msg: 'Datos de SUNAT.' }
+        : { estado: 'ok', msg: `Datos de SUNAT. Ojo: figura como ${d.condicion}; confirma con el cliente.` });
     } catch {
       setBusqRuc({ estado: 'vacio', msg: 'No pudimos hacer la consulta. Ingresa los datos a mano.' });
     }
@@ -231,11 +239,15 @@ export default function Comprobante({ id }) {
                   {err.ruc && <span className="cb-error" role="alert">{err.ruc}</span>}
                 </label>
                 <label className="fld lg">Razón social
-                  <input value={fac.razon} onChange={setF('razon')} aria-invalid={!!err.razon} />
+                  <input value={fac.razon} onChange={setF('razon')} aria-invalid={!!err.razon}
+                    readOnly={busqRuc.estado === 'ok' || busqRuc.estado === 'baja'} disabled={busqRuc.estado === 'idle' || busqRuc.estado === 'buscando'}
+                    placeholder={busqRuc.estado === 'idle' ? 'Se completa al buscar el RUC' : ''} />
                   {err.razon && <span className="cb-error" role="alert">{err.razon}</span>}
                 </label>
                 <label className="fld lg">Dirección fiscal
-                  <input value={fac.direccion} onChange={setF('direccion')} aria-invalid={!!err.direccion} />
+                  <input value={fac.direccion} onChange={setF('direccion')} aria-invalid={!!err.direccion}
+                    readOnly={(busqRuc.estado === 'ok' && !!fac.direccion) || busqRuc.estado === 'baja'} disabled={busqRuc.estado === 'idle' || busqRuc.estado === 'buscando'}
+                    placeholder={busqRuc.estado === 'idle' ? 'Se completa al buscar el RUC' : ''} />
                   {err.direccion && <span className="cb-error" role="alert">{err.direccion}</span>}
                 </label>
               </div>
@@ -245,7 +257,7 @@ export default function Comprobante({ id }) {
                 </button>
               </p>
               {busqRuc.msg && (
-                <p className={busqRuc.estado === 'aviso' || busqRuc.estado === 'error' ? 'cb-error' : 'muted'} role="status">{busqRuc.msg}</p>
+                <p className={busqRuc.estado === 'baja' || busqRuc.estado === 'error' ? 'cb-error' : 'muted'} role="status">{busqRuc.msg}</p>
               )}
             </>
           )}

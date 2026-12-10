@@ -10,7 +10,7 @@ import { useEmpresa } from '../../servicios/empresa.js';
 import { Tarjeta } from './Catalogo.jsx';
 
 // "Próximas salidas": los paquetes con la salida más cercana (datos reales del catálogo, nunca una lista fija)
-const MAX_PROXIMAS = 6;
+const MAX_PROXIMAS = 3;
 
 // "Cómo reservar": tres pasos [título, texto]
 const PASOS = [
@@ -69,9 +69,6 @@ export default function Inicio() {
           <button className="btn" type="submit">Buscar paquetes</button>
         </form>
 
-        {/* "Próximas salidas": los paquetes que salen más pronto (se oculta si no hay ninguno) */}
-        <ProximasSalidas />
-
         {/* "Cómo reservar": tres pasos con una línea azul encima, y el punto de partida de todos los tours */}
         <section className="sec">
           <h2 className="h2">Cómo reservar</h2>
@@ -82,6 +79,9 @@ export default function Inicio() {
           </div>
           <PuntoDePartida />
         </section>
+
+        {/* "Próximas salidas": los paquetes que salen más pronto (se oculta si no hay ninguno) */}
+        <ProximasSalidas />
 
         {/* Franja AZUL final: "¿Listo para elegir tu salida?" y botón blanco "Ver todos los paquetes" */}
         <section className="cta">
@@ -94,14 +94,14 @@ export default function Inicio() {
 }
 
 // PRÓXIMAS SALIDAS: pide los paquetes a la venta y muestra los de salida más cercana, con su fecha.
-// El catálogo no ordena por fecha: se piden hasta 50 y se ordenan aquí por "proxima_salida".
+// El catálogo ya los da por próxima salida (39-catalogo-orden-fecha.sql); igual se ordenan aquí por si falta ese SQL.
 function ProximasSalidas() {
   const [lista, setLista] = useState(null); // null = cargando, [] = no hay (la sección no se muestra)
   const { vista, tc } = useMonedaVista();
 
   useEffect(() => {
     const ctrl = new AbortController();
-    listarPaquetes({ ordenar_por: 'costo', orden: 'asc', limit: 50, offset: 0 }, ctrl.signal)
+    listarPaquetes({ ordenar_por: 'fecha', orden: 'asc', limit: 50, offset: 0 }, ctrl.signal)
       .then((d) => setLista(
         (d || [])
           .filter((p) => p.proxima_salida && p.cupos_disponibles > 0)

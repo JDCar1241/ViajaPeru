@@ -78,6 +78,26 @@ export async function consultarRuc(numero) {
   };
 }
 
+// FACTURA: la razón social y la dirección fiscal se toman de SUNAT, no de lo que se escribe (caja, emisión manual y
+// pago online del cliente). Recibe el comprador ya validado (validarComprador) y devuelve { comprador } o { error }:
+//   * RUC encontrado y ACTIVO   -> razón social y dirección de SUNAT (la dirección escrita solo si SUNAT no trae una)
+//   * RUC encontrado y no ACTIVO (baja, suspensión) -> error: no se emite factura
+//   * RUC no encontrado o SUNAT no responde -> se usan los datos escritos (no se bloquea la venta por la consulta)
+export async function facturaConSunat(comprador) {
+  let d = null;
+  try {
+    d = await consultarRuc(comprador.numero_documento);
+  } catch (e) {
+    if (!(e instanceof ErrorServicio)) throw e;
+    console.error('Consulta de RUC falló; se usan los datos escritos:', e.message);
+  }
+  if (!d?.encontrado) return { comprador };
+  if (d.estado && d.estado !== 'ACTIVO') {
+    return { error: `Este RUC figura en SUNAT como ${d.estado}: no se le puede emitir factura. Emite boleta o pide otro RUC.` };
+  }
+  return { comprador: { ...comprador, nombre: d.razon_social, direccion: d.direccion || comprador.direccion } };
+}
+
 // GET /api/consultas/ruc/:numero
 router.get('/ruc/:numero', limitar, async (req, res, next) => {
   try {

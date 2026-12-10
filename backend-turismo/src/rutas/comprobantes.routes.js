@@ -5,6 +5,7 @@ import { requiereSesion, fallo } from '../middlewares/auth.middleware.js';
 import { generarPdf, numeroCompleto } from '../servicios/comprobante.pdf.js';
 import { enviarYConfirmar, enviarComprobantePorCorreo } from '../servicios/comprobante-digital.js';
 import { ROLES_CAJA as ROLES, idValido, txt, DOCUMENTOS, esCorreo } from '../utils/comunes.js';
+import { facturaConSunat } from './consultas.routes.js';
 
 // Se monta en /api: define /reservas/:id/comprobante y /comprobantes/:id/pdf
 const router = Router();
@@ -43,6 +44,12 @@ router.post('/reservas/:id/comprobante', requiereSesion(ROLES), async (req, res,
     if (!['Boleta', 'Factura'].includes(tipo)) return fallo(res, 400, 'El tipo de comprobante no es válido.');
     const v = validarComprador(tipo, req.body?.comprador);
     if (v.error) return fallo(res, 400, v.error);
+    // Factura: razón social y dirección fiscal de SUNAT (facturaConSunat)
+    if (tipo === 'Factura') {
+      const f = await facturaConSunat(v.comprador);
+      if (f.error) return fallo(res, 400, f.error);
+      v.comprador = f.comprador;
+    }
 
     const { data, error } = await supabase.rpc('emitir_comprobante', {
       p_reserva_id: id, p_tipo: tipo, p_comprador: v.comprador, p_emitido_por: req.usuario.id,

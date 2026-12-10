@@ -1,7 +1,7 @@
 import { esFechaISO } from '../utils/comunes.js';
 
 // Validación de los query params de GET /api/paquetes (acordados en TUR-75)
-const ORDENAR_POR = ['costo', 'capacidad'];
+const ORDENAR_POR = ['fecha', 'costo', 'capacidad']; // fecha = próxima salida (supabase/39-catalogo-orden-fecha.sql)
 const ORDEN = ['asc', 'desc'];
 const LIMIT_DEFECTO = 10;
 const LIMIT_MAX = 50;
@@ -16,7 +16,7 @@ export function validarListado(q) {
   const lugar = typeof q.lugar === 'string' ? q.lugar.trim() : '';
   const desde = q.fecha_desde || null;
   const hasta = q.fecha_hasta || null;
-  const ordenar_por = q.ordenar_por || 'costo';
+  const ordenar_por = q.ordenar_por || 'fecha';
   const orden = q.orden || 'asc';
   const limit = entero(q.limit, LIMIT_DEFECTO);
   const offset = entero(q.offset, 0);

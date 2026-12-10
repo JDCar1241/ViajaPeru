@@ -1,11 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import './cobros.css';
 import './comprobante.css';
 import { pedir } from '../../servicios/api.js';
 import { useSesion } from '../../servicios/auth.js';
-import { soles, cent, esUsd, totalReservaDetalle, dolaresFmt } from '../../utils/moneda.js';
-import { esCorreo } from '../../utils/validaciones.js';
-import { pedirTokenTarjeta, PAGO_USD } from '../../servicios/culqi-front.js';
+import { soles, cent, esUsd, totalReservaDetalle } from '../../utils/moneda.js';
 
 const ROLES = ['Recepcionista', 'Administrador'];
 // =====================================================================================
@@ -16,29 +14,29 @@ const ROLES = ['Recepcionista', 'Administrador'];
 // Al terminar se muestra la pantalla "VP-000015 está pagada" con el vuelto en grande.
 // =====================================================================================
 
-// Medios de cobro en caja: efectivo y tarjeta (por Culqi). Yape/Plin a un número personal se retiraron.
-const METODOS = [['Efectivo', 'Efectivo'], ['Tarjeta', 'Tarjeta']];
+// Medios de cobro en caja: efectivo y tarjeta. La tarjeta se cobra en el POS físico de la agencia (Niubiz, Izipay...):
+// aquí NO se piden datos de la tarjeta, solo el n.º de operación del voucher. Yape/Plin a un número personal se retiraron.
+const METODOS = [['Efectivo', 'Efectivo'], ['Tarjeta', 'Tarjeta (POS)']];
+const RE_VOUCHER = /^[A-Za-z0-9-]{4,20}$/;
+const RE_RUC = /^(10|15|16|17|20)\d{9}$/; // 11 dígitos; 10 = persona natural, 20 = empresa
 
-const nueva = (monto = '') => ({ metodo: 'Efectivo', monto, recibido: '', moneda: 'PEN' });
+const nueva = (monto = '') => ({ metodo: 'Efectivo', monto, recibido: '', referencia: '' });
 const fecha = (v) => new Date(v).toLocaleDateString('es-PE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Lima' });
-// Dólares a partir de céntimos de dólar
-const dolares = (c) => dolaresFmt(c / 100); // "US$ 93.33" desde céntimos
 
 export default function Cobrar({ id }) {
   const sesion = useSesion();
   const [r, setR] = useState(null);
   const [carga, setCarga] = useState('cargando');
   const [lineas, setLineas] = useState([]);
-  const [correo, setCorreo] = useState('');
-  const [tc, setTc] = useState(null); // soles por 1 dólar (lo guarda el Backend)
   const [fallo, setFallo] = useState('');
   const [enviando, setEnviando] = useState(false);
-  const [esperandoTarjeta, setEsperandoTarjeta] = useState(false);
   const [recibo, setRecibo] = useState(null);
   // Comprobante que se emite y envía solo al registrar el pago (HU-007)
   const [tipoComp, setTipoComp] = useState('Boleta'); // Boleta (a nombre del titular) | Factura
   const [fac, setFac] = useState({ ruc: '', razon: '', direccion: '' });
-  const intento = useRef(0); // identifica el intento de cobro vigente (para poder cancelar)
+  // Consulta del RUC en SUNAT: idle | buscando | ok (datos de SUNAT, bloqueados) | manual (no se encontró / no respondió)
+  //   | baja (no ACTIVO: no se emite factura)
+  const [sunat, setSunat] = useState({ estado: 'idle', msg: '' });
 
   const cargar = () => {
     setCarga('cargando');
@@ -46,18 +44,33 @@ export default function Cobrar({ id }) {
       .then((d) => {
         setR(d);
         setLineas([nueva(Number(d.total).toFixed(2))]);
-        setCorreo(d.cliente?.correo || '');
         setCarga('listo');
       })
       .catch(() => setCarga('error'));
   };
   useEffect(() => { if (!sesion) { window.location.hash = '#/login'; return; } cargar(); }, [id, sesion]);
 
-  // Tipo de cambio: solo si los cobros en dólares están activos (hoy no: se cobra en soles)
+  // Al completar los 11 dígitos del RUC se consulta SUNAT: razón social y dirección fiscal se llenan solas
   useEffect(() => {
-    if (!sesion || !PAGO_USD) return;
-    pedir('/reservas/tipo-cambio').then((d) => setTc(Number(d.usd) || null)).catch(() => setTc(null));
-  }, [sesion]);
+    const ruc = fac.ruc.trim();
+    if (tipoComp !== 'Factura' || !RE_RUC.test(ruc)) return;
+    let vivo = true;
+    setSunat({ estado: 'buscando', msg: '' });
+    pedir('/consultas/ruc/' + ruc)
+      .then((d) => {
+        if (!vivo) return;
+        if (!d?.encontrado) return setSunat({ estado: 'manual', msg: 'No encontramos este RUC en SUNAT. Revisa el número o escribe los datos a mano.' });
+        setFac((f) => (f.ruc.trim() === ruc ? { ...f, razon: d.razon_social, direccion: d.direccion || '' } : f));
+        if (d.estado && d.estado !== 'ACTIVO') {
+          return setSunat({ estado: 'baja', msg: `Este RUC figura en SUNAT como ${d.estado}: no se le puede emitir factura. Emite boleta o pide otro RUC.` });
+        }
+        setSunat(d.activo
+          ? { estado: 'ok', msg: 'Datos de SUNAT.' }
+          : { estado: 'ok', msg: `Datos de SUNAT. Ojo: figura como ${d.condicion}; confirma los datos con el cliente.` });
+      })
+      .catch(() => { if (vivo) setSunat({ estado: 'manual', msg: 'No pudimos consultar SUNAT. Escribe la razón social y la dirección a mano.' }); });
+    return () => { vivo = false; };
+  }, [fac.ruc, tipoComp]);
 
   if (!sesion) return null;
   // Otro rol / cargando / error al cargar
@@ -72,13 +85,6 @@ export default function Cobrar({ id }) {
       <p className="pill">Pago registrado</p>
       <h1>{r.codigo} está pagada</h1>
       <p className="muted">Se cobraron {soles(recibo.total / 100)} a {r.cliente.nombres} {r.cliente.apellidos}.</p>
-      {recibo.tarjeta && (
-        <p className="muted">
-          Tarjeta: {recibo.tarjeta.moneda === 'USD'
-            ? `${dolares(Math.round(recibo.tarjeta.monto * 100))} (tipo de cambio S/ ${Number(recibo.tarjeta.tipo_cambio).toFixed(2)} por US$ 1)`
-            : soles(recibo.tarjeta.monto)}.
-        </p>
-      )}
       {recibo.vuelto > 0 && <div className="cb-vuelto-grande"><small>Entrega de vuelto</small>{soles(recibo.vuelto / 100)}</div>}
       {recibo.comprobante ? (
         <p className={'aviso ' + (recibo.comprobante.correo_enviado ? 'aviso--ok' : '')} style={{ margin: '24px 0' }}>
@@ -111,88 +117,58 @@ export default function Cobrar({ id }) {
   const falta = total - pagado;
   const vueltoDe = (l) => (l.metodo === 'Efectivo' && l.recibido !== '' ? Math.max(0, cent(l.recibido) - cent(l.monto)) : 0);
   const vuelto = lineas.reduce((s, l) => s + vueltoDe(l), 0);
-  const lineaTarjeta = lineas.find((l) => l.metodo === 'Tarjeta');
-  const tarjetasMultiples = lineas.filter((l) => l.metodo === 'Tarjeta').length > 1;
-  // Paquete en dólares: su tipo de cambio fijado al reservar; si se paga todo con tarjeta en USD,
-  // exactamente su precio en dólares (igual que el Backend, utils/moneda.js)
   const reservaUsd = esUsd(r);
-  const tcReserva = reservaUsd ? Number(r.tipo_cambio) : tc;
-  const usdCent = (soloCent) => (reservaUsd && soloCent === total
-    ? Math.round(Number(r.total_moneda) * 100)
-    : Math.round(soloCent / tcReserva)); // céntimos de sol -> céntimos de dólar
 
   const errLinea = (l) => {
     if (cent(l.monto) <= 0) return 'Escribe un monto mayor a 0.';
     if (l.metodo === 'Efectivo' && l.recibido !== '' && cent(l.recibido) < cent(l.monto)) return 'El efectivo recibido no cubre el monto.';
-    if (l.metodo === 'Tarjeta' && tarjetasMultiples) return 'Solo se admite un pago con tarjeta por operación.';
-    if (l.metodo === 'Tarjeta' && l.moneda === 'USD') {
-      if (!tcReserva) return 'No hay tipo de cambio configurado: cobra en soles.';
-      if (usdCent(cent(l.monto)) <= 0) return 'El monto en dólares es demasiado pequeño.';
-    }
+    if (l.metodo === 'Tarjeta' && !RE_VOUCHER.test(l.referencia.trim())) return 'Escribe el n.º de operación del voucher del POS (de 4 a 20 letras o números).';
     return '';
   };
+  const datosSunat = sunat.estado === 'ok'; // razón social y dirección vienen de SUNAT: no se editan
   const errFactura = tipoComp !== 'Factura' ? {} : {
-    ...(!/^\d{11}$/.test(fac.ruc.trim()) ? { ruc: 'El RUC debe tener 11 dígitos.' } : {}),
+    ...(!RE_RUC.test(fac.ruc.trim()) ? { ruc: 'El RUC tiene 11 dígitos y empieza con 10, 15, 16, 17 o 20.' } : {}),
+    ...(sunat.estado === 'baja' ? { ruc: sunat.msg } : {}),
+    ...(sunat.estado === 'buscando' ? { ruc: 'Consultando SUNAT…' } : {}),
     ...(!fac.razon.trim() ? { razon: 'Escribe la razón social.' } : {}),
     ...(!fac.direccion.trim() ? { direccion: 'Escribe la dirección fiscal.' } : {}),
   };
-  const valido = falta === 0 && lineas.every((l) => !errLinea(l)) && (!lineaTarjeta || esCorreo(correo))
-    && Object.keys(errFactura).length === 0;
+  const valido = falta === 0 && lineas.every((l) => !errLinea(l)) && Object.keys(errFactura).length === 0;
   const setL = (i, k) => (e) => setLineas(lineas.map((l, j) => (j === i ? { ...l, [k]: e.target.value } : l)));
 
-  // Botón blanco "Registrar pago" de la franja azul (abre la ventana de la tarjeta si hay una línea con tarjeta)
+  // Botón blanco "Registrar pago" de la franja azul: registra el pago (la tarjeta ya se cobró en el POS)
   async function cobrar() {
     setFallo('');
-    const miIntento = ++intento.current;
+    setEnviando(true);
     try {
-      // 1) Si hay tarjeta, primero se obtiene el token con el formulario de Culqi
-      let token;
-      if (lineaTarjeta) {
-        setEsperandoTarjeta(true);
-        let montoTarjeta = cent(lineaTarjeta.monto);
-        if (lineaTarjeta.moneda === 'USD' && reservaUsd) {
-          montoTarjeta = usdCent(montoTarjeta); // tipo de cambio fijo de la reserva
-        } else if (lineaTarjeta.moneda === 'USD') {
-          // Se vuelve a leer el tipo de cambio justo antes de cobrar, por si cambió
-          const t = await pedir('/reservas/tipo-cambio');
-          setTc(Number(t.usd));
-          montoTarjeta = Math.round(montoTarjeta / Number(t.usd));
-        }
-        token = await pedirTokenTarjeta({ centimos: montoTarjeta, email: correo.trim(), moneda: lineaTarjeta.moneda });
-        if (miIntento !== intento.current) return; // el recepcionista canceló mientras tanto
-        setEsperandoTarjeta(false);
-      }
-
-      // 2) Se envía todo al backend (él convierte a dólares si hace falta, crea el cargo y registra el pago)
-      setEnviando(true);
-      const resp = await pedir('/reservas/' + id + '/pagos', {
+      await pedir('/reservas/' + id + '/pagos', {
         method: 'POST',
         body: JSON.stringify({
-          email: lineaTarjeta ? correo.trim() : undefined,
           comprobante: tipoComp === 'Factura'
             ? { tipo: 'Factura', comprador: { tipo_documento: 'RUC', numero_documento: fac.ruc.trim(), nombre: fac.razon.trim(), direccion: fac.direccion.trim() } }
             : { tipo: 'Boleta' },
           pagos: lineas.map((l) => ({
             metodo: l.metodo,
-            monto: cent(l.monto) / 100, // siempre en soles: es lo que se aplica a la reserva
+            monto: cent(l.monto) / 100,
             recibido: l.metodo === 'Efectivo' && l.recibido !== '' ? cent(l.recibido) / 100 : undefined,
-            token: l === lineaTarjeta ? token : undefined,
-            moneda: l.metodo === 'Tarjeta' ? l.moneda : undefined,
+            referencia: l.metodo === 'Tarjeta' ? l.referencia.trim() : undefined,
           })),
         }),
-      });
-      setRecibo({ total, vuelto, tarjeta: resp?.tarjeta, comprobante: resp?.comprobante || null });
+      }).then((resp) => setRecibo({ total, vuelto, comprobante: resp?.comprobante || null }));
     } catch (ex) {
-      if (miIntento !== intento.current) return;
       setFallo(ex.message || 'No pudimos registrar el pago.');
-      if (ex.estado === 409) cargar();
+      if (ex.estado === 409 && /pendiente|venció/i.test(ex.message || '')) cargar();
     } finally {
-      if (miIntento === intento.current) { setEnviando(false); setEsperandoTarjeta(false); }
+      setEnviando(false);
     }
   }
 
-  // Si cerró el formulario de Culqi sin pagar, el botón se libera para volver a intentar
-  const cancelarTarjeta = () => { intento.current++; setEsperandoTarjeta(false); setEnviando(false); };
+  // Al cambiar el RUC solo se aceptan dígitos; los datos de SUNAT del RUC anterior se borran
+  const cambiarRuc = (e) => {
+    const ruc = e.target.value.replace(/\D/g, '').slice(0, 11);
+    setSunat({ estado: 'idle', msg: '' });
+    setFac({ ruc, razon: datosSunat ? '' : fac.razon, direccion: datosSunat ? '' : fac.direccion });
+  };
 
   return (
     <main>
@@ -221,36 +197,18 @@ export default function Cobrar({ id }) {
                     </label>
                   )}
                   {l.metodo === 'Tarjeta' && (
-                    <>
-                      {PAGO_USD && (
-                      <label className="fld">Moneda de la tarjeta
-                        <select value={l.moneda} onChange={setL(i, 'moneda')}>
-                          <option value="PEN">Soles (S/)</option>
-                          <option value="USD" disabled={!tcReserva}>Dólares (US$)</option>
-                        </select>
-                      </label>
-                      )}
-                      <p className="muted">
-                        {l.moneda === 'USD' && tcReserva
-                          ? `Se cobrarán ${dolares(usdCent(cent(l.monto)))} (tipo de cambio: S/ ${tcReserva.toFixed(2)} por US$ 1). Se pedirá la tarjeta al registrar el pago.`
-                          : 'Se pedirá la tarjeta al registrar el pago.'}
-                      </p>
-                    </>
+                    <label className="fld">N.º de operación (voucher)
+                      <input value={l.referencia} maxLength={20} onChange={setL(i, 'referencia')} placeholder="Ej. 004512" autoComplete="off" />
+                    </label>
                   )}
                 </div>
+                {l.metodo === 'Tarjeta' && <p className="muted" style={{ margin: 0 }}>Cobra {cent(l.monto) > 0 ? soles(cent(l.monto) / 100) : 'el monto'} en el POS y copia aquí el n.º de operación del voucher.</p>}
                 {vl > 0 && <p className="cb-vuelto">Vuelto: {soles(vl / 100)}</p>}
                 {err && <p className="cb-error" role="alert">{err}</p>}
                 {lineas.length > 1 && <button type="button" className="btn sec sm" onClick={() => setLineas(lineas.filter((_, j) => j !== i))}>Quitar</button>}
               </div>
             );
           })}
-
-          {/* Casilla "Correo del cliente" (obligatoria si se paga con tarjeta) */}
-          {lineaTarjeta && (
-            <label className="fld">Correo del cliente (obligatorio para tarjeta)
-              <input type="email" value={correo} onChange={(e) => setCorreo(e.target.value)} placeholder="cliente@correo.com" />
-            </label>
-          )}
 
           {/* Botón blanco "Agregar otro método" (pagar con varios medios) */}
           <button type="button" className="btn sec" disabled={falta <= 0} onClick={() => setLineas([...lineas, nueva((falta / 100).toFixed(2))])}>Agregar otro método</button>
@@ -273,18 +231,23 @@ export default function Cobrar({ id }) {
               </label>
             ))}
           </fieldset>
-          {/* Con factura: casillas RUC, Razón social y Dirección fiscal */}
+          {/* Con factura: RUC (se consulta en SUNAT al completar 11 dígitos), Razón social y Dirección fiscal.
+              Si SUNAT los devuelve, quedan bloqueados; si no responde o no lo encuentra, se escriben a mano. */}
           {tipoComp === 'Factura' && (
             <div className="cp-campos">
               <label className="fld">RUC
-                <input inputMode="numeric" maxLength={11} value={fac.ruc} onChange={(e) => setFac({ ...fac, ruc: e.target.value.replace(/\D/g, '') })} placeholder="20123456789" />
-                {fac.ruc && errFactura.ruc && <span className="cb-error">{errFactura.ruc}</span>}
+                <input inputMode="numeric" maxLength={11} value={fac.ruc} onChange={cambiarRuc} placeholder="20123456789" aria-invalid={!!(fac.ruc && errFactura.ruc)} />
+                {sunat.estado === 'buscando' && <span className="muted">Consultando SUNAT…</span>}
+                {sunat.estado === 'baja' && <span className="cb-error" role="alert">{sunat.msg}</span>}
+                {sunat.estado === 'ok' && <span className="estado estado--ok">{sunat.msg}</span>}
+                {sunat.estado === 'manual' && <span className="muted">{sunat.msg}</span>}
+                {fac.ruc.length === 11 && !RE_RUC.test(fac.ruc) && <span className="cb-error">{errFactura.ruc}</span>}
               </label>
               <label className="fld lg">Razón social
-                <input maxLength={200} value={fac.razon} onChange={(e) => setFac({ ...fac, razon: e.target.value })} />
+                <input maxLength={200} value={fac.razon} readOnly={datosSunat} disabled={sunat.estado === 'idle' || sunat.estado === 'buscando'} onChange={(e) => setFac({ ...fac, razon: e.target.value })} placeholder={sunat.estado === 'idle' ? 'Se completa con el RUC' : ''} />
               </label>
               <label className="fld lg">Dirección fiscal
-                <input maxLength={250} value={fac.direccion} onChange={(e) => setFac({ ...fac, direccion: e.target.value })} />
+                <input maxLength={250} value={fac.direccion} readOnly={datosSunat && !!fac.direccion} disabled={sunat.estado === 'idle' || sunat.estado === 'buscando'} onChange={(e) => setFac({ ...fac, direccion: e.target.value })} placeholder={sunat.estado === 'idle' ? 'Se completa con el RUC' : ''} />
               </label>
             </div>
           )}
@@ -304,7 +267,7 @@ export default function Cobrar({ id }) {
       </div>
 
       {/* FRANJA AZUL OSCURO pegada abajo: Total · Cobrado · Falta (amarillo "Completo" / rosado si te pasas) · Vuelto,
-          error en rosado y botón blanco "Registrar pago" ("Esperando la tarjeta…" + "Cancelar") */}
+          error en rosado y botón blanco "Registrar pago" */}
       <div className="cb-resumen" aria-live="polite">
         <dl>
           <div><dt>Total</dt><dd>{soles(total / 100)}{reservaUsd && <small> · paquete en dólares: {totalReservaDetalle(r)}</small>}</dd></div>
@@ -314,10 +277,9 @@ export default function Cobrar({ id }) {
         </dl>
         <div>
           {fallo && <p className="cb-error cb-error--claro" role="alert">{fallo}</p>}
-          <button className="btn claro" disabled={!valido || enviando || esperandoTarjeta} onClick={cobrar}>
-            {enviando ? 'Registrando…' : esperandoTarjeta ? 'Esperando la tarjeta…' : 'Registrar pago'}
+          <button className="btn claro" disabled={!valido || enviando} onClick={cobrar}>
+            {enviando ? 'Registrando…' : 'Registrar pago'}
           </button>
-          {esperandoTarjeta && <button type="button" className="btn sec sm" onClick={cancelarTarjeta}>Cancelar</button>}
         </div>
       </div>
     </main>

@@ -339,12 +339,15 @@ export default function MiReserva() {
   function errorFactura() {
     if (tipoComp !== 'Factura') return '';
     if (!RE_RUC.test(fac.ruc.trim())) return 'Para la factura, el RUC debe tener 11 dígitos y empezar con 10, 15, 16, 17 o 20.';
+    if (busqRuc.estado === 'baja') return busqRuc.msg;
+    if (!['ok', 'vacio'].includes(busqRuc.estado)) return 'Para la factura, pulsa "Buscar RUC": la razón social y la dirección se toman de SUNAT.';
     if (!fac.razon.trim()) return 'Para la factura, escribe la razón social.';
     if (!fac.direccion.trim()) return 'Para la factura, escribe la dirección fiscal.';
     return '';
   }
 
-  // Botón "Buscar RUC" de la factura: completa "Razón social" y "Dirección fiscal" con SUNAT
+  // Botón "Buscar RUC" de la factura: completa "Razón social" y "Dirección fiscal" con SUNAT. Esos datos no se editan;
+  // solo si SUNAT no encuentra el RUC o no responde se escriben a mano. Un RUC que no está ACTIVO no recibe factura.
   async function buscarRuc() {
     const ruc = fac.ruc.trim();
     if (!RE_RUC.test(ruc)) {
@@ -355,15 +358,20 @@ export default function MiReserva() {
     try {
       const d = await pedir('/portal-cliente/ruc/' + ruc);
       if (!d?.encontrado) {
-        setBusqRuc({ estado: 'vacio', msg: 'No encontramos este RUC. Escribe los datos a mano.' });
+        setBusqRuc({ estado: 'vacio', msg: 'No encontramos este RUC en SUNAT. Revisa el número o escribe los datos a mano.' });
         return;
       }
-      setFac((f) => ({ ...f, razon: d.razon_social, direccion: d.direccion || f.direccion }));
+      setFac((f) => ({ ...f, razon: d.razon_social, direccion: d.direccion || '' }));
+      if (d.estado && d.estado !== 'ACTIVO') {
+        setBusqRuc({ estado: 'baja', msg: `Este RUC figura en SUNAT como ${d.estado}: no se le puede emitir factura. Elige boleta o usa otro RUC.` });
+        return;
+      }
       setBusqRuc(d.activo
-        ? { estado: 'ok', msg: 'Datos encontrados. Revísalos antes de pagar.' }
-        : { estado: 'aviso', msg: `Este RUC figura como ${d.estado} y ${d.condicion}. Verifica que sea el correcto.` });
+        ? { estado: 'ok', msg: 'Datos de SUNAT.' }
+        : { estado: 'ok', msg: `Datos de SUNAT. Ojo: este RUC figura como ${d.condicion}.` });
     } catch (e) {
-      setBusqRuc({ estado: 'error', msg: e.message || 'No pudimos consultar el RUC. Escribe los datos a mano.' });
+      // Sin respuesta de SUNAT: se permite escribir los datos a mano
+      setBusqRuc({ estado: 'vacio', msg: e.message || 'No pudimos consultar el RUC. Escribe los datos a mano.' });
     }
   }
 
@@ -980,7 +988,9 @@ export default function MiReserva() {
                             maxLength={11}
                             value={fac.ruc}
                             onChange={(e) => {
-                              setFac({ ...fac, ruc: e.target.value.replace(/\D/g, '').slice(0, 11) });
+                              // Otro RUC: si los datos venían de SUNAT se borran (eran del RUC anterior)
+                              const deSunat = busqRuc.estado === 'ok' || busqRuc.estado === 'baja';
+                              setFac({ ruc: e.target.value.replace(/\D/g, '').slice(0, 11), razon: deSunat ? '' : fac.razon, direccion: deSunat ? '' : fac.direccion });
                               setBusqRuc({ estado: 'idle', msg: '' });
                             }}
                             placeholder="20123456789"
@@ -1005,7 +1015,9 @@ export default function MiReserva() {
                           maxLength={200}
                           value={fac.razon}
                           onChange={(e) => setFac({ ...fac, razon: e.target.value })}
-                          disabled={pagando || esperandoTarjeta}
+                          readOnly={busqRuc.estado === 'ok' || busqRuc.estado === 'baja'}
+                          placeholder={busqRuc.estado === 'idle' ? 'Se completa al buscar el RUC' : ''}
+                          disabled={pagando || esperandoTarjeta || busqRuc.estado === 'idle' || busqRuc.estado === 'buscando'}
                         />
 
                         <label htmlFor="mr-direccion">Dirección fiscal</label>
@@ -1014,7 +1026,9 @@ export default function MiReserva() {
                           maxLength={250}
                           value={fac.direccion}
                           onChange={(e) => setFac({ ...fac, direccion: e.target.value })}
-                          disabled={pagando || esperandoTarjeta}
+                          readOnly={(busqRuc.estado === 'ok' && !!fac.direccion) || busqRuc.estado === 'baja'}
+                          placeholder={busqRuc.estado === 'idle' ? 'Se completa al buscar el RUC' : ''}
+                          disabled={pagando || esperandoTarjeta || busqRuc.estado === 'idle' || busqRuc.estado === 'buscando'}
                         />
                       </div>
                     )}

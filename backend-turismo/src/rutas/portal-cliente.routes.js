@@ -22,7 +22,7 @@ import { EMPRESA } from '../config/empresa.js';
 import { esUsd, tipoCambioDe, aCentimosUsd } from '../utils/moneda.js';
 import { comprobanteCompletoDeReserva } from '../servicios/representacion-comprobante.js';
 import { validarComprador } from './comprobantes.routes.js';
-import { consultarRuc, RE_RUC } from './consultas.routes.js';
+import { consultarRuc, RE_RUC, facturaConSunat } from './consultas.routes.js';
 import { ErrorServicio } from '../servicios/factiliza.js';
 import { emitirYEnviarComprobante } from '../servicios/comprobante-digital.js';
 import {
@@ -562,7 +562,10 @@ router.post('/reservas/:id/pagar', limitarPago, async (req, res, next) => {
     if (pedidoComp.tipo === 'Factura') {
       const vc = validarComprador('Factura', pedidoComp.comprador);
       if (vc.error) return fallo(res, 400, vc.error);
-      elegido = { tipo: 'Factura', comprador: vc.comprador };
+      // Razón social y dirección fiscal de SUNAT; un RUC dado de baja no recibe factura (antes de cobrar)
+      const f = await facturaConSunat(vc.comprador);
+      if (f.error) return fallo(res, 400, f.error);
+      elegido = { tipo: 'Factura', comprador: f.comprador };
     }
 
     const propiedad = await comprobarPropiedad(req, id);
