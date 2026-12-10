@@ -32,6 +32,7 @@ import AdminPaquetes from './paginas/admin/AdminPaquetes.jsx';
 import AdminPaquete from './paginas/admin/AdminPaquete.jsx';
 import AdminReclamos from './paginas/admin/AdminReclamos.jsx';
 import AdminEmpleados from './paginas/admin/AdminEmpleados.jsx';
+import AdminReportes from './paginas/admin/AdminReportes.jsx';
 import Terminos from './paginas/legal/Terminos.jsx';
 import Cancelaciones from './paginas/legal/Cancelaciones.jsx';
 import Contacto from './paginas/legal/Contacto.jsx';
@@ -82,6 +83,9 @@ export default function App() {
   } else if (hash.startsWith('#/admin/reclamos')) {
     // #/admin/reclamos -> Gerente: lista del Libro de Reclamaciones
     vista = <AdminReclamos />;
+  } else if (hash.startsWith('#/admin/reportes')) {
+    // #/admin/reportes -> Gerente: salidas próximas (mínimo de viajeros) y ventas
+    vista = <AdminReportes />;
   } else if (hash.startsWith('#/admin/empleados')) {
     // #/admin/empleados -> Gerente: pantalla "Empleados" (roles y permisos)
     vista = <AdminEmpleados />;

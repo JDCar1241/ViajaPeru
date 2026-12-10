@@ -3,6 +3,7 @@ import './cobros.css';
 import { pedir } from '../../servicios/api.js';
 import { useSesion } from '../../servicios/auth.js';
 import { totalReserva, soles } from '../../utils/moneda.js';
+import CierreCaja from './CierreCaja.jsx';
 
 // Pantalla "COBRAR RESERVAS" de caja (#/cobros; menú del usuario → "Cobrar reservas"). Recepcionista y Gerente.
 // Título, dos pestañas "Pendientes de pago" / "Pagadas", barra celeste de búsqueda y la tabla de reservas
@@ -26,7 +27,7 @@ export default function Cobros() {
   };
   useEffect(() => {
     if (!sesion) { window.location.hash = '#/login'; return; }
-    if (vista !== 'Devoluciones') buscar(q, vista);
+    if (vista === 'Pendiente' || vista === 'Pagada') buscar(q, vista);
   }, [sesion, vista]);
 
   if (!sesion) return null;
@@ -36,15 +37,15 @@ export default function Cobros() {
   return (
     <main>
       <h1>Cobrar reservas</h1>
-      <p className="muted">{vista === 'Pendiente' ? 'Reservas pendientes de pago.' : 'Reservas pagadas: emite o descarga su comprobante.'} Busca por documento del cliente o por código.</p>
+      {(vista === 'Pendiente' || vista === 'Pagada') && <p className="muted">{vista === 'Pendiente' ? 'Reservas pendientes de pago.' : 'Reservas pagadas: emite o descarga su comprobante.'} Busca por documento del cliente o por código.</p>}
       {/* Pestañas "Pendientes de pago" / "Pagadas" (la elegida en azul, la otra blanca) */}
       <div className="cb-tabs" role="tablist">
-        {[['Pendiente', 'Pendientes de pago'], ['Pagada', 'Pagadas'], ['Devoluciones', 'Devoluciones']].map(([v, t]) => (
+        {[['Pendiente', 'Pendientes de pago'], ['Pagada', 'Pagadas'], ['Devoluciones', 'Devoluciones'], ['Cierre', 'Cierre del día']].map(([v, t]) => (
           <button key={v} role="tab" aria-selected={vista === v} className={'btn sm' + (vista === v ? '' : ' sec')} onClick={() => setVista(v)}>{t}</button>
         ))}
       </div>
       {/* A4 · Pestaña "Devoluciones": efectivo por entregar y reembolsos que la pasarela no aceptó */}
-      {vista === 'Devoluciones' ? <Devoluciones /> : (<>
+      {vista === 'Cierre' ? <CierreCaja /> : vista === 'Devoluciones' ? <Devoluciones /> : (<>
       {/* Barra celeste: casilla "Documento o código" y botón "Buscar" */}
       <form className="filtros" onSubmit={(e) => { e.preventDefault(); buscar(q); }}>
         <label className="fld lg">Documento o código

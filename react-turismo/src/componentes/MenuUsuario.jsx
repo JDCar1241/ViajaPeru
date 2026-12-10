@@ -183,6 +183,18 @@ export default function MenuUsuario() {
             </a>
           )}
 
+          {/* C4/C5 · Reportes: salidas próximas (mínimo de viajeros) y ventas */}
+          {rol === 'Administrador' && (
+            <a
+              role="menuitem"
+              className="vp-item"
+              href="#/admin/reportes"
+              onClick={cerrar}
+            >
+              Reportes
+            </a>
+          )}
+
           {rol === 'Administrador' && (
             <a
               role="menuitem"
