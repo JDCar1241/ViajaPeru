@@ -17,7 +17,11 @@ const INICIAL = { lugar: '', fecha_desde: '', fecha_hasta: '', orden: 'costo|asc
 
 // TARJETA de un paquete: foto (o recuadro celeste "Sin foto"), nombre, cupos en azul, precio y "Ver detalle".
 // El precio se ve en la moneda del selector "S/ | US$"; si se convirtió, debajo va el precio original en gris.
-function Tarjeta({ p, vista, tc }) {
+// conFecha (portada, "Próximas salidas"): muestra también la fecha y hora de la próxima salida.
+const fechaSalida = (v) =>
+  new Date(v).toLocaleString('es-PE', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima' });
+
+export function Tarjeta({ p, vista, tc, conFecha = false }) {
   const precio = precioVista(p.costo, p.moneda, vista, tc);
   return (
     <article className="card">
@@ -26,6 +30,7 @@ function Tarjeta({ p, vista, tc }) {
         : <div className="ph" role="img" aria-label="Sin foto" />}
       <div className="body">
         <h3>{p.nombre}</h3>
+        {conFecha && p.proxima_salida && <p className="card-fecha">Sale el {fechaSalida(p.proxima_salida)}</p>}
         <span className="pill">{cupos(p.cupos_disponibles)}</span>
         <div className="pie">
           <span className="precio">

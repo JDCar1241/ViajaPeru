@@ -223,3 +223,11 @@ td .btn{min-height:38px;font-size:14px}
 .cat-cabecera h1{margin-bottom:12px}
 /* Precio original en gris bajo el precio convertido ("Precio en soles: S/ 350.00") */
 .precio-ref{display:block;font-size:12px;font-weight:500;color:var(--muted)}
+
+/* Inicio: "Próximas salidas" (título con enlace a la derecha) y "Punto de partida" */
+.sec-cabecera{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:baseline;justify-content:space-between}
+.sec-cabecera a{font-weight:600}
+.card-fecha{margin:0 0 8px;font-size:14px;font-weight:600;color:var(--navy)}
+.punto-partida{margin-top:32px;padding:20px 24px;background:var(--sky);border-left:4px solid var(--blue);border-radius:var(--radio-s)}
+.punto-partida strong:first-child{display:block;margin-bottom:4px;color:var(--navy)}
+.punto-partida p{margin:0;color:var(--texto)}

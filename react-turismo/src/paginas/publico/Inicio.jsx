@@ -1,22 +1,22 @@
 // =====================================================================================
-// Pantalla INICIO (#/): portada azul con montañas, buscador blanco flotante, tarjetas de destinos,
-// ventajas y franja azul final. Estilos en estilos/styles.css (sección "Inicio").
+// Pantalla INICIO (#/): portada azul con montañas, buscador blanco flotante, próximas salidas,
+// cómo reservar (con el punto de partida) y franja azul final. Estilos en estilos/styles.css (sección "Inicio").
 // =====================================================================================
 
-// Tarjetas de color de "Destinos para empezar" (tours de un día en La Libertad): nombre (n), descripción (d),
-// color de fondo (c) y texto que se busca en el catálogo (q: está en el nombre o el destino de algún paquete, sin tildes)
-const DESTINOS = [
-  { n: 'Trujillo', d: 'Centro histórico, marinera y caballos de paso', c: '#0A2540', q: 'Trujillo' },
-  { n: 'Huanchaco', d: 'Chan Chan y caballitos de totora', c: '#1456D6', q: 'Huanchaco' },
-  { n: 'Moche', d: 'Huacas del Sol y de la Luna', c: '#0E6BA8', q: 'Moche' },
-  { n: 'El Brujo', d: 'La Señora de Cao y la Huaca Cao Viejo', c: '#274690', q: 'Brujo' },
-  { n: 'Chicama', d: 'Puerto Malabrigo, surf y Pacasmayo', c: '#123E73', q: 'Chicama' },
-];
-// Tres columnas de "Viaja tranquilo con ViajaPeru": [título, texto]
-const VENTAJAS = [
-  ['Salidas confirmadas', 'Solo mostramos salidas activas y con fecha futura, sin sorpresas.'],
-  ['Cupos al día', 'Ves cuántos lugares quedan antes de elegir tu fecha.'],
-  ['Reserva en línea', 'Paga desde la web y recibe tu comprobante digital.'],
+import { useEffect, useState } from 'react';
+import { listarPaquetes } from '../../servicios/api';
+import { useMonedaVista } from '../../servicios/moneda-vista.js';
+import { useEmpresa } from '../../servicios/empresa.js';
+import { Tarjeta } from './Catalogo.jsx';
+
+// "Próximas salidas": los paquetes con la salida más cercana (datos reales del catálogo, nunca una lista fija)
+const MAX_PROXIMAS = 6;
+
+// "Cómo reservar": tres pasos [título, texto]
+const PASOS = [
+  ['1. Elige tu paquete y fecha', 'Mira el itinerario, el precio y los cupos de cada salida.'],
+  ['2. Registra a tus viajeros', 'Completa tus datos y los de tus acompañantes. Te guardamos los cupos mientras terminas.'],
+  ['3. Paga en línea', 'Paga de forma segura desde la web y recibe tu comprobante en tu correo.'],
 ];
 
 // Ilustración de fondo de la portada: sol amarillo, tres capas de montañas y un avión con su ruta punteada
@@ -69,27 +69,18 @@ export default function Inicio() {
           <button className="btn" type="submit">Buscar paquetes</button>
         </form>
 
-        {/* "Destinos para empezar": tarjetas de color (Trujillo, Huanchaco, Moche, El Brujo, Chicama) que abren el catálogo filtrado */}
-        <section className="sec">
-          <h2 className="h2">Destinos para empezar</h2>
-          <div className="destinos">
-            {DESTINOS.map((x) => (
-              <a key={x.n} className="destino" style={{ background: x.c }} href={`#/paquetes?lugar=${encodeURIComponent(x.q)}`}>
-                <strong>{x.n}</strong>
-                <span>{x.d}</span>
-              </a>
-            ))}
-          </div>
-        </section>
+        {/* "Próximas salidas": los paquetes que salen más pronto (se oculta si no hay ninguno) */}
+        <ProximasSalidas />
 
-        {/* "Viaja tranquilo con ViajaPeru": tres ventajas con una línea azul encima */}
+        {/* "Cómo reservar": tres pasos con una línea azul encima, y el punto de partida de todos los tours */}
         <section className="sec">
-          <h2 className="h2">Viaja tranquilo con ViajaPeru</h2>
+          <h2 className="h2">Cómo reservar</h2>
           <div className="ventajas">
-            {VENTAJAS.map(([t, d]) => (
+            {PASOS.map(([t, d]) => (
               <div key={t}><h3>{t}</h3><p className="muted">{d}</p></div>
             ))}
           </div>
+          <PuntoDePartida />
         </section>
 
         {/* Franja AZUL final: "¿Listo para elegir tu salida?" y botón blanco "Ver todos los paquetes" */}
@@ -99,5 +90,54 @@ export default function Inicio() {
         </section>
       </div>
     </>
+  );
+}
+
+// PRÓXIMAS SALIDAS: pide los paquetes a la venta y muestra los de salida más cercana, con su fecha.
+// El catálogo no ordena por fecha: se piden hasta 50 y se ordenan aquí por "proxima_salida".
+function ProximasSalidas() {
+  const [lista, setLista] = useState(null); // null = cargando, [] = no hay (la sección no se muestra)
+  const { vista, tc } = useMonedaVista();
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    listarPaquetes({ ordenar_por: 'costo', orden: 'asc', limit: 50, offset: 0 }, ctrl.signal)
+      .then((d) => setLista(
+        (d || [])
+          .filter((p) => p.proxima_salida && p.cupos_disponibles > 0)
+          .sort((a, b) => new Date(a.proxima_salida) - new Date(b.proxima_salida))
+          .slice(0, MAX_PROXIMAS),
+      ))
+      .catch((e) => { if (e.name !== 'AbortError') setLista([]); });
+    return () => ctrl.abort();
+  }, []);
+
+  if (lista && lista.length === 0) return null;
+  return (
+    <section className="sec">
+      <div className="sec-cabecera">
+        <h2 className="h2">Próximas salidas</h2>
+        <a href="#/paquetes">Ver todos los paquetes →</a>
+      </div>
+      <div className="grid">
+        {lista === null
+          ? [1, 2, 3].map((i) => <div key={i} className="skeleton" />)
+          : lista.map((p) => <Tarjeta key={p.id} p={p} vista={vista} tc={tc} conFecha />)}
+      </div>
+    </section>
+  );
+}
+
+// PUNTO DE PARTIDA: todos los tours salen de la agencia y regresan a ella (dirección configurada en el Backend)
+function PuntoDePartida() {
+  const e = useEmpresa();
+  return (
+    <div className="punto-partida">
+      <strong>Punto de partida</strong>
+      <p>
+        Todos nuestros tours son de un día: <strong>salen de nuestra agencia y regresan a ella</strong>
+        {e.direccion ? <> ({e.direccion})</> : null}. Ese es el punto de encuentro de tu salida.
+      </p>
+    </div>
   );
 }
